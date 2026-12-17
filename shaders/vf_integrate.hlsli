@@ -196,9 +196,9 @@ float LayerVariation(StepVariation step, MarchRay ray, float sampleDistance)
     return DensityVariationAlongRay(ray, sampleDistance);
 }
 
-void AccumulateLayer(FogLayer layer, int layerIndex, float noiseDensity, float cosToLight, float skyDensityScale,
-                     float stepStart, float stepEnd, float jitter, MarchRay ray, StepVariation stepVariation,
-                     inout float3 radiance, inout float opticalDepth)
+void AccumulateLayer(FogLayer layer, int layerIndex, float noiseDensity, float cosToLight, float skyMask,
+                     float skyDensityScale, float stepStart, float stepEnd, float jitter, MarchRay ray,
+                     StepVariation stepVariation, inout float3 radiance, inout float opticalDepth)
 {
     float layerStart = max(stepStart, layer.start);
     float layerLength = max(min(stepEnd, layer.limit) - layerStart, 0);
@@ -220,7 +220,7 @@ void AccumulateLayer(FogLayer layer, int layerIndex, float noiseDensity, float c
     [flatten] if (kSamplesAuthoredNoise && layerIndex < kNoisyLayers)
         emissive = lerp(emissive, LayerNoiseFade(layerIndex), 1 - noiseDensity);
     float phase = LayerPhase(layer, cosToLight);
-    radiance += (layer.diffuse * (directLight * phase) + emissive) * layerOpticalDepth;
+    radiance += (layer.diffuse * (directLight * phase * skyMask) + emissive) * layerOpticalDepth;
     opticalDepth += layerOpticalDepth;
 }
 
@@ -238,7 +238,8 @@ void AccumulateLayers(float4 noiseDensities, float cosToLight, float skyMask, fl
         [unroll] for (int j = 0; j < kFogLayers; j++)
         {
             FogLayer layer = LoadConstantFogLayer(j);
-            AccumulateLayer(layer, j, noiseDensities[j], cosToLight, SkyDensityScale(layer, skyMask, upward),
+            AccumulateLayer(layer, j, noiseDensities[j], cosToLight, skyMask,
+                            SkyDensityScale(layer, skyMask, upward),
                             stepStart, stepEnd, jitter, ray, stepVariation, radiance, opticalDepth);
         }
     }
@@ -248,7 +249,8 @@ void AccumulateLayers(float4 noiseDensities, float cosToLight, float skyMask, fl
         {
             FogLayer layer = LoadFogLayer(j);
             float noiseDensity = kSamplesAuthoredNoise ? dot(noiseDensities, j == int4(0, 1, 2, 3) ? 1 : 0) : 1;
-            AccumulateLayer(layer, j, noiseDensity, cosToLight, SkyDensityScale(layer, skyMask, upward), stepStart,
+            AccumulateLayer(layer, j, noiseDensity, cosToLight, skyMask,
+                            SkyDensityScale(layer, skyMask, upward), stepStart,
                             stepEnd, jitter, ray, stepVariation, radiance, opticalDepth);
         }
     }
