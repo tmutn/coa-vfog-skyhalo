@@ -18,7 +18,7 @@ wave spectra and foam textures.
   With Classic layers it returns only across the edge of Classic coverage and where the Classic layers are
   too thin to hide the far clip.
 - **Forward scattering** around the visible sun or moon sprite (Henyey–Greenstein phase).
-- **Local lights**: up to eight nearby native point lights scatter into the medium with the client's constant,
+- **Local lights**: up to sixteen nearby native point lights scatter into the medium with the client's constant,
   linear and quadratic attenuation. Light/ray intersections preserve small light volumes between march samples.
   Every light scatters with one shared phase (`LocalLightPhase`), and one brighter than 1 keeps its intensity.
 - **Interior transitions**: the camera's native WMO blend reduces outdoor layers and sunlight while preserving
@@ -411,7 +411,7 @@ Engine notes behind the code:
   are already transformed to world space before the setter (`0x828AF4`). The diffuse already includes the
   animated intensity and model scale (`0x8305B9`–`0x8305FE`) and is uploaded unchanged (`0x835527`,
   `0x6A462F`). The attenuation is uploaded as `D3DLIGHT9::Attenuation0/1/2` (`0x835539`, `0x6A46AC`) with the
-  fixed range 10000 (`[0xA2F95C]`), so the fog's 200-yd bound and eight-light selection are its own policy. No
+  fixed range 10000 (`[0xA2F95C]`), so the fog's 200-yd bound and sixteen-light selection are its own policy. No
   native spotlight cone has been established.
   Registration skips a disabled light (`0x834C79`, `83 7E 60 00`) and the enable setter `0x8356F0` re-registers or
   unlinks it (`0x835716`, `0x835720`–`0x835740`), so the table holds only enabled lights.
@@ -656,7 +656,7 @@ describe every key. In the game, `Ctrl+F7` opens the same settings in a window (
 | `SunScatter`, `Ambient`, `Exposure` | 1, 1, 1 | Light in the fog |
 | `ClassicExposure` | 1 | Brightness of the Classic layers (1 = as authored) |
 | `ClassicPhase` | 0 | Classic sun and moon scattering: 0 phase peaks at 1 toward the light, 1 energy-normalised |
-| `LocalLights`, `LocalLightIntensity` | 1, 1 | Scatter up to eight nearby world point lights; intensity 0..8 |
+| `LocalLights`, `LocalLightIntensity` | 1, 1 | Scatter up to sixteen nearby world point lights; intensity 0..8 |
 | `LocalLightPhase` | 0.3 | Henyey–Greenstein g of every point light in the fog, −0.9..0.9 (a calibration) |
 | `InteriorAware`, `InteriorDensity` | 1, 0.15 | Fade outdoor layers indoors, keeping this fraction of their density |
 | `InteriorFarFog` | 1.0 | Native distance-fog density retained indoors (0..1); lower values clear dungeon haze |

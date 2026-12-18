@@ -50,17 +50,17 @@ void CheckLocalLightInputs()
     const float camera[3] = {};
     LocalLightInputs forwards;
     LocalLightInputs backwards;
-    for (int i = 0; i < 16; ++i)
+    for (int i = 0; i < 32; ++i)
     {
         engine::SelectLocalPointLight(forwards, PointLightFixture(static_cast<float>(i)), camera, {});
-        engine::SelectLocalPointLight(backwards, PointLightFixture(static_cast<float>(15 - i)), camera, {});
+        engine::SelectLocalPointLight(backwards, PointLightFixture(static_cast<float>(31 - i)), camera, {});
     }
     bool strongest = forwards.pointLightCount == kMaxLocalPointLights &&
                      backwards.pointLightCount == kMaxLocalPointLights;
     for (uint32_t i = 0; i < kMaxLocalPointLights; ++i)
         strongest = strongest && forwards.pointLights[i].position[0] == static_cast<float>(i) &&
                     backwards.pointLights[i].position[0] == static_cast<float>(i);
-    Check(strongest, "eight strongest nearby point lights are selected independently of native list order");
+    Check(strongest, "sixteen strongest nearby point lights are selected independently of native list order");
     light = PointLightFixture(40.0f);
     light.color[0] = 64.0f;
     const bool brighterSelected = engine::SelectLocalPointLight(forwards, light, camera, {});

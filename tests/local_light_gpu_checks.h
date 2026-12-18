@@ -79,7 +79,7 @@ bool FillLights(IDirect3DTexture9* texture, const Light* lights, int count)
     if (FAILED(texture->LockRect(0, &locked, nullptr, 0)))
         return false;
     auto* values = static_cast<float*>(locked.pBits);
-    std::memset(values, 0, 32 * 4 * sizeof(float));
+    std::memset(values, 0, kLocalLightTextureWidth * 4 * sizeof(float));
     const Vec3 direction = Norm({0.125f, -0.125f, 1.0f});
     const Vec3 perpendicular = Norm({1, 1, 0});
     for (int i = 0; i < count; ++i)
@@ -275,7 +275,7 @@ void CheckLocalLightIntegration(IDirect3DDevice9* device)
     if (!targetsReady)
         return;
     IDirect3DTexture9* lights = nullptr;
-    const bool textureReady = SUCCEEDED(device->CreateTexture(32, 1, 1, 0, D3DFMT_A32B32G32R32F,
+    const bool textureReady = SUCCEEDED(device->CreateTexture(kLocalLightTextureWidth, 1, 1, 0, D3DFMT_A32B32G32R32F,
                                                               D3DPOOL_MANAGED, &lights, nullptr));
     Check(textureReady, "local light floating-point parameter texture created");
     if (!textureReady)

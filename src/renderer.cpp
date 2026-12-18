@@ -1375,7 +1375,7 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
     static_assert(sizeof(FogLayer) == 6 * sizeof(Float4), "FogLayer is six shader registers");
     dev->SetPixelShaderConstantF(12, &fog.layers[0].start, 6 * kFogLayers);
     uint32_t pointLightCount = cfg.localLights ? std::min(in.localLights.pointLightCount, kMaxLocalPointLights) : 0;
-    Float4 localConstants[32] = {};
+    Float4 localConstants[kLocalLightTextureWidth] = {};
     for (uint32_t i = 0; i < pointLightCount; ++i)
     {
         const LocalPointLight& light = in.localLights.pointLights[i];
@@ -1390,7 +1390,8 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
     if (pointLightCount > 0)
     {
         if (!m_localLightData)
-            dev->CreateTexture(32, 1, 1, 0, D3DFMT_A32B32G32R32F, D3DPOOL_MANAGED, &m_localLightData, nullptr);
+            dev->CreateTexture(kLocalLightTextureWidth, 1, 1, 0, D3DFMT_A32B32G32R32F, D3DPOOL_MANAGED,
+                               &m_localLightData, nullptr);
         D3DLOCKED_RECT locked = {};
         if (m_localLightData && SUCCEEDED(m_localLightData->LockRect(0, &locked, nullptr, 0)))
         {

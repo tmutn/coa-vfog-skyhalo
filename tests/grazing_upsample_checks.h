@@ -21,7 +21,7 @@ constexpr int kRampStart = 25;
 constexpr int kRampStep = 2;
 constexpr int kZigzag = 10;
 constexpr int kFilteredOpacityLevel = 200;
-constexpr UINT kLightTexels = 32;
+constexpr UINT kLightTexels = kLocalLightTextureWidth;
 constexpr float kLightRadius = 20.0f;
 constexpr int kTransmittanceView = 2;
 

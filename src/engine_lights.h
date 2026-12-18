@@ -2,7 +2,10 @@
 
 #include <cstdint>
 
-constexpr uint32_t kMaxLocalPointLights = 8;
+constexpr uint32_t kMaxLocalPointLights = 16;
+constexpr uint32_t kLocalLightTextureWidth = 64;
+static_assert(kMaxLocalPointLights * 3 <= kLocalLightTextureWidth,
+              "each selected point light occupies three texels");
 constexpr float kLocalPointLightContributionCutoff = 1.0f / 256.0f;
 constexpr float kMaxLocalPointLightRadius = 200.0f;
 constexpr float kLocalLightGamma = 2.2f;
