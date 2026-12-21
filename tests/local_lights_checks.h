@@ -401,9 +401,4 @@ void CheckInteriorFogInputs()
               !SameFogSettings(shipped, phased) &&
               SettingChanges(shipped, phased) == "LocalLightPhase 0.3 -> 0.5",
           "LocalLightPhase defaults to 0.3, clamps to -0.9..0.9, discards fog history and logs its changes");
-    Config occluded = shipped;
-    occluded.localLightOcclusion = true;
-    Check(!shipped.localLightOcclusion && !SameFogSettings(shipped, occluded) &&
-              SettingChanges(shipped, occluded) == "LocalLightOcclusion 0 -> 1",
-          "LocalLightOcclusion defaults off, discards fog history and logs its changes");
 }

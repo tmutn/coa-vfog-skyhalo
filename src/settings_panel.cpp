@@ -201,8 +201,6 @@ bool DrawLight(Config& c)
                       "Scatter and blend in linear light like the modern client, with a soft highlight roll-off. "
                       "Off: gamma");
     changed |= Toggle("Local lights", c.localLights, "Scatter nearby point lights from the world into the fog");
-    changed |= Toggle("Local light occlusion", c.localLightOcclusion,
-                      "Stop lamp glow in the fog where a wall in view sits in front of the lamp");
     changed |= Slider("Local light intensity", c.localLightIntensity, 0.0f, 8.0f, "%.2f",
                       "Brightness of nearby point lights in the fog");
     changed |= Slider("Local light phase", c.localLightPhase, -0.9f, 0.9f, "%.2f",

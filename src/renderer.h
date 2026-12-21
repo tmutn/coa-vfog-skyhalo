@@ -48,7 +48,6 @@ private:
     {
         bool lit;
         bool noisy;
-        bool localLightOcclusion;
         int quality;
     };
 
@@ -74,8 +73,6 @@ private:
     bool EnsureShaders(IDirect3DDevice9* dev);
     bool EnsureSplitComposites(IDirect3DDevice9* dev);
     void ReleaseSplitComposites();
-    bool EnsureLocalLightOcclusion(IDirect3DDevice9* dev);
-    void ReleaseLocalLightOcclusion();
     IDirect3DPixelShader9* CompositeShader(const CompositeChoice& choice, bool splitSamples) const;
     void MarkSilhouetteSamples(IDirect3DDevice9* dev, IDirect3DSurface9* sampleDepth, const D3DVIEWPORT9& vp);
     void DrawSamplesMarked(IDirect3DDevice9* dev, DWORD marker, IDirect3DPixelShader9* shader, const float* side);
@@ -114,8 +111,6 @@ private:
     IDirect3DPixelShader9* m_litMarch[3] = {};
     IDirect3DPixelShader9* m_noisyMarch[3] = {};
     IDirect3DPixelShader9* m_litNoisyMarch[3] = {};
-    IDirect3DPixelShader9* m_litOcclusionMarch[3] = {};
-    IDirect3DPixelShader9* m_litNoisyOcclusionMarch[3] = {};
     IDirect3DPixelShader9* m_temporal = nullptr;
     IDirect3DPixelShader9* m_historyDepthShader = nullptr;
     IDirect3DPixelShader9* m_composite[3] = {};
@@ -125,10 +120,7 @@ private:
     IDirect3DPixelShader9* m_splitComposite[3] = {};
     IDirect3DPixelShader9* m_noisySplitComposite[3] = {};
     IDirect3DPixelShader9* m_litSplitComposite[3] = {};
-    IDirect3DPixelShader9* m_litOcclusionComposite[3] = {};
-    IDirect3DPixelShader9* m_litOcclusionSplitComposite[3] = {};
     bool m_splitCompositesUnavailable = false;
-    bool m_localLightOcclusionUnavailable = false;
     IDirect3DPixelShader9* m_drawnMarch = nullptr;
     IDirect3DPixelShader9* m_drawnComposite = nullptr;
     IDirect3DPixelShader9* m_drawnSplitComposite = nullptr;
