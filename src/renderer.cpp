@@ -392,6 +392,7 @@ void Renderer::ReleaseDefaultPool()
     SafeRelease(m_lampSpillTarget);
     SafeRelease(m_lampSpillScene);
     SafeRelease(m_localLightData);
+    SafeRelease(m_fileLightData);
     SafeRelease(m_densityNoise);
     SafeRelease(m_authoredNoise);
     DropPendingDepthProbe();
@@ -720,16 +721,20 @@ bool Renderer::EnsureLampSpill(IDirect3DDevice9* dev, UINT lowW, UINT lowH, UINT
 }
 
 bool Renderer::DrawLampSpill(IDirect3DDevice9* dev, IDirect3DTexture9* depthTexture, const float* localControl,
-                             bool linear, UINT lowW, UINT lowH, UINT fullW, UINT fullH)
+                             float spillLiveCount, float fileCount, bool linear, UINT lowW, UINT lowH, UINT fullW,
+                             UINT fullH)
 {
     if (!EnsureLampSpill(dev, lowW, lowH, fullW, fullH))
         return false;
-    const Float4 spillControl = {localControl[0], localControl[1], localControl[2], linear ? 1.0f : 0.0f};
+    const Float4 spillControl = {spillLiveCount, localControl[1], localControl[2], linear ? 1.0f : 0.0f};
+    const Float4 fileControl = {fileCount, 0.0f, 0.0f, 0.0f};
     dev->SetPixelShaderConstantF(53, &spillControl.x, 1);
+    dev->SetPixelShaderConstantF(54, &fileControl.x, 1);
 
     BeginSpillDraw(dev, m_lampSpillTarget, lowW, lowH, true);
     dev->SetPixelShader(m_lampSpill);
     BindTexture(dev, 0, depthTexture, false);
+    BindTexture(dev, 6, m_fileLightData, false);
     BindTexture(dev, 8, m_localLightData, false);
     DrawFullscreenTriangle(dev);
 
@@ -738,11 +743,13 @@ bool Renderer::DrawLampSpill(IDirect3DDevice9* dev, IDirect3DTexture9* depthText
     BindTexture(dev, 0, depthTexture, false);
     BindTexture(dev, 3, m_sceneCopy, false);
     BindTexture(dev, 5, m_lampSpillTarget, false);
+    BindTexture(dev, 6, m_fileLightData, false);
     BindTexture(dev, 8, m_localLightData, false);
     DrawFullscreenTriangle(dev);
 
     dev->SetPixelShaderConstantF(53, localControl, 1);
     BindTexture(dev, 5, nullptr, false);
+    BindTexture(dev, 6, nullptr, false);
     BindTexture(dev, 8, m_localLightData, false);
     return true;
 }
@@ -1480,43 +1487,46 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
     static_assert(sizeof(FogLayer) == 6 * sizeof(Float4), "FogLayer is six shader registers");
     dev->SetPixelShaderConstantF(12, &fog.layers[0].start, 6 * kFogLayers);
     uint32_t pointLightCount = cfg.localLights ? std::min(in.localLights.pointLightCount, kMaxLocalPointLights) : 0;
-    Float4 localConstants[kLocalLightTextureWidth] = {};
-    for (uint32_t i = 0; i < pointLightCount; ++i)
-    {
-        const LocalPointLight& light = in.localLights.pointLights[i];
-        float relative[3] = {light.position[0] - in.camPos[0], light.position[1] - in.camPos[1],
-                              light.position[2] - in.camPos[2]};
-        float position[3];
-        TransformDirection(relative, in.cameraRelativeView, position);
-        localConstants[i * 3] = {position[0], position[1], position[2], light.cutoff};
-        localConstants[i * 3 + 1] = {light.uploadedColor[0], light.uploadedColor[1], light.uploadedColor[2], 0.0f};
-        localConstants[i * 3 + 2] = {light.attenuation[0], light.attenuation[1], light.attenuation[2], 0.0f};
-    }
-    if (pointLightCount > 0)
-    {
-        if (!m_localLightData)
-            dev->CreateTexture(kLocalLightTextureWidth, 1, 1, 0, D3DFMT_A32B32G32R32F, D3DPOOL_MANAGED,
-                               &m_localLightData, nullptr);
+    uint32_t fileLightCount = cfg.fileLights ? std::min(in.fileLights.pointLightCount, kMaxFilePointLights) : 0;
+    float liveTexels[kLocalLightTextureWidth * 4] = {};
+    float fileTexels[kLocalLightTextureWidth * 4] = {};
+    engine::PackPointLights(in.localLights.pointLights, pointLightCount, in.camPos, in.cameraRelativeView, liveTexels);
+    engine::PackPointLights(in.fileLights.pointLights, fileLightCount, in.camPos, in.cameraRelativeView, fileTexels);
+    auto uploadLightTexels = [&](IDirect3DTexture9*& texture, const float* texels, uint32_t& count) {
+        if (count == 0)
+            return;
+        if (!texture)
+            dev->CreateTexture(kLocalLightTextureWidth, 1, 1, 0, D3DFMT_A32B32G32R32F, D3DPOOL_MANAGED, &texture,
+                               nullptr);
         D3DLOCKED_RECT locked = {};
-        if (m_localLightData && SUCCEEDED(m_localLightData->LockRect(0, &locked, nullptr, 0)))
+        if (texture && SUCCEEDED(texture->LockRect(0, &locked, nullptr, 0)))
         {
-            std::memcpy(locked.pBits, localConstants, sizeof(localConstants));
-            m_localLightData->UnlockRect(0);
+            std::memcpy(locked.pBits, texels, kLocalLightTextureWidth * 4 * sizeof(float));
+            texture->UnlockRect(0);
         }
         else
-            pointLightCount = 0;
-    }
+            count = 0;
+    };
+    uploadLightTexels(m_localLightData, liveTexels, pointLightCount);
+    uploadLightTexels(m_fileLightData, fileTexels, fileLightCount);
     float marchLightLimit = 0.0f;
     for (uint32_t i = 0; i < pointLightCount; ++i)
     {
-        const Float4& positionRadius = localConstants[i * 3];
-        const double x = positionRadius.x;
-        const double y = positionRadius.y;
-        const double z = positionRadius.z;
-        const float limit = static_cast<float>(std::sqrt(x * x + y * y + z * z) + positionRadius.w + 0.001);
+        const float* positionRadius = liveTexels + i * 12;
+        const double x = positionRadius[0];
+        const double y = positionRadius[1];
+        const double z = positionRadius[2];
+        const float limit = static_cast<float>(std::sqrt(x * x + y * y + z * z) + positionRadius[3] + 0.001);
         marchLightLimit = std::max(marchLightLimit, std::nextafter(limit, std::numeric_limits<float>::infinity()));
     }
     LogUploadedLocalLights(in, cfg, pointLightCount);
+    if (cfg.fileLights != m_loggedFileSwitch || (cfg.fileLights && fileLightCount != m_loggedFileLightCount))
+    {
+        m_loggedFileSwitch = cfg.fileLights;
+        m_loggedFileLightCount = fileLightCount;
+        if (cfg.fileLights)
+            VF_LOG_INFO("file lights: %u (%s)", fileLightCount, engine::LocalLightCaptureName(in.fileLights.capture));
+    }
     const Float4 localControl = {static_cast<float>(pointLightCount), marchLightLimit, cfg.localLightPhase, 0.0f};
     const bool marchesLocalLights = pointLightCount > 0;
     IDirect3DPixelShader9* const* marches = marchesLocalLights ? (samplesNoise ? m_litNoisyMarch : m_litMarch)
@@ -1561,8 +1571,12 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
     }
 
     IDirect3DTexture9* sceneForComposite = m_sceneCopy;
-    if (sceneBlend && pointLightCount > 0 && cfg.localLightSpill && cfg.debugView == 0 &&
-        DrawLampSpill(dev, depthTexture, &localControl.x, fog.linear, lowW, lowH, vp.Width, vp.Height))
+    const bool spillLive = cfg.localLightSpill && pointLightCount > 0;
+    const bool spillFile = cfg.fileLights && fileLightCount > 0;
+    if (sceneBlend && cfg.debugView == 0 && (spillLive || spillFile) &&
+        DrawLampSpill(dev, depthTexture, &localControl.x, spillLive ? static_cast<float>(pointLightCount) : 0.0f,
+                      spillFile ? static_cast<float>(fileLightCount) : 0.0f, fog.linear, lowW, lowH, vp.Width,
+                      vp.Height))
         sceneForComposite = m_lampSpillScene;
 
     const RECT world = ViewportRect(vp);

@@ -431,6 +431,20 @@ Engine notes behind the code:
   `0x7AEA83` and `0x7F1931`. Reads are SEH-guarded with pointer, span and count limits (512 nodes per bucket,
   8192 in total, links checked against their owner); no client references survive the capture, and invalid
   inputs give an empty result. `LocalLights=0` skips the point-light walk.
+- File lights. Map doodads created at `0x7BEF40` store the model at doodad `+0x34` and set flag `0x8000`, not
+  bit 0. The instance update `0x828A00` returns unless bit 0 of model `+0x10` is set, so a lamp post's file point
+  light never enters the scene table and does not scatter in the fog. `FileLights=1` reads that light from the
+  loaded model. The doodad hash is the immediate at `0x7BEF53` (`0x00D2545C`). Its list header is at `+4`: the
+  link offset is `[hash+4]`, the first doodad is `[hash+0xC]`, and the next doodad is `[doodad+offset+4]`.
+  Doodads farther than 48 yards are skipped. A point light (type 1) with bone −1 is transformed by the instance
+  matrix at `[model+0x28]+0xC4`; any other bone is transformed by `[model+0x98]+bone·64` first. Colour is the
+  first key of the diffuse track times intensity times the raw model scale at `+0x198`. A registered live light
+  keeps the constructor attenuation `(0, 0.7, 0.03)` from `0x834A40`. A file light keeps that same curve and
+  cuts it off at the authored end, or at 40 yards when the end is longer. Sixteen file lights are a separate
+  set from the sixteen live lights. They tint surfaces only. A file light within half a yard of a live light is
+  dropped. The byte check covers `0x7BEF53`, `0x7BF0C2`, `0x7BF0C7`, `0x7BEED5`, `0x7BEEDA`, `0x7BEFC6`,
+  `0x828A0C`, `0x7BEAAE` and the constructor store `0x834A7C`. A mismatch or a read fault leaves the file set
+  empty and leaves the live lights in place.
 - Water pass. `0x77F020` jumps to `0x790A80`, which calls the liquid renderer `0x8A2240` at `0x790AA2`
   (`E8 99 17 11 00`) with ECX = `[0xCD8610]` (`0x790A91`), the camera `0xCD8F5C` and pass 1 (`0x790A9B`, `6A 01`);
   it is a thiscall that returns with `ret 8` (`0x8A2376`). The same `0x77F020` runs from `0x4F9170` (camera above

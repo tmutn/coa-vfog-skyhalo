@@ -11,7 +11,7 @@ namespace
 {
 constexpr float kMultiplierSliderMax = 4.0f;
 constexpr float kPanelWidthInLines = 30.0f;
-constexpr float kPanelHeightInLines = 42.0f;
+constexpr float kPanelHeightInLines = 43.0f;
 constexpr float kMinPanelWidthInLines = 20.0f;
 constexpr float kMinPanelHeightInLines = 16.0f;
 constexpr float kPanelMarginInLines = 2.0f;
@@ -204,6 +204,9 @@ bool DrawLight(Config& c)
     changed |= Toggle("Local light spill", c.localLightSpill,
                       "Tint nearby surfaces with the colour of world point lights, underneath the fog. The picture's hue "
                       "tints the lamp, and a face turned away stays dark. Off: surfaces keep the client's lighting.");
+    changed |= Toggle("File lights", c.fileLights,
+                      "Tint nearby surfaces from point lights authored on loaded doodads, such as lamp posts. Stronger "
+                      "than live spill, and left out of the fog. Off: those lamps stay on the client's lighting.");
     changed |= Slider("Local light intensity", c.localLightIntensity, 0.0f, 8.0f, "%.2f",
                       "Brightness of nearby point lights in the fog");
     changed |= Slider("Local light phase", c.localLightPhase, -0.9f, 0.9f, "%.2f",

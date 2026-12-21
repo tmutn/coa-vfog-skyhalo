@@ -74,8 +74,9 @@ private:
     bool EnsureSplitComposites(IDirect3DDevice9* dev);
     void ReleaseSplitComposites();
     bool EnsureLampSpill(IDirect3DDevice9* dev, UINT lowW, UINT lowH, UINT fullW, UINT fullH);
-    bool DrawLampSpill(IDirect3DDevice9* dev, IDirect3DTexture9* depthTexture, const float* localControl, bool linear,
-                       UINT lowW, UINT lowH, UINT fullW, UINT fullH);
+    bool DrawLampSpill(IDirect3DDevice9* dev, IDirect3DTexture9* depthTexture, const float* localControl,
+                       float spillLiveCount, float fileCount, bool linear, UINT lowW, UINT lowH, UINT fullW,
+                       UINT fullH);
     IDirect3DPixelShader9* CompositeShader(const CompositeChoice& choice, bool splitSamples) const;
     void MarkSilhouetteSamples(IDirect3DDevice9* dev, IDirect3DSurface9* sampleDepth, const D3DVIEWPORT9& vp);
     void DrawSamplesMarked(IDirect3DDevice9* dev, DWORD marker, IDirect3DPixelShader9* shader, const float* side);
@@ -146,6 +147,7 @@ private:
     IDirect3DTexture9* m_lampSpillTarget = nullptr;
     IDirect3DTexture9* m_lampSpillScene = nullptr;
     IDirect3DTexture9* m_localLightData = nullptr;
+    IDirect3DTexture9* m_fileLightData = nullptr;
     IDirect3DVolumeTexture9* m_densityNoise = nullptr;
     IDirect3DVolumeTexture9* m_authoredNoise = nullptr;
     AuthoredNoiseScroll m_noiseScroll;
@@ -174,6 +176,8 @@ private:
     bool m_historyValid = false;
     bool m_adaptiveLightingHistory = false;
     uint32_t m_prevLocalLightCount = 0;
+    uint32_t m_loggedFileLightCount = 0;
+    bool m_loggedFileSwitch = false;
     Config m_prevConfig;
     int m_prevMap = -1;
     int m_prevLightSlot = -1;

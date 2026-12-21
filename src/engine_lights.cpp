@@ -304,6 +304,267 @@ LocalLightCapture CapturePointLightTableGuarded(uintptr_t sceneSlot, const float
         return LocalLightCapture::ReadFault;
     }
 }
+
+constexpr uintptr_t kDoodadHash = 0x00D2545C;
+constexpr uintptr_t kDoodadModel = 0x34;
+constexpr uintptr_t kDoodadPosition = 0x38;
+constexpr uintptr_t kModelFlags = 0x10;
+constexpr uintptr_t kModelMatrix = 0x28;
+constexpr uintptr_t kModelHeaderHolder = 0x2C;
+constexpr uintptr_t kModelBones = 0x98;
+constexpr uintptr_t kModelScale = 0x198;
+constexpr uintptr_t kHeaderInHolder = 0x150;
+constexpr uintptr_t kHeaderBoneCount = 0x2C;
+constexpr uintptr_t kHeaderLightCount = 0x108;
+constexpr uintptr_t kHeaderLights = 0x10C;
+constexpr uintptr_t kWorldMatrixOffset = 0xC4;
+constexpr uint32_t kFileLightStride = 0x9C;
+constexpr uint32_t kMaxFileLightsPerModel = 8;
+constexpr uint32_t kMaxFileDoodads = 4096;
+constexpr uint32_t kMaxFileBones = 1024;
+constexpr uint32_t kMaxDoodadLinkOffset = 0x400;
+constexpr uintptr_t kLightColorTrack = 0x38;
+constexpr uintptr_t kLightIntensityTrack = 0x4C;
+constexpr uintptr_t kLightAttenStartTrack = 0x60;
+constexpr uintptr_t kLightAttenEndTrack = 0x74;
+constexpr uintptr_t kLightVisibilityTrack = 0x88;
+constexpr uint32_t kTrackBytes = 0x14;
+constexpr uint32_t kModelReadable = 0x19C;
+constexpr uint32_t kHeaderReadable = 0x110;
+
+void TransformFilePoint(const float point[3], const float matrix[16], float out[3])
+{
+    float transformed[3];
+    transformed[0] = matrix[0] * point[0] + matrix[4] * point[1] + matrix[8] * point[2] + matrix[12];
+    transformed[1] = matrix[1] * point[0] + matrix[5] * point[1] + matrix[9] * point[2] + matrix[13];
+    transformed[2] = matrix[2] * point[0] + matrix[6] * point[1] + matrix[10] * point[2] + matrix[14];
+    std::memcpy(out, transformed, sizeof(transformed));
+}
+
+bool ReadMatrix(uintptr_t address, float matrix[16])
+{
+    if (!ValidPointer(address, sizeof(float) * 16))
+        return false;
+    std::memcpy(matrix, reinterpret_cast<const void*>(address), sizeof(float) * 16);
+    for (int element = 0; element < 16; ++element)
+        if (!std::isfinite(matrix[element]))
+            return false;
+    return true;
+}
+
+bool LoadTrack(uintptr_t track, uint32_t stride, engine::FileLightTrack& out)
+{
+    out = {};
+    if (!ValidPointer(track, kTrackBytes))
+        return false;
+    out.timestampCount = Read<uint32_t>(track + 4);
+    if (out.timestampCount == 0)
+        return true;
+    const uint32_t arrays = Read<uint32_t>(track + 0x0C);
+    const uintptr_t arrayPointer = Read<uintptr_t>(track + 0x10);
+    if (arrays == 0 || !ValidPointer(arrayPointer, 8))
+        return false;
+    const uint32_t count = Read<uint32_t>(arrayPointer);
+    const uintptr_t data = Read<uintptr_t>(arrayPointer + 4);
+    if (count == 0 || stride == 0 || !ValidPointer(data, stride))
+        return false;
+    out.valueCount = count;
+    out.values = reinterpret_cast<const void*>(data);
+    return true;
+}
+
+bool FileLightPosition(uintptr_t model, uintptr_t header, int16_t bone, const float local[3], float world[3])
+{
+    const uintptr_t matrixBase = Read<uintptr_t>(model + kModelMatrix);
+    if (!matrixBase)
+        return false;
+    float worldMatrix[16];
+    if (!ReadMatrix(matrixBase + kWorldMatrixOffset, worldMatrix))
+        return false;
+    if (bone < -1)
+        return false;
+    if (bone == -1)
+    {
+        TransformFilePoint(local, worldMatrix, world);
+        return true;
+    }
+    const uint32_t boneCount = Read<uint32_t>(header + kHeaderBoneCount);
+    if (boneCount == 0 || boneCount > kMaxFileBones || static_cast<uint32_t>(bone) >= boneCount)
+        return false;
+    const uintptr_t bones = Read<uintptr_t>(model + kModelBones);
+    if (!bones)
+        return false;
+    float boneMatrix[16];
+    if (!ReadMatrix(bones + static_cast<uintptr_t>(bone) * 64, boneMatrix))
+        return false;
+    float skinned[3];
+    TransformFilePoint(local, boneMatrix, skinned);
+    TransformFilePoint(skinned, worldMatrix, world);
+    return true;
+}
+
+void ConsiderFileRecord(uintptr_t model, uintptr_t header, uintptr_t record, float scale, const float cameraPosition[3],
+                        const PointLightUpload& upload, const LocalLightInputs& live, LocalLightInputs& out)
+{
+    if (!ValidPointer(record, kFileLightStride))
+        return;
+    if (Read<uint16_t>(record) != kNativePointLightType)
+        return;
+    const int16_t bone = Read<int16_t>(record + 2);
+    float local[3];
+    std::memcpy(local, reinterpret_cast<const void*>(record + 4), sizeof(local));
+    if (!ValidVector(local, -kMaxWorldCoordinate, kMaxWorldCoordinate))
+        return;
+    engine::FileLightTrack visibility;
+    if (!LoadTrack(record + kLightVisibilityTrack, sizeof(uint8_t), visibility))
+        return;
+    bool visible = false;
+    if (!engine::StaticTrackVisible(visibility, visible) || !visible)
+        return;
+    engine::FileLightTrack colorTrack;
+    engine::FileLightTrack intensityTrack;
+    engine::FileLightTrack startTrack;
+    engine::FileLightTrack endTrack;
+    if (!LoadTrack(record + kLightColorTrack, sizeof(float) * 3, colorTrack) ||
+        !LoadTrack(record + kLightIntensityTrack, sizeof(float), intensityTrack) ||
+        !LoadTrack(record + kLightAttenStartTrack, sizeof(float), startTrack) ||
+        !LoadTrack(record + kLightAttenEndTrack, sizeof(float), endTrack))
+        return;
+    if ((startTrack.timestampCount == 0 && endTrack.timestampCount == 0) || endTrack.timestampCount == 0)
+        return;
+    float color[3];
+    float intensity = 1.0f;
+    float start = 0.0f;
+    float end = 0.0f;
+    if (!engine::StaticTrackColor(colorTrack, color) || !engine::StaticTrackFloat(intensityTrack, 1.0f, intensity) ||
+        !engine::StaticTrackFloat(startTrack, 0.0f, start) || !engine::StaticTrackFloat(endTrack, 0.0f, end))
+        return;
+    if (!std::isfinite(start) || !std::isfinite(intensity) || intensity < 0.0f)
+        return;
+    for (int channel = 0; channel < 3; ++channel)
+        color[channel] *= intensity * scale;
+    if (!ValidVector(color, 0.0f, kMaxLightComponent))
+        return;
+    float world[3];
+    if (!FileLightPosition(model, header, bone, local, world))
+        return;
+    if (engine::NearLiveLight(world, live))
+        return;
+    LocalPointLight light;
+    std::memcpy(light.position, world, sizeof(light.position));
+    std::memcpy(light.color, color, sizeof(light.color));
+    light.enabled = 1;
+    light.nativeId = record;
+    engine::SelectFilePointLight(out, light, end, cameraPosition, upload);
+}
+
+void ConsiderFileDoodad(uintptr_t doodad, const float cameraPosition[3], const PointLightUpload& upload,
+                        const LocalLightInputs& live, LocalLightInputs& out)
+{
+    const uintptr_t model = Read<uintptr_t>(doodad + kDoodadModel);
+    if (!model || !ValidPointer(model, kModelReadable))
+        return;
+    if ((Read<uint32_t>(model + kModelFlags) & 1u) != 0)
+        return;
+    const float scale = Read<float>(model + kModelScale);
+    if (!std::isfinite(scale) || scale < 0.0f || scale > kMaxLightComponent)
+        return;
+    const uintptr_t holder = Read<uintptr_t>(model + kModelHeaderHolder);
+    if (!ValidPointer(holder, kHeaderInHolder + sizeof(uintptr_t)))
+        return;
+    const uintptr_t header = Read<uintptr_t>(holder + kHeaderInHolder);
+    if (!ValidPointer(header, kHeaderReadable))
+        return;
+    const uint32_t lightCount = Read<uint32_t>(header + kHeaderLightCount);
+    const uintptr_t lights = Read<uintptr_t>(header + kHeaderLights);
+    if (lightCount == 0 || !lights)
+        return;
+    const uint32_t limit = std::min(lightCount, kMaxFileLightsPerModel);
+    for (uint32_t index = 0; index < limit; ++index)
+        ConsiderFileRecord(model, header, lights + static_cast<uintptr_t>(index) * kFileLightStride, scale,
+                           cameraPosition, upload, live, out);
+}
+
+LocalLightCapture CaptureFileDoodadsUnsafe(uintptr_t hashObject, const float cameraPosition[3],
+                                           const PointLightUpload& upload, const LocalLightInputs& live,
+                                           LocalLightInputs& out)
+{
+    if (!ValidPointer(hashObject, 0x10))
+        return LocalLightCapture::DamagedTable;
+    const uint32_t offset = Read<uint32_t>(hashObject + 4);
+    if (offset == 0 || offset > kMaxDoodadLinkOffset || (offset & 3u) != 0)
+        return LocalLightCapture::DamagedTable;
+    uintptr_t doodad = Read<uintptr_t>(hashObject + 0xC);
+    uint32_t seen = 0;
+    while (doodad)
+    {
+        const uint32_t needed = std::max(offset + 8u, static_cast<uint32_t>(kDoodadPosition + sizeof(float) * 3));
+        if (++seen > kMaxFileDoodads || !ValidPointer(doodad, needed))
+            break;
+        const uintptr_t next = Read<uintptr_t>(doodad + offset + 4);
+        float place[3];
+        std::memcpy(place, reinterpret_cast<const void*>(doodad + kDoodadPosition), sizeof(place));
+        const double reach = static_cast<double>(kFileLightCullYards) * kFileLightCullYards;
+        if (ValidVector(place, -kMaxWorldCoordinate, kMaxWorldCoordinate) &&
+            SquaredDistance(place, cameraPosition) <= reach)
+            ConsiderFileDoodad(doodad, cameraPosition, upload, live, out);
+        doodad = next;
+    }
+    return LocalLightCapture::Captured;
+}
+
+bool SupportedFileLayoutUnsafe()
+{
+    const auto* base = reinterpret_cast<const unsigned char*>(GetModuleHandleA(nullptr));
+    if (reinterpret_cast<uintptr_t>(base) != kClientImageBase)
+        return false;
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew < 0 || dos->e_lfanew > 0x1000)
+        return false;
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE || nt->FileHeader.TimeDateStamp != kClientTimestamp ||
+        nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR32_MAGIC)
+        return false;
+    const unsigned char hashImmediate[] = {0xB9, 0x5C, 0x54, 0xD2, 0x00};
+    const unsigned char modelStore[] = {0x89, 0x46, 0x34};
+    const unsigned char modelFlag[] = {0x81, 0x48, 0x10, 0x00, 0x80, 0x00, 0x00};
+    const unsigned char doodadPosition[] = {0x89, 0x4E, 0x38};
+    const unsigned char flagTest[] = {0x8B, 0x4B, 0x10, 0xF6, 0xC1, 0x01, 0x0F, 0x84, 0x6D, 0x05, 0x00, 0x00};
+    const unsigned char listInsert[] = {0x53, 0x8D, 0x4F, 0x04, 0xE8, 0xA9, 0x02, 0xF2, 0xFF};
+    const unsigned char constructorAtten[] = {0xD9, 0x58, 0x54, 0x89, 0x08, 0xD9, 0x05, 0xC0, 0x2E, 0x9E, 0x00};
+    const bool firstCreate = Matches(0x007BF0C2, modelStore) && Matches(0x007BF0C7, modelFlag);
+    const bool secondCreate = Matches(0x007BEED5, modelStore) && Matches(0x007BEEDA, modelFlag);
+    return engine::FileLightLayoutAccepted(Matches(0x007BEF53, hashImmediate), firstCreate, secondCreate,
+                                           Matches(0x007BEFC6, doodadPosition), Matches(0x00828A0C, flagTest),
+                                           Matches(0x007BEAAE, listInsert)) &&
+           Matches(0x00834A7C, constructorAtten);
+}
+
+bool SupportedFileLayout()
+{
+    __try
+    {
+        return SupportedFileLayoutUnsafe();
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return false;
+    }
+}
+
+LocalLightCapture CaptureFileDoodadsGuarded(uintptr_t hashObject, const float cameraPosition[3],
+                                            const PointLightUpload& upload, const LocalLightInputs& live,
+                                            LocalLightInputs& out)
+{
+    __try
+    {
+        return CaptureFileDoodadsUnsafe(hashObject, cameraPosition, upload, live, out);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return LocalLightCapture::ReadFault;
+    }
+}
 }
 
 namespace engine
@@ -420,5 +681,198 @@ bool CaptureLocalLightInputs(const float cameraPosition[3], bool withPointLights
         out.capture = result;
     }
     return out.capture == LocalLightCapture::Captured;
+}
+
+bool StaticTrackVisible(const FileLightTrack& track, bool& visible)
+{
+    if (track.timestampCount == 0)
+    {
+        visible = true;
+        return true;
+    }
+    if (!track.values || track.valueCount == 0)
+        return false;
+    uint8_t key = 0;
+    std::memcpy(&key, track.values, sizeof(key));
+    visible = key != 0;
+    return true;
+}
+
+bool StaticTrackFloat(const FileLightTrack& track, float fallback, float& out)
+{
+    if (track.timestampCount == 0)
+    {
+        out = fallback;
+        return true;
+    }
+    if (!track.values || track.valueCount == 0)
+        return false;
+    float value = 0.0f;
+    std::memcpy(&value, track.values, sizeof(value));
+    if (!std::isfinite(value))
+        return false;
+    out = value;
+    return true;
+}
+
+bool StaticTrackColor(const FileLightTrack& track, float out[3])
+{
+    if (track.timestampCount == 0)
+    {
+        out[0] = 1.0f;
+        out[1] = 1.0f;
+        out[2] = 1.0f;
+        return true;
+    }
+    if (!track.values || track.valueCount == 0)
+        return false;
+    std::memcpy(out, track.values, sizeof(float) * 3);
+    return std::isfinite(out[0]) && std::isfinite(out[1]) && std::isfinite(out[2]);
+}
+
+FileLightRadius FileLightAttenuation(const float uploadedColor[3], float authoredEnd)
+{
+    FileLightRadius result;
+    if (!std::isfinite(authoredEnd) || authoredEnd <= 0.0f)
+        return result;
+    const float natural = PointLightCutoff(uploadedColor, result.attenuation);
+    const float capped = std::min(natural, std::min(authoredEnd, kMaxFileLightRadius));
+    if (!(capped > 0.0f))
+        return result;
+    result.cutoff = capped;
+    result.kept = true;
+    return result;
+}
+
+bool NearLiveLight(const float position[3], const LocalLightInputs& live)
+{
+    if (!ValidVector(position, -kMaxWorldCoordinate, kMaxWorldCoordinate))
+        return false;
+    const double limit = static_cast<double>(kFileLightDuplicateYards) * kFileLightDuplicateYards;
+    const uint32_t count = std::min(live.pointLightCount, kMaxLocalPointLights);
+    for (uint32_t index = 0; index < count; ++index)
+        if (ValidVector(live.pointLights[index].position, -kMaxWorldCoordinate, kMaxWorldCoordinate) &&
+            SquaredDistance(position, live.pointLights[index].position) <= limit)
+            return true;
+    return false;
+}
+
+bool FileLightLayoutAccepted(bool hashImmediate, bool firstCreateSite, bool secondCreateSite, bool doodadPosition,
+                             bool flagTest, bool listInsert)
+{
+    return hashImmediate && firstCreateSite && secondCreateSite && doodadPosition && flagTest && listInsert;
+}
+
+void CommitFileLights(const LocalLightInputs& captured, bool readFault, LocalLightInputs& file)
+{
+    if (readFault)
+    {
+        file = {};
+        file.capture = LocalLightCapture::ReadFault;
+        return;
+    }
+    file = captured;
+}
+
+bool SelectFilePointLight(LocalLightInputs& out, const LocalPointLight& light, float authoredEnd,
+                          const float cameraPosition[3], const PointLightUpload& upload)
+{
+    if (out.pointLightCount > kMaxFilePointLights ||
+        !ValidVector(cameraPosition, -kMaxWorldCoordinate, kMaxWorldCoordinate) ||
+        !ValidVector(light.position, -kMaxWorldCoordinate, kMaxWorldCoordinate) ||
+        !ValidVector(light.color, 0.0f, kMaxLightComponent))
+        return false;
+    PointLightUpload forced = upload;
+    forced.intensity = 1.0f;
+    LocalPointLight candidate = light;
+    UploadedPointLightColor(candidate.color, forced, candidate.uploadedColor);
+    const FileLightRadius radius = FileLightAttenuation(candidate.uploadedColor, authoredEnd);
+    std::memcpy(candidate.attenuation, radius.attenuation, sizeof(candidate.attenuation));
+    candidate.cutoff = radius.cutoff;
+    if (!radius.kept)
+        return false;
+    const double limit = static_cast<double>(candidate.cutoff) + kFileLightCullYards;
+    if (SquaredDistance(candidate.position, cameraPosition) > limit * limit)
+        return false;
+    uint32_t index = 0;
+    while (index < out.pointLightCount && !Precedes(candidate, out.pointLights[index], cameraPosition))
+        ++index;
+    if (index == kMaxFilePointLights)
+        return false;
+    const uint32_t count = std::min(out.pointLightCount + 1, kMaxFilePointLights);
+    for (uint32_t slot = count - 1; slot > index; --slot)
+        out.pointLights[slot] = out.pointLights[slot - 1];
+    out.pointLights[index] = candidate;
+    out.pointLightCount = count;
+    return true;
+}
+
+void PackPointLights(const LocalPointLight* lights, uint32_t count, const float camera[3], const float view[16],
+                     float* texels)
+{
+    if (!lights || !camera || !view || !texels)
+        return;
+    const uint32_t packed = std::min(count, kMaxLocalPointLights);
+    for (uint32_t index = 0; index < packed; ++index)
+    {
+        const LocalPointLight& light = lights[index];
+        const float relative[3] = {light.position[0] - camera[0], light.position[1] - camera[1],
+                                   light.position[2] - camera[2]};
+        float position[3];
+        for (int axis = 0; axis < 3; ++axis)
+            position[axis] = relative[0] * view[axis] + relative[1] * view[4 + axis] + relative[2] * view[8 + axis];
+        float* texel = texels + index * 12;
+        texel[0] = position[0];
+        texel[1] = position[1];
+        texel[2] = position[2];
+        texel[3] = light.cutoff;
+        texel[4] = light.uploadedColor[0];
+        texel[5] = light.uploadedColor[1];
+        texel[6] = light.uploadedColor[2];
+        texel[7] = 0.0f;
+        texel[8] = light.attenuation[0];
+        texel[9] = light.attenuation[1];
+        texel[10] = light.attenuation[2];
+        texel[11] = 0.0f;
+    }
+}
+
+LocalLightCapture CaptureFileDoodads(uintptr_t hashObject, const float cameraPosition[3], const PointLightUpload& upload,
+                                     const LocalLightInputs& live, LocalLightInputs& out)
+{
+    PointLightUpload forced = upload;
+    forced.intensity = 1.0f;
+    LocalLightInputs captured;
+    const LocalLightCapture result =
+        CaptureFileDoodadsGuarded(hashObject, cameraPosition, forced, live, captured);
+    CommitFileLights(captured, result == LocalLightCapture::ReadFault, out);
+    if (result != LocalLightCapture::ReadFault)
+        out.capture = result;
+    return out.capture;
+}
+
+bool CaptureFileLightInputs(const float cameraPosition[3], bool withFileLights, const PointLightUpload& upload,
+                            const LocalLightInputs& live, LocalLightInputs& file)
+{
+    if (!withFileLights)
+    {
+        file = {};
+        file.capture = LocalLightCapture::Captured;
+        return true;
+    }
+    static const bool supported = SupportedFileLayout();
+    if (!supported)
+    {
+        file = {};
+        file.capture = LocalLightCapture::UnsupportedClient;
+        return false;
+    }
+    if (!ValidVector(cameraPosition, -kMaxWorldCoordinate, kMaxWorldCoordinate))
+    {
+        file = {};
+        file.capture = LocalLightCapture::CameraOutOfRange;
+        return false;
+    }
+    return CaptureFileDoodads(kDoodadHash, cameraPosition, upload, live, file) == LocalLightCapture::Captured;
 }
 }
