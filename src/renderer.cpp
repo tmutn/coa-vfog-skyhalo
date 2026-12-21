@@ -21,6 +21,18 @@
 #include "ps_lit_noisy_march_high.h"
 #include "ps_lit_noisy_march_low.h"
 #include "ps_lit_noisy_march_mid.h"
+#include "ps_lit_noisy_occ_march_high.h"
+#include "ps_lit_noisy_occ_march_low.h"
+#include "ps_lit_noisy_occ_march_mid.h"
+#include "ps_lit_occ_composite_high.h"
+#include "ps_lit_occ_composite_low.h"
+#include "ps_lit_occ_composite_mid.h"
+#include "ps_lit_occ_march_high.h"
+#include "ps_lit_occ_march_low.h"
+#include "ps_lit_occ_march_mid.h"
+#include "ps_lit_occ_split_composite_high.h"
+#include "ps_lit_occ_split_composite_low.h"
+#include "ps_lit_occ_split_composite_mid.h"
 #include "ps_march_high.h"
 #include "ps_march_low.h"
 #include "ps_march_mid.h"
@@ -406,6 +418,8 @@ void Renderer::ReleaseAll()
         SafeRelease(ps);
     for (auto*& ps : m_litNoisyMarch)
         SafeRelease(ps);
+    ReleaseLocalLightOcclusion();
+    m_localLightOcclusionUnavailable = false;
     SafeRelease(m_temporal);
     SafeRelease(m_historyDepthShader);
     for (auto*& ps : m_composite)
@@ -642,9 +656,76 @@ bool Renderer::EnsureSplitComposites(IDirect3DDevice9* dev)
     return false;
 }
 
+void Renderer::ReleaseLocalLightOcclusion()
+{
+    for (auto*& ps : m_litOcclusionMarch)
+        SafeRelease(ps);
+    for (auto*& ps : m_litNoisyOcclusionMarch)
+        SafeRelease(ps);
+    for (auto*& ps : m_litOcclusionComposite)
+        SafeRelease(ps);
+    for (auto*& ps : m_litOcclusionSplitComposite)
+        SafeRelease(ps);
+}
+
+bool Renderer::EnsureLocalLightOcclusion(IDirect3DDevice9* dev)
+{
+    if (m_litOcclusionMarch[0])
+        return true;
+    if (m_localLightOcclusionUnavailable)
+        return false;
+    struct ShaderRequest
+    {
+        const char* name;
+        const BYTE* code;
+        IDirect3DPixelShader9** slot;
+    };
+    const ShaderRequest shaders[] = {
+        {"ps_lit_occ_march_low", g_ps_lit_occ_march_low, &m_litOcclusionMarch[0]},
+        {"ps_lit_occ_march_mid", g_ps_lit_occ_march_mid, &m_litOcclusionMarch[1]},
+        {"ps_lit_occ_march_high", g_ps_lit_occ_march_high, &m_litOcclusionMarch[2]},
+        {"ps_lit_noisy_occ_march_low", g_ps_lit_noisy_occ_march_low, &m_litNoisyOcclusionMarch[0]},
+        {"ps_lit_noisy_occ_march_mid", g_ps_lit_noisy_occ_march_mid, &m_litNoisyOcclusionMarch[1]},
+        {"ps_lit_noisy_occ_march_high", g_ps_lit_noisy_occ_march_high, &m_litNoisyOcclusionMarch[2]},
+        {"ps_lit_occ_composite_low", g_ps_lit_occ_composite_low, &m_litOcclusionComposite[0]},
+        {"ps_lit_occ_composite_mid", g_ps_lit_occ_composite_mid, &m_litOcclusionComposite[1]},
+        {"ps_lit_occ_composite_high", g_ps_lit_occ_composite_high, &m_litOcclusionComposite[2]},
+        {"ps_lit_occ_split_composite_low", g_ps_lit_occ_split_composite_low, &m_litOcclusionSplitComposite[0]},
+        {"ps_lit_occ_split_composite_mid", g_ps_lit_occ_split_composite_mid, &m_litOcclusionSplitComposite[1]},
+        {"ps_lit_occ_split_composite_high", g_ps_lit_occ_split_composite_high, &m_litOcclusionSplitComposite[2]},
+    };
+    const char* failedName = shaders[0].name;
+    HRESULT result = D3D_OK;
+    for (const ShaderRequest& shader : shaders)
+    {
+        failedName = shader.name;
+        result = dev->CreatePixelShader(reinterpret_cast<const DWORD*>(shader.code), shader.slot);
+        if (FAILED(result))
+            break;
+    }
+    if (SUCCEEDED(result))
+        return true;
+    ReleaseLocalLightOcclusion();
+    if (dev->TestCooperativeLevel() == D3D_OK)
+    {
+        m_localLightOcclusionUnavailable = true;
+        VF_LOG_ERROR("local light occlusion shader %s could not be created (HRESULT 0x%08lX); LocalLightOcclusion "
+                     "stays off",
+                     failedName, static_cast<unsigned long>(result));
+    }
+    return false;
+}
+
 IDirect3DPixelShader9* Renderer::CompositeShader(const CompositeChoice& choice, bool splitSamples) const
 {
     const int index = std::clamp(choice.quality, 1, kQualityLevels) - 1;
+    if (choice.lit && choice.localLightOcclusion)
+    {
+        IDirect3DPixelShader9* shader =
+            (splitSamples ? m_litOcclusionSplitComposite : m_litOcclusionComposite)[index];
+        if (shader)
+            return shader;
+    }
     if (choice.lit)
         return (splitSamples ? m_litSplitComposite : m_litComposite)[index];
     if (choice.noisy)
@@ -1414,8 +1495,12 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
     LogUploadedLocalLights(in, cfg, pointLightCount);
     const Float4 localControl = {static_cast<float>(pointLightCount), marchLightLimit, cfg.localLightPhase, 0.0f};
     const bool marchesLocalLights = pointLightCount > 0;
-    IDirect3DPixelShader9* const* marches = marchesLocalLights ? (samplesNoise ? m_litNoisyMarch : m_litMarch)
-                                                               : (samplesNoise ? m_noisyMarch : m_march);
+    const bool occludeLocalLights =
+        marchesLocalLights && cfg.localLightOcclusion && EnsureLocalLightOcclusion(dev);
+    IDirect3DPixelShader9* const* marches =
+        !marchesLocalLights ? (samplesNoise ? m_noisyMarch : m_march)
+        : occludeLocalLights ? (samplesNoise ? m_litNoisyOcclusionMarch : m_litOcclusionMarch)
+                             : (samplesNoise ? m_litNoisyMarch : m_litMarch);
     m_drawnMarch = marches[std::clamp(cfg.quality, 1, 3) - 1];
     dev->SetPixelShader(m_drawnMarch);
     dev->SetPixelShaderConstantF(53, &localControl.x, 1);
@@ -1466,7 +1551,7 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
     dev->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
     dev->SetRenderState(D3DRS_COLORWRITEENABLE,
                         D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE);
-    const CompositeChoice compositeChoice = {marchesLocalLights, samplesNoise, cfg.quality};
+    const CompositeChoice compositeChoice = {marchesLocalLights, samplesNoise, occludeLocalLights, cfg.quality};
     const bool splitSamples = depth.Multisampled() && EnsureSplitComposites(dev);
     m_drawnComposite = CompositeShader(compositeChoice, false);
     m_drawnSplitComposite = splitSamples ? CompositeShader(compositeChoice, true) : nullptr;

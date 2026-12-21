@@ -21,6 +21,7 @@ wave spectra and foam textures.
 - **Local lights**: up to sixteen nearby native point lights scatter into the medium with the client's constant,
   linear and quadratic attenuation. Light/ray intersections preserve small light volumes between march samples.
   Every light scatters with one shared phase (`LocalLightPhase`), and one brighter than 1 keeps its intensity.
+  `LocalLightOcclusion` (off by default) stops a lamp tinting air that a surface already in view sits in front of.
 - **Interior transitions**: the camera's native WMO blend reduces outdoor layers and sunlight while preserving
   the interior's native fog colour and range.
 - **Authored noise**: drifting fog banks where the Classic layers carry the modern client's noise, mostly in
@@ -39,15 +40,18 @@ wave spectra and foam textures.
 - **Multisampling**: the game's Multisampling option is kept where the DLL can copy the multisampled depth
   (`Multisampling`); fog and water edges are resolved per sample.
 - **Opt-in** (all off by default): Forever's per-light glow amount (`ForeverGlow`) and colour curve (`ColorGrading`)
-  where Classic lights cover the camera, see-through effects fogged at their own distance (`TransparentFog`), and an
-  energy-normalised phase for the Classic layers' sun and moon scattering (`ClassicPhase`).
+  where Classic lights cover the camera, see-through effects fogged at their own distance (`TransparentFog`), an
+  energy-normalised phase for the Classic layers' sun and moon scattering (`ClassicPhase`), and screen-space
+  occlusion of the local lamps (`LocalLightOcclusion`).
 
 ## How it renders
 
 The march runs at quarter or half resolution (`Quality`). Each step integrates only its overlap with a layer's
 start and end distances, so thin layers and partial boundary steps stay consistent across quality levels. The
 march and composite use shader variants with light code only while a point light is uploaded.
-Variants that sample authored noise run only while a Classic layer carries it.
+Variants that sample authored noise run only while a Classic layer carries it. The occlusion variants run only
+while `LocalLightOcclusion` is on and the device accepted those shaders; a rejection leaves the option off and
+keeps the fog.
 
 With `Temporal` above 0, samples vary between frames and a temporal filter accumulates them. It rejects history
 from a different surface depth or depth class (world, distant terrain, sky) and lowers its weight where animated
@@ -69,7 +73,11 @@ Every full-screen pass draws one triangle whose edges lie outside the viewport (
 brighter than 1 carries it in the colour. In linear light a colour whose brightest channel is above 1 decodes only
 its chromaticity, `(c/peak)^2.2 · peak`, as the modern client scales light colours linearly (a choice; the kit lacks
 its CPU packing). Every point light scatters with one Henyey–Greenstein phase normalised to 1 toward the light,
-g = `LocalLightPhase`, as the modern fog-light kernel 6227851 reads one g for all local lights.
+g = `LocalLightPhase`, as the modern fog-light kernel 6227851 reads one g for all local lights. With
+`LocalLightOcclusion=1` each lamp is tested once per pixel: eight steps from the air on the view ray toward the
+lamp, stopping short of the lamp so its own mesh does not erase it. A step that lands behind a surface in the
+depth picture drops that lamp. The test reads the same depth copy the march already uses. It does not see a wall
+outside the picture, a second surface behind the first, or a thin gap that falls between the steps.
 
 Fog renders once after the world, including its late geometry and the native sun/moon glare, and before screen
 effects and the UI. While it draws, the stock fog is pushed out of range for the world render and restored
@@ -658,6 +666,7 @@ describe every key. In the game, `Ctrl+F7` opens the same settings in a window (
 | `ClassicPhase` | 0 | Classic sun and moon scattering: 0 phase peaks at 1 toward the light, 1 energy-normalised |
 | `LocalLights`, `LocalLightIntensity` | 1, 1 | Scatter up to sixteen nearby world point lights; intensity 0..8 |
 | `LocalLightPhase` | 0.3 | Henyey–Greenstein g of every point light in the fog, −0.9..0.9 (a calibration) |
+| `LocalLightOcclusion` | 0 | 1 hides a lamp's fog glow behind a surface already in view; 0 lets it through walls |
 | `InteriorAware`, `InteriorDensity` | 1, 0.15 | Fade outdoor layers indoors, keeping this fraction of their density |
 | `InteriorFarFog` | 1.0 | Native distance-fog density retained indoors (0..1); lower values clear dungeon haze |
 | `GodRays` | 0 | Radial sky rays, 0 = off |
@@ -714,9 +723,11 @@ Forever in the game, so by default colours still differ from Classic.
   quality does not reduce that. An unsupported required shader disables volumetric fog for that device and logs
   its name, HRESULT and the shader caps; native fog remains the fallback.
 - Scene geometry does not shadow the fog's sunlight.
-- Local lighting captures the current M2 scene's point-light table. It does not create spotlight cones or local
-  shadows, and coverage of WMO-only lights is unverified. Influence is capped at 200 yd, with a smooth outer
-  fade and an attenuation denominator floor of 1.
+- Local lighting captures the current M2 scene's point-light table. It does not create spotlight cones.
+  `LocalLightOcclusion=0` does not hide a lamp behind geometry. `LocalLightOcclusion=1` can, and only where the
+  depth picture already shows the occluder; walls off screen, a room behind the front surface, and thin gaps
+  between the eight steps still leak. Coverage of WMO-only lights is unverified. Influence is capped at 200 yd,
+  with a smooth outer fade and an attenuation denominator floor of 1.
 - Transparent materials without depth writes are fogged at the depth behind them.
   With `TransparentFog=1` (harness-checked only) M2 effects take one line fitted to the fog of the first 100 yd,
   which cannot follow height fog and fully fogs effects past its end (500–900 yd in tests), so far glows vanish.

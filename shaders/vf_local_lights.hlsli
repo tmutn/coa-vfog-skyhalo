@@ -1,3 +1,7 @@
+#ifndef LOCAL_LIGHT_OCCLUSION
+#define LOCAL_LIGHT_OCCLUSION 0
+#endif
+
 float4 cLocalLightControl : register(c53);
 sampler2D sLocalLights : register(s8);
 
@@ -237,8 +241,77 @@ bool ChordCoversStep(float2 chord, float2 step)
     return chord.x <= step.x && chord.y >= step.y;
 }
 
+#if LOCAL_LIGHT_OCCLUSION
+static const int kOcclusionSteps = 8;
+static const float kOcclusionViewZBias = 0.75;
+static const float kOcclusionMinViewZ = 0.05;
+static const float kOcclusionFlameMargin = 1;
+static const float kOcclusionFlameRadiusScale = 0.15;
+
+float2 PixelFromViewPoint(float3 p)
+{
+    float2 ndc = p.xy / p.z * ViewToNdcScale() + ViewToNdcOffset();
+    return NdcToPixel(ndc);
+}
+
+bool SurfaceHidesViewPoint(float3 p)
+{
+    [branch] if (p.z <= kOcclusionMinViewZ)
+        return false;
+    float2 pixel = PixelFromViewPoint(p);
+    [branch] if (OutsideViewport(pixel))
+        return false;
+    float raw = SampleDepth(sDepth, pixel);
+    [branch] if (IsSky(raw) || BeyondFarClip(raw))
+        return false;
+    return p.z > LinearDepth(raw) + kOcclusionViewZBias;
+}
+
+float LocalLightKept(float keepMask, int index)
+{
+    return fmod(floor(keepMask * exp2(-float(index))), 2.0) >= 1.0 ? 1.0 : 0.0;
+}
+
+float LocalLightKeepMask(float3 viewDirection, float marchLength)
+{
+    float mask = 0;
+    [loop] for (int index = 0; index < LocalLightCount(); ++index)
+    {
+        LocalLight light = LoadLocalLight(index, viewDirection);
+        float tNear = max(light.chord.x, 0);
+        float tFar = min(light.chord.y, marchLength);
+        bool blocked = false;
+        [branch] if (tFar > tNear)
+        {
+            float closest = clamp(light.projected, tNear, tFar);
+            float3 origin = viewDirection * closest;
+            float3 towardLamp = light.position - origin;
+            float span = length(towardLamp);
+            float margin = max(kOcclusionFlameMargin, kOcclusionFlameRadiusScale * light.radius);
+            [branch] if (span > margin)
+            {
+                float3 end = origin + towardLamp * ((span - margin) / span);
+                [loop] for (int step = 1; step <= kOcclusionSteps; ++step)
+                {
+                    [branch] if (!blocked)
+                        blocked = SurfaceHidesViewPoint(lerp(origin, end, step / float(kOcclusionSteps)));
+                }
+            }
+        }
+        [flatten] if (!blocked)
+            mask += exp2(float(index));
+    }
+    return mask;
+}
+#endif
+
+#if LOCAL_LIGHT_OCCLUSION
+float3 WholeStepLightScattering(ChordCoverage coverage, float4 stepLayers, float4 densityScales, MarchRay ray,
+                                float2 step, float keepMask)
+#else
 float3 WholeStepLightScattering(ChordCoverage coverage, float4 stepLayers, float4 densityScales, MarchRay ray,
                                 float2 step)
+#endif
 {
     float first = lerp(step.x, step.y, QuadratureFraction(0));
     float second = lerp(step.x, step.y, QuadratureFraction(1));
@@ -259,16 +332,30 @@ float3 WholeStepLightScattering(ChordCoverage coverage, float4 stepLayers, float
         [branch] if (ChordCoversStep(light.chord, step))
         {
             float3 attenuation = LocalLightAttenuation(index);
+#if LOCAL_LIGHT_OCCLUSION
+            [branch] if (LocalLightKept(keepMask, index) != 0)
+            {
+                scattering += LocalLightColour(index) *
+                              (LightSampleScattering(light, attenuation, ray.viewDirection, first, atFirst) +
+                               LightSampleScattering(light, attenuation, ray.viewDirection, second, atSecond));
+            }
+#else
             scattering += LocalLightColour(index) *
                           (LightSampleScattering(light, attenuation, ray.viewDirection, first, atFirst) +
                            LightSampleScattering(light, attenuation, ray.viewDirection, second, atSecond));
+#endif
         }
     }
     return 0.5 * (step.y - step.x) * scattering;
 }
 
+#if LOCAL_LIGHT_OCCLUSION
+float3 LocalLightScattering(ChordCoverage coverage, float4 densityScales, MarchRay ray, float stepStart,
+                            float stepEnd, float4 layerNoiseDensities, float keepMask)
+#else
 float3 LocalLightScattering(ChordCoverage coverage, float4 densityScales, MarchRay ray, float stepStart,
                             float stepEnd, float4 layerNoiseDensities)
+#endif
 {
     float2 step = float2(stepStart, stepEnd);
     float4 litLayers = LayersLitInStep(stepStart, stepEnd) ? layerNoiseDensities : 0;
@@ -286,7 +373,12 @@ float3 LocalLightScattering(ChordCoverage coverage, float4 densityScales, MarchR
             bool wholeStep = ChordCoversStep(light.chord, step);
             lightCoversStep = lightCoversStep || wholeStep;
             float amount = 0;
+#if LOCAL_LIGHT_OCCLUSION
+            [branch] if (LocalLightKept(keepMask, index) != 0 && interval.y > interval.x &&
+                         (!wholeStep || layerBoundaryInStep))
+#else
             [branch] if (interval.y > interval.x && (!wholeStep || layerBoundaryInStep))
+#endif
                 amount = LightOwnIntervalsScattering(light, LocalLightAttenuation(index), interval, wholeStep,
                                                      layerBoundaryInStep, litLayers, densityScales, ray);
             [branch] if (amount != 0)
@@ -295,6 +387,10 @@ float3 LocalLightScattering(ChordCoverage coverage, float4 densityScales, MarchR
     }
     float4 stepLayers = layersCoverStep ? litLayers : 0;
     [branch] if (lightCoversStep && any(stepLayers != 0))
+#if LOCAL_LIGHT_OCCLUSION
+        scattering += WholeStepLightScattering(coverage, stepLayers, densityScales, ray, step, keepMask);
+#else
         scattering += WholeStepLightScattering(coverage, stepLayers, densityScales, ray, step);
+#endif
     return scattering;
 }

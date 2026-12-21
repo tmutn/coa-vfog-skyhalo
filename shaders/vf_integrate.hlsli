@@ -296,6 +296,9 @@ float4 IntegrateFogAtDepth(float2 pixel, float depth, float jitter)
     float3 inScatteredRadiance = 0;
     float transmittance = 1;
     const float stepFraction = 1.0 / STEPS;
+#if LOCAL_LIGHT_OCCLUSION
+    const float localLightKeepMask = LocalLightKeepMask(viewDirection, marchLength);
+#endif
     [loop] for (int s = 0; s < STEPS; s++)
     {
         float startFraction = s * stepFraction;
@@ -312,8 +315,13 @@ float4 IntegrateFogAtDepth(float2 pixel, float depth, float jitter)
         [branch] if (kMarchesLocalLights && lightCoverage.nextEndpoint <= stepStart)
             lightCoverage = ChordCoverageFrom(lightCoverage, viewDirection, stepStart, marchLength);
         [branch] if (kMarchesLocalLights && StepMeetsLocalLights(lightCoverage, stepEnd))
+#if LOCAL_LIGHT_OCCLUSION
+            stepRadiance += LocalLightScattering(lightCoverage, lightDensityScales, ray, stepStart, stepEnd,
+                                                 noiseDensities, localLightKeepMask);
+#else
             stepRadiance += LocalLightScattering(lightCoverage, lightDensityScales, ray, stepStart, stepEnd,
                                                  noiseDensities);
+#endif
         [branch] if (stepOpticalDepth > 0)
         {
             float stepOpacity = stepOpticalDepth < 1e-3
