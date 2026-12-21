@@ -21,9 +21,8 @@ wave spectra and foam textures.
 - **Local lights**: up to sixteen nearby native point lights scatter into the medium with the client's constant,
   linear and quadratic attenuation. Light/ray intersections preserve small light volumes between march samples.
   Every light scatters with one shared phase (`LocalLightPhase`), and one brighter than 1 keeps its intensity.
-  `LocalLightSpill` (off by default) adds those lights onto nearby surfaces under the fog. The picture's hue
-  tints the sum, and each pixel faces the strongest lamp. It is a second direct light: walls do not block it,
-  and it is not a bounce.
+  `LocalLightSpill` (off by default) adds those lights onto nearby surfaces under the fog, stronger where the
+  pixel is already dark. It is a second direct light: walls do not block it, and it is not a bounce.
 - **Interior transitions**: the camera's native WMO blend reduces outdoor layers and sunlight while preserving
   the interior's native fog colour and range.
 - **Authored noise**: drifting fog banks where the Classic layers carry the modern client's noise, mostly in
@@ -662,7 +661,7 @@ describe every key. In the game, `Ctrl+F7` opens the same settings in a window (
 | `ClassicPhase` | 0 | Classic sun and moon scattering: 0 phase peaks at 1 toward the light, 1 energy-normalised |
 | `LocalLights`, `LocalLightIntensity` | 1, 1 | Scatter up to sixteen nearby world point lights; intensity 0..8 |
 | `LocalLightPhase` | 0.3 | Henyey–Greenstein g of every point light in the fog, −0.9..0.9 (a calibration) |
-| `LocalLightSpill` | 0 | Tint nearby surfaces with world point-light colour under the fog, using the picture's hue and each pixel's facing toward the strongest lamp. Off: the client's lighting. Not a bounce; walls do not block it |
+| `LocalLightSpill` | 0 | Tint nearby surfaces with world point-light colour under the fog. Off: the client's lighting. Not a bounce; walls do not block it |
 | `InteriorAware`, `InteriorDensity` | 1, 0.15 | Fade outdoor layers indoors, keeping this fraction of their density |
 | `InteriorFarFog` | 1.0 | Native distance-fog density retained indoors (0..1); lower values clear dungeon haze |
 | `GodRays` | 0 | Radial sky rays, 0 = off |

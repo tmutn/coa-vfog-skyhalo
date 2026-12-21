@@ -202,8 +202,8 @@ bool DrawLight(Config& c)
                       "Off: gamma");
     changed |= Toggle("Local lights", c.localLights, "Scatter nearby point lights from the world into the fog");
     changed |= Toggle("Local light spill", c.localLightSpill,
-                      "Tint nearby surfaces with the colour of world point lights, underneath the fog. The picture's hue "
-                      "tints the lamp, and a face turned away stays dark. Off: surfaces keep the client's lighting.");
+                      "Tint nearby surfaces with the colour of world point lights, underneath the fog. Off: surfaces "
+                      "keep the client's lighting.");
     changed |= Slider("Local light intensity", c.localLightIntensity, 0.0f, 8.0f, "%.2f",
                       "Brightness of nearby point lights in the fog");
     changed |= Slider("Local light phase", c.localLightPhase, -0.9f, 0.9f, "%.2f",
