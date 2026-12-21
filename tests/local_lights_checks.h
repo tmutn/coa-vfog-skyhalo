@@ -434,6 +434,28 @@ float SpillLit(float channel, float peak, float spillMax)
     return channel * (1.0f + SpillExtra(peak, spillMax));
 }
 
+std::wstring ShaderBesideShippedIni(const std::wstring& shippedIni, const wchar_t* file)
+{
+    const size_t slash = shippedIni.find_last_of(L"\\/");
+    const wchar_t sep = slash == std::wstring::npos ? L'\\' : shippedIni[slash];
+    std::wstring path = slash == std::wstring::npos ? std::wstring() : shippedIni.substr(0, slash);
+    path.push_back(sep);
+    path += L"shaders";
+    path.push_back(sep);
+    path += file;
+    return path;
+}
+
+bool SpillShaderContains(const std::string& text, const char* needle)
+{
+    return !text.empty() && text.find(needle) != std::string::npos;
+}
+
+bool SpillShaderOmits(const std::string& text, const char* needle)
+{
+    return !text.empty() && text.find(needle) == std::string::npos;
+}
+
 void CheckLocalLightSpill(const std::wstring& outDir, const std::wstring& shippedIni)
 {
     Check(!Config().localLightSpill, "lamp spill defaults off");
@@ -484,16 +506,8 @@ void CheckLocalLightSpill(const std::wstring& outDir, const std::wstring& shippe
     const float storedRed = SpillIrradiance(1.0f, 1.0f);
     const float storedGreen = SpillIrradiance(0.8f, 1.0f);
     const float storedBlue = SpillIrradiance(0.2f, 1.0f);
-    const float storedOnBlack = SpillIrradiance(1.0f, 1.0f);
-    const float storedOnWhite = SpillIrradiance(1.0f, 1.0f);
-    Check(LocalNear(storedRed, 0.5f) && LocalNear(storedGreen, 0.4f) && LocalNear(storedBlue, 0.1f) &&
-              storedOnBlack == storedOnWhite,
-          "stored spill for colour (1, 0.8, 0.2) at attenuation 1 is (0.5, 0.4, 0.1) on a black or a white pixel");
-    const float facing = SpillIrradiance(1.0f, 1.0f);
-    const float grazing = SpillIrradiance(1.0f, 1.0f);
-    const float away = SpillIrradiance(1.0f, 1.0f);
-    Check(facing == grazing && grazing == away && LocalNear(facing, 0.5f) && !LocalNear(grazing, 0.1f),
-          "lamp spill irradiance ignores facing, so ndotl 1, 0 and -1 store the same E");
+    Check(LocalNear(storedRed, 0.5f) && LocalNear(storedGreen, 0.4f) && LocalNear(storedBlue, 0.1f),
+          "stored spill for colour (1, 0.8, 0.2) at attenuation 1 is (0.5, 0.4, 0.1)");
     const float spillMax = 0.45f;
     const float bardingRed = SpillLit(0.06f, 0.10f, spillMax);
     const float bardingGreen = SpillLit(0.05f, 0.10f, spillMax);
@@ -521,4 +535,23 @@ void CheckLocalLightSpill(const std::wstring& outDir, const std::wstring& shippe
     Check(LocalNear(crushed, 0.0027964f) && crushed < 0.01f && !LocalNear(crushed, 0.45f),
           "a crushed-black pixel stays near black and does not become the lamp");
     Check(SpillExtra(0.0f, 4.0f) == 2.0f, "surface lift extra caps at 2");
+
+    const std::string spillShader = ReadText(ShaderBesideShippedIni(shippedIni, L"vf_lamp_spill.hlsl"));
+    const std::string applyShader = ReadText(ShaderBesideShippedIni(shippedIni, L"vf_lamp_spill_apply.hlsl"));
+    Check(SpillShaderContains(spillShader, "static const float kSpillScale = 0.5;") &&
+              SpillShaderContains(spillShader, "sum += colour * (falloff * boundary);") &&
+              SpillShaderContains(spillShader, "return float4(kSpillScale * sum, 1);") &&
+              SpillShaderOmits(spillShader, "kFaceScale") && SpillShaderOmits(spillShader, "sSceneBeforeFog") &&
+              SpillShaderOmits(spillShader, "darkness") && SpillShaderOmits(spillShader, "shade") &&
+              SpillShaderOmits(spillShader, "peak") && SpillShaderOmits(spillShader, "normalize(cross"),
+          "the half-res spill shader stores kSpillScale * sum and does not bake facing, darkness or a scene sample");
+    Check(SpillShaderContains(applyShader, "static const float kSurfaceLift = 4.0;") &&
+              SpillShaderContains(applyShader, "static const float kSurfaceLiftMax = 2.0;") &&
+              SpillShaderContains(applyShader, "pow(max(scene, 0), 2.2)") &&
+              SpillShaderContains(applyShader, "float3 lit = decoded * (1.0 + extra);") &&
+              SpillShaderContains(applyShader, "pow(max(lit, 0), 1.0 / 2.2)") &&
+              SpillShaderOmits(applyShader, "sceneLin + spill") && SpillShaderOmits(applyShader, "decoded + spill") &&
+              SpillShaderOmits(applyShader, "+ spill") && SpillShaderOmits(applyShader, "+= spill") &&
+              SpillShaderOmits(applyShader, "kFaceScale"),
+          "the apply shader multiplies the pixel by the gain and does not add lamp colour");
 }
