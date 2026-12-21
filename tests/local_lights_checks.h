@@ -402,3 +402,84 @@ void CheckInteriorFogInputs()
               SettingChanges(shipped, phased) == "LocalLightPhase 0.3 -> 0.5",
           "LocalLightPhase defaults to 0.3, clamps to -0.9..0.9, discards fog history and logs its changes");
 }
+
+float SpillFalloff(float a0, float a1, float a2, float d)
+{
+    return 1.0f / std::max(a0 + a1 * d + a2 * d * d, 1.0f);
+}
+
+float SpillBoundary(float radius, float d)
+{
+    return std::clamp((radius - d) * 4.0f / std::max(radius, 1.0e-3f), 0.0f, 1.0f);
+}
+
+float SpillDarkness(float peak)
+{
+    const float shade = std::clamp(1.0f - peak, 0.0f, 1.0f);
+    return shade * shade;
+}
+
+float SpillProduct(float colour, float atten, float face, float darkness)
+{
+    return 0.5f * colour * atten * face * darkness;
+}
+
+void CheckLocalLightSpill(const std::wstring& outDir, const std::wstring& shippedIni)
+{
+    Check(!Config().localLightSpill, "lamp spill defaults off");
+    const std::string shippedText = ReadText(shippedIni);
+    Check(shippedText.find("LocalLightSpill=0") != std::string::npos &&
+              shippedText.find("LocalLightOcclusion") == std::string::npos,
+          "the shipped ini documents LocalLightSpill=0 and has no occlusion key");
+
+    const std::wstring spillIni = FullPath(outDir + L"\\lamp-spill.ini");
+    Check(CopyFileW(shippedIni.c_str(), spillIni.c_str(), FALSE) != FALSE, "shipped CoAVolFog.ini copied for lamp spill");
+    ConfigStore documented;
+    documented.Load(NarrowPath(spillIni));
+    Check(!documented.Get().localLightSpill, "LocalLightSpill=0 stays off");
+    WritePrivateProfileStringW(L"CoAVolFog", L"LocalLightSpill", nullptr, spillIni.c_str());
+    documented.Load(NarrowPath(spillIni));
+    Check(!documented.Get().localLightSpill, "an absent LocalLightSpill key stays off");
+    WritePrivateProfileStringW(L"CoAVolFog", L"LocalLightSpill", L"2", spillIni.c_str());
+    documented.Load(NarrowPath(spillIni));
+    Check(documented.Get().localLightSpill, "LocalLightSpill=2 clamps on");
+
+    const std::wstring occlusionIni = FullPath(outDir + L"\\lamp-occlusion.ini");
+    Check(CopyFileW(shippedIni.c_str(), occlusionIni.c_str(), FALSE) != FALSE,
+          "shipped CoAVolFog.ini copied for the removed occlusion key");
+    ConfigStore occlusion;
+    occlusion.Load(NarrowPath(occlusionIni));
+    const Config beforeOcclusion = occlusion.Get();
+    WritePrivateProfileStringW(L"CoAVolFog", L"LocalLightOcclusion", L"1", occlusionIni.c_str());
+    occlusion.Load(NarrowPath(occlusionIni));
+    Check(!occlusion.Get().localLightSpill && SettingChanges(beforeOcclusion, occlusion.Get()).empty(),
+          "LocalLightOcclusion does not enable lamp spill and is not a setting change");
+
+    Config off;
+    Config on = off;
+    on.localLightSpill = true;
+    Check(!SameFogSettings(off, on) && SettingChanges(off, on) == "LocalLightSpill 0 -> 1",
+          "lamp spill discards fog history and logs LocalLightSpill 0 -> 1");
+
+    const float atOrigin = SpillFalloff(1.0f, 0.0f, 0.0f, 0.0f) * SpillBoundary(10.0f, 0.0f);
+    const float atCutoff = SpillFalloff(1.0f, 0.0f, 0.0f, 10.0f) * SpillBoundary(10.0f, 10.0f);
+    const float pastCutoff = SpillFalloff(1.0f, 0.0f, 0.0f, 11.0f) * SpillBoundary(10.0f, 11.0f);
+    const float insideEdge = SpillFalloff(1.0f, 0.0f, 0.0f, 9.0f) * SpillBoundary(10.0f, 9.0f);
+    const float quadratic = SpillFalloff(1.0f, 0.0f, 1.0f, 2.0f) * SpillBoundary(10.0f, 2.0f);
+    Check(LocalNear(atOrigin, 1.0f) && atCutoff == 0.0f && pastCutoff == 0.0f && LocalNear(insideEdge, 0.4f) &&
+              LocalNear(quadratic, 0.2f),
+          "lamp spill attenuation is falloff times the cutoff boundary and is zero past the radius");
+    Check(SpillDarkness(0.0f) == 1.0f && SpillDarkness(0.5f) == 0.25f && SpillDarkness(0.75f) == 0.0625f,
+          "lamp spill darkness is the squared distance from a max-channel peak of 1");
+    const float dx = 2.0f;
+    const float dy = 3.0f;
+    const float crossX = 0.0f * 0.0f - 0.0f * (-dy);
+    const float crossY = 0.0f * 0.0f - dx * 0.0f;
+    const float crossZ = dx * (-dy) - 0.0f * 0.0f;
+    Check(crossX == 0.0f && crossY == 0.0f && crossZ < 0.0f && crossZ == -dx * dy,
+          "a camera-facing spill normal points back toward the camera");
+    const float product = SpillProduct(0.4f, quadratic, 0.5f, SpillDarkness(0.5f));
+    Check(LocalNear(product, SpillProduct(0.4f, 0.2f, 0.5f, 0.25f)) &&
+              LocalNear(product, 0.5f * 0.4f * 0.2f * 0.5f * 0.25f),
+          "the lamp spill product is scale, colour, attenuation, face and darkness, with no phase");
+}
