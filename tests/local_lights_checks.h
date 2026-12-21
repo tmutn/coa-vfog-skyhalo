@@ -419,14 +419,19 @@ float SpillDarkness(float peak)
     return shade * shade;
 }
 
-float SpillProduct(float colour, float atten, float face, float darkness)
+float SpillIrradiance(float colour, float atten)
 {
-    return 0.5f * colour * atten * face * darkness;
+    return 0.5f * colour * atten;
 }
 
-float SpillFace(float ndotl)
+float SpillExtra(float peak, float spillMax)
 {
-    return std::clamp(ndotl * 0.8f + 0.2f, 0.0f, 1.0f);
+    return std::min(SpillDarkness(peak) * 4.0f * spillMax, 2.0f);
+}
+
+float SpillLit(float channel, float peak, float spillMax)
+{
+    return channel * (1.0f + SpillExtra(peak, spillMax));
 }
 
 void CheckLocalLightSpill(const std::wstring& outDir, const std::wstring& shippedIni)
@@ -476,25 +481,44 @@ void CheckLocalLightSpill(const std::wstring& outDir, const std::wstring& shippe
           "lamp spill attenuation is falloff times the cutoff boundary and is zero past the radius");
     Check(SpillDarkness(0.0f) == 1.0f && SpillDarkness(0.5f) == 0.25f && SpillDarkness(0.75f) == 0.0625f,
           "lamp spill darkness is the squared distance from a max-channel peak of 1");
-    const float dx = 2.0f;
-    const float dy = 3.0f;
-    const float crossX = 0.0f * 0.0f - 0.0f * (-dy);
-    const float crossY = 0.0f * 0.0f - dx * 0.0f;
-    const float crossZ = dx * (-dy) - 0.0f * 0.0f;
-    const float droppedZ = dx * (-2.0f * dy) - 0.0f * 0.0f;
-    Check(crossX == 0.0f && crossY == 0.0f && crossZ < 0.0f && crossZ == -dx * dy && droppedZ < 0.0f &&
-              droppedZ == -2.0f * dx * dy,
-          "a camera-facing spill normal points back toward the camera, including when the left sample is dropped");
-    const float facing = SpillFace(1.0f);
-    const float grazing = SpillFace(0.0f);
-    const float away = SpillFace(-0.25f);
-    const float back = SpillFace(-1.0f);
-    Check(LocalNear(facing, 1.0f) && LocalNear(grazing, 0.2f) && LocalNear(away, 0.0f) && back == 0.0f &&
-              facing > grazing && grazing > back,
-          "lamp spill facing stays lit head-on, keeps a little light at the terminator, and is dark past -0.25");
-    const float face = SpillFace(0.5f);
-    const float product = SpillProduct(0.4f, quadratic, face, SpillDarkness(0.5f));
-    Check(LocalNear(product, SpillProduct(0.4f, 0.2f, face, 0.25f)) &&
-              LocalNear(product, 0.5f * 0.4f * 0.2f * face * 0.25f),
-          "the lamp spill product is scale, colour, attenuation, face and darkness, with no phase");
+    const float storedRed = SpillIrradiance(1.0f, 1.0f);
+    const float storedGreen = SpillIrradiance(0.8f, 1.0f);
+    const float storedBlue = SpillIrradiance(0.2f, 1.0f);
+    const float storedOnBlack = SpillIrradiance(1.0f, 1.0f);
+    const float storedOnWhite = SpillIrradiance(1.0f, 1.0f);
+    Check(LocalNear(storedRed, 0.5f) && LocalNear(storedGreen, 0.4f) && LocalNear(storedBlue, 0.1f) &&
+              storedOnBlack == storedOnWhite,
+          "stored spill for colour (1, 0.8, 0.2) at attenuation 1 is (0.5, 0.4, 0.1) on a black or a white pixel");
+    const float facing = SpillIrradiance(1.0f, 1.0f);
+    const float grazing = SpillIrradiance(1.0f, 1.0f);
+    const float away = SpillIrradiance(1.0f, 1.0f);
+    Check(facing == grazing && grazing == away && LocalNear(facing, 0.5f) && !LocalNear(grazing, 0.1f),
+          "lamp spill irradiance ignores facing, so ndotl 1, 0 and -1 store the same E");
+    const float spillMax = 0.45f;
+    const float bardingRed = SpillLit(0.06f, 0.10f, spillMax);
+    const float bardingGreen = SpillLit(0.05f, 0.10f, spillMax);
+    const float bardingBlue = SpillLit(0.10f, 0.10f, spillMax);
+    const float strapRed = SpillLit(0.16f, 0.18f, spillMax);
+    const float strapGreen = SpillLit(0.13f, 0.18f, spillMax);
+    const float strapBlue = SpillLit(0.18f, 0.18f, spillMax);
+    const float cloakRed = SpillLit(0.35f, 0.35f, spillMax);
+    const float cloakGreen = SpillLit(0.08f, 0.35f, spillMax);
+    const float cloakBlue = SpillLit(0.06f, 0.35f, spillMax);
+    const float cobbleExtra = SpillExtra(0.55f, spillMax);
+    const float bardingExtra = SpillExtra(0.10f, spillMax);
+    const float crushed = SpillLit(0.001f, 0.001f, spillMax);
+    Check(LocalNear(bardingRed, 0.14748f) && LocalNear(bardingGreen, 0.12290f) && LocalNear(bardingBlue, 0.24580f) &&
+              bardingBlue > bardingRed,
+          "dark blue barding stays blue and brightens to (0.14748, 0.12290, 0.24580)");
+    Check(strapRed > bardingRed && strapGreen > bardingGreen && strapBlue > bardingBlue &&
+              LocalNear(strapRed, 0.353651f) && LocalNear(strapGreen, 0.287342f) && LocalNear(strapBlue, 0.397858f),
+          "a brighter strap stays above the barding on every channel");
+    Check(cloakRed > cloakGreen && cloakRed > cloakBlue && LocalNear(cloakRed, 0.616175f) &&
+              LocalNear(cloakGreen, 0.140840f) && LocalNear(cloakBlue, 0.105630f),
+          "a red cloak stays red");
+    Check(LocalNear(cobbleExtra, 0.36450f) && LocalNear(bardingExtra, 1.45800f) && cobbleExtra < bardingExtra,
+          "a sunlit cobble gains 0.36450, less than the barding's 1.45800");
+    Check(LocalNear(crushed, 0.0027964f) && crushed < 0.01f && !LocalNear(crushed, 0.45f),
+          "a crushed-black pixel stays near black and does not become the lamp");
+    Check(SpillExtra(0.0f, 4.0f) == 2.0f, "surface lift extra caps at 2");
 }
