@@ -8,7 +8,8 @@ sampler2D sLocalLights : register(s8);
 static const float kSpillScale = 0.5;
 static const float kSameSurfaceAbsoluteDepth = 0.5;
 static const float kSameSurfaceRelativeDepth = 0.02;
-static const float kPlanarCurvatureShare = 0.25;
+static const float kFaceScale = 0.8;
+static const float kFaceBias = 0.2;
 
 float4 LocalLightParameter(int index)
 {
@@ -36,53 +37,41 @@ float ClampedDepth(float2 pixel)
     return SampleDepth(sDepth, clamp(pixel, ViewportOrigin() + 0.5, ViewportLastPixelCentre()));
 }
 
-float SecondDifference(float before, float own, float after)
-{
-    return abs(before + after - 2 * own);
-}
-
 float3 ViewPosition(float2 pixel, float raw)
 {
     float2 clamped = clamp(pixel, ViewportOrigin() + 0.5, ViewportLastPixelCentre());
     return ViewRayAtUnitDepth(clamped) * LinearDepth(raw);
 }
 
+bool SameSurface(float centerRaw, float tapRaw)
+{
+    if (!SameDepthClass(centerRaw, tapRaw))
+        return false;
+    float centerZ = LinearDepth(centerRaw);
+    float tapZ = LinearDepth(tapRaw);
+    float nearZ = min(centerZ, tapZ);
+    return abs(centerZ - tapZ) <= max(kSameSurfaceAbsoluteDepth, nearZ * kSameSurfaceRelativeDepth);
+}
+
+float3 SurfacePoint(float2 pixel, float raw, float2 neighborPixel, float neighborRaw)
+{
+    float3 center = ViewPosition(pixel, raw);
+    return SameSurface(raw, neighborRaw) ? ViewPosition(neighborPixel, neighborRaw) : center;
+}
+
 float4 main(float2 lowResTexel : VPOS) : COLOR0
 {
     float2 pixel = LowResTexelToFullPixel(lowResTexel);
-    float depth[3][3];
-    [unroll] for (int y = 0; y < 3; y++)
-        [unroll] for (int x = 0; x < 3; x++)
-            depth[y][x] = ClampedDepth(pixel + float2(x - 1, y - 1));
-    float own = depth[1][1];
-    float nearest = own;
-    float farthest = own;
-    [unroll] for (int ny = 0; ny < 3; ny++)
-        [unroll] for (int nx = 0; nx < 3; nx++)
-        {
-            nearest = min(nearest, depth[ny][nx]);
-            farthest = max(farthest, depth[ny][nx]);
-        }
-    float curvature = max(max(SecondDifference(depth[1][0], own, depth[1][2]),
-                              SecondDifference(depth[0][1], own, depth[2][1])),
-                          max(SecondDifference(depth[0][0], own, depth[2][2]),
-                              SecondDifference(depth[0][2], own, depth[2][0])));
-    float nearestViewZ = LinearDepth(nearest);
-    float farthestViewZ = LinearDepth(farthest);
-    bool separated = farthestViewZ - nearestViewZ > max(kSameSurfaceAbsoluteDepth,
-                                                        nearestViewZ * kSameSurfaceRelativeDepth);
-    bool planar = curvature <= kPlanarCurvatureShare * (farthest - nearest);
-    bool reject = IsSky(own) || BeyondFarClip(own) || !SameDepthClass(nearest, farthest) ||
-                  (separated && !planar);
+    float own = ClampedDepth(pixel);
     [branch]
-    if (reject)
+    if (IsSky(own) || BeyondFarClip(own))
         return float4(0, 0, 0, 0);
 
-    float3 right = ViewPosition(pixel + float2(1, 0), depth[1][2]) -
-                   ViewPosition(pixel + float2(-1, 0), depth[1][0]);
-    float3 down = ViewPosition(pixel + float2(0, 1), depth[2][1]) -
-                  ViewPosition(pixel + float2(0, -1), depth[0][1]);
-    float3 axis = cross(right, down);
+    float3 left = SurfacePoint(pixel, own, pixel + float2(-1, 0), ClampedDepth(pixel + float2(-1, 0)));
+    float3 right = SurfacePoint(pixel, own, pixel + float2(1, 0), ClampedDepth(pixel + float2(1, 0)));
+    float3 up = SurfacePoint(pixel, own, pixel + float2(0, -1), ClampedDepth(pixel + float2(0, -1)));
+    float3 down = SurfacePoint(pixel, own, pixel + float2(0, 1), ClampedDepth(pixel + float2(0, 1)));
+    float3 axis = cross(right - left, down - up);
     [branch]
     if (dot(axis, axis) <= 1e-20)
         return float4(0, 0, 0, 0);
@@ -106,7 +95,7 @@ float4 main(float2 lowResTexel : VPOS) : COLOR0
         float falloff = 1 / max(attenuation.x + attenuation.y * d + attenuation.z * d * d, 1);
         float boundary = saturate((positionRadius.w - d) * 4 / max(positionRadius.w, 1e-3));
         float3 direction = offset * rsqrt(max(dot(offset, offset), 1e-8));
-        float face = saturate(dot(normal, direction));
+        float face = saturate(dot(normal, direction) * kFaceScale + kFaceBias);
         sum += colour * (falloff * boundary) * face;
     }
     return float4(kSpillScale * sum * darkness, 1);

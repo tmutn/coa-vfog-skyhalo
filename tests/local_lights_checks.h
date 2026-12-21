@@ -424,6 +424,11 @@ float SpillProduct(float colour, float atten, float face, float darkness)
     return 0.5f * colour * atten * face * darkness;
 }
 
+float SpillFace(float ndotl)
+{
+    return std::clamp(ndotl * 0.8f + 0.2f, 0.0f, 1.0f);
+}
+
 void CheckLocalLightSpill(const std::wstring& outDir, const std::wstring& shippedIni)
 {
     Check(!Config().localLightSpill, "lamp spill defaults off");
@@ -476,10 +481,20 @@ void CheckLocalLightSpill(const std::wstring& outDir, const std::wstring& shippe
     const float crossX = 0.0f * 0.0f - 0.0f * (-dy);
     const float crossY = 0.0f * 0.0f - dx * 0.0f;
     const float crossZ = dx * (-dy) - 0.0f * 0.0f;
-    Check(crossX == 0.0f && crossY == 0.0f && crossZ < 0.0f && crossZ == -dx * dy,
-          "a camera-facing spill normal points back toward the camera");
-    const float product = SpillProduct(0.4f, quadratic, 0.5f, SpillDarkness(0.5f));
-    Check(LocalNear(product, SpillProduct(0.4f, 0.2f, 0.5f, 0.25f)) &&
-              LocalNear(product, 0.5f * 0.4f * 0.2f * 0.5f * 0.25f),
+    const float droppedZ = dx * (-2.0f * dy) - 0.0f * 0.0f;
+    Check(crossX == 0.0f && crossY == 0.0f && crossZ < 0.0f && crossZ == -dx * dy && droppedZ < 0.0f &&
+              droppedZ == -2.0f * dx * dy,
+          "a camera-facing spill normal points back toward the camera, including when the left sample is dropped");
+    const float facing = SpillFace(1.0f);
+    const float grazing = SpillFace(0.0f);
+    const float away = SpillFace(-0.25f);
+    const float back = SpillFace(-1.0f);
+    Check(LocalNear(facing, 1.0f) && LocalNear(grazing, 0.2f) && LocalNear(away, 0.0f) && back == 0.0f &&
+              facing > grazing && grazing > back,
+          "lamp spill facing stays lit head-on, keeps a little light at the terminator, and is dark past -0.25");
+    const float face = SpillFace(0.5f);
+    const float product = SpillProduct(0.4f, quadratic, face, SpillDarkness(0.5f));
+    Check(LocalNear(product, SpillProduct(0.4f, 0.2f, face, 0.25f)) &&
+              LocalNear(product, 0.5f * 0.4f * 0.2f * face * 0.25f),
           "the lamp spill product is scale, colour, attenuation, face and darkness, with no phase");
 }
