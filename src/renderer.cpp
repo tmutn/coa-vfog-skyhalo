@@ -167,7 +167,7 @@ void SetTarget(IDirect3DDevice9* dev, IDirect3DTexture9* tex)
     }
 }
 
-void BeginSpillDraw(IDirect3DDevice9* dev, IDirect3DTexture9* tex, UINT w, UINT h)
+void BeginSpillDraw(IDirect3DDevice9* dev, IDirect3DTexture9* tex, UINT w, UINT h, bool writeAlpha)
 {
     SetTarget(dev, tex);
     D3DVIEWPORT9 view = {0, 0, w, h, 0.0f, 1.0f};
@@ -177,8 +177,10 @@ void BeginSpillDraw(IDirect3DDevice9* dev, IDirect3DTexture9* tex, UINT w, UINT 
     dev->SetRenderState(D3DRS_SCISSORTESTENABLE, TRUE);
     dev->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
     dev->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
-    dev->SetRenderState(D3DRS_COLORWRITEENABLE,
-                        D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE);
+    DWORD channels = D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE;
+    if (writeAlpha)
+        channels |= D3DCOLORWRITEENABLE_ALPHA;
+    dev->SetRenderState(D3DRS_COLORWRITEENABLE, channels);
 }
 
 void Normalize3(float* v)
@@ -725,18 +727,18 @@ bool Renderer::DrawLampSpill(IDirect3DDevice9* dev, IDirect3DTexture9* depthText
     const Float4 spillControl = {localControl[0], localControl[1], localControl[2], linear ? 1.0f : 0.0f};
     dev->SetPixelShaderConstantF(53, &spillControl.x, 1);
 
-    BeginSpillDraw(dev, m_lampSpillTarget, lowW, lowH);
+    BeginSpillDraw(dev, m_lampSpillTarget, lowW, lowH, true);
     dev->SetPixelShader(m_lampSpill);
     BindTexture(dev, 0, depthTexture, false);
-    BindTexture(dev, 3, m_sceneCopy, false);
     BindTexture(dev, 8, m_localLightData, false);
     DrawFullscreenTriangle(dev);
 
-    BeginSpillDraw(dev, m_lampSpillScene, fullW, fullH);
+    BeginSpillDraw(dev, m_lampSpillScene, fullW, fullH, false);
     dev->SetPixelShader(m_lampSpillApply);
     BindTexture(dev, 0, depthTexture, false);
     BindTexture(dev, 3, m_sceneCopy, false);
     BindTexture(dev, 5, m_lampSpillTarget, false);
+    BindTexture(dev, 8, m_localLightData, false);
     DrawFullscreenTriangle(dev);
 
     dev->SetPixelShaderConstantF(53, localControl, 1);

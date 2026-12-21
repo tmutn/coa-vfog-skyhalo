@@ -413,20 +413,54 @@ float SpillBoundary(float radius, float d)
     return std::clamp((radius - d) * 4.0f / std::max(radius, 1.0e-3f), 0.0f, 1.0f);
 }
 
-float SpillDarkness(float peak)
-{
-    const float shade = std::clamp(1.0f - peak, 0.0f, 1.0f);
-    return shade * shade;
-}
-
-float SpillProduct(float colour, float atten, float face, float darkness)
-{
-    return 0.5f * colour * atten * face * darkness;
-}
-
 float SpillFace(float ndotl)
 {
-    return std::clamp(ndotl * 0.8f + 0.2f, 0.0f, 1.0f);
+    return std::clamp(ndotl * 0.7f + 0.3f, 0.0f, 1.0f);
+}
+
+float SpillFaceOrFallback(bool degenerate, float ndotl)
+{
+    return degenerate ? 0.3f : SpillFace(ndotl);
+}
+
+float SpillIrradiance(float colour, float atten)
+{
+    return 0.25f * colour * atten;
+}
+
+float SpillShoulder(float peak)
+{
+    const float t = std::clamp((peak - 0.75f) / (0.95f - 0.75f), 0.0f, 1.0f);
+    return 1.0f - t * t * (3.0f - 2.0f * t);
+}
+
+struct SpillTint
+{
+    float r, g, b;
+    float weight;
+};
+
+SpillTint SpillHue(float r, float g, float b)
+{
+    const float peak = std::max(r, std::max(g, b));
+    const float low = std::min(r, std::min(g, b));
+    const float saturation = (peak - low) / std::max(peak, 1.0e-4f);
+    SpillTint tint = {1.0f, 1.0f, 1.0f, SpillShoulder(peak)};
+    if (saturation > 0.45f && peak > 0.55f)
+        tint.weight = 0.0f;
+    if (peak >= 0.004f)
+    {
+        const float inverse = 1.0f / std::max(peak, 1.0e-4f);
+        tint.r = r * inverse;
+        tint.g = g * inverse;
+        tint.b = b * inverse;
+    }
+    return tint;
+}
+
+int SpillWinner(float first, float second)
+{
+    return second > first ? 1 : 0;
 }
 
 void CheckLocalLightSpill(const std::wstring& outDir, const std::wstring& shippedIni)
@@ -474,8 +508,6 @@ void CheckLocalLightSpill(const std::wstring& outDir, const std::wstring& shippe
     Check(LocalNear(atOrigin, 1.0f) && atCutoff == 0.0f && pastCutoff == 0.0f && LocalNear(insideEdge, 0.4f) &&
               LocalNear(quadratic, 0.2f),
           "lamp spill attenuation is falloff times the cutoff boundary and is zero past the radius");
-    Check(SpillDarkness(0.0f) == 1.0f && SpillDarkness(0.5f) == 0.25f && SpillDarkness(0.75f) == 0.0625f,
-          "lamp spill darkness is the squared distance from a max-channel peak of 1");
     const float dx = 2.0f;
     const float dy = 3.0f;
     const float crossX = 0.0f * 0.0f - 0.0f * (-dy);
@@ -487,14 +519,36 @@ void CheckLocalLightSpill(const std::wstring& outDir, const std::wstring& shippe
           "a camera-facing spill normal points back toward the camera, including when the left sample is dropped");
     const float facing = SpillFace(1.0f);
     const float grazing = SpillFace(0.0f);
-    const float away = SpillFace(-0.25f);
+    const float hinge = SpillFace(-0.25f);
+    const float terminator = SpillFace(-0.3f / 0.7f);
     const float back = SpillFace(-1.0f);
-    Check(LocalNear(facing, 1.0f) && LocalNear(grazing, 0.2f) && LocalNear(away, 0.0f) && back == 0.0f &&
-              facing > grazing && grazing > back,
-          "lamp spill facing stays lit head-on, keeps a little light at the terminator, and is dark past -0.25");
-    const float face = SpillFace(0.5f);
-    const float product = SpillProduct(0.4f, quadratic, face, SpillDarkness(0.5f));
-    Check(LocalNear(product, SpillProduct(0.4f, 0.2f, face, 0.25f)) &&
-              LocalNear(product, 0.5f * 0.4f * 0.2f * face * 0.25f),
-          "the lamp spill product is scale, colour, attenuation, face and darkness, with no phase");
+    Check(LocalNear(facing, 1.0f) && LocalNear(grazing, 0.3f) && LocalNear(hinge, 0.125f) &&
+              LocalNear(terminator, 0.0f) && back == 0.0f && facing > grazing && grazing > hinge && hinge > back,
+          "lamp spill facing stays lit head-on, keeps a little light past the terminator, and is dark by -0.43");
+    Check(SpillFaceOrFallback(true, 1.0f) == 0.3f && SpillFaceOrFallback(true, -1.0f) == 0.3f &&
+              LocalNear(SpillIrradiance(0.4f, quadratic), 0.25f * 0.4f * 0.2f),
+          "a broken spill normal keeps a little light and the stored sum has no face, darkness, or phase");
+    Check(SpillWinner(0.4f, 0.4f) == 0 && SpillWinner(0.2f, 0.5f) == 1 && SpillWinner(0.5f, 0.2f) == 0,
+          "the strongest lamp wins a spill texel and a tie keeps the earlier lamp");
+    const SpillTint dim = SpillHue(0.04f, 0.02f, 0.01f);
+    const SpillTint lit = SpillHue(0.2f, 0.1f, 0.05f);
+    const SpillTint crushed = SpillHue(0.002f, 0.0004f, 0.0002f);
+    const SpillTint white = SpillHue(0.9f, 0.9f, 0.9f);
+    const SpillTint spell = SpillHue(0.7f, 0.2f, 0.9f);
+    const SpillTint robe = SpillHue(0.30f, 0.12f, 0.04f);
+    Check(LocalNear(dim.r, lit.r) && LocalNear(dim.g, lit.g) && LocalNear(dim.b, lit.b) && LocalNear(lit.r, 1.0f) &&
+              LocalNear(lit.g, 0.5f) && LocalNear(lit.b, 0.25f) && dim.weight == 1.0f && lit.weight == 1.0f,
+          "lamp spill hue ignores brightness and keeps the colour direction");
+    Check(crushed.r == 1.0f && crushed.g == 1.0f && crushed.b == 1.0f && crushed.weight == 1.0f,
+          "a crushed spill pixel keeps an untinted lamp colour");
+    Check(LocalNear(white.weight, 0.15625f) && white.r == 1.0f && white.g == 1.0f && white.b == 1.0f,
+          "a near-white spill pixel keeps a white hue and only a short shoulder of added light");
+    Check(spell.weight == 0.0f && robe.weight == 1.0f && LocalNear(robe.r, 1.0f) && LocalNear(robe.g, 0.4f) &&
+              LocalNear(robe.b, 0.04f / 0.30f),
+          "a bright saturated spell adds nothing and a mid orange surface keeps its hue");
+    const float mixR = 0.25f * (1.0f + 1.0f) * 1.0f;
+    const float mixG = 0.25f * (1.0f + 0.4f) * 0.8f;
+    const float mixB = 0.25f * (1.0f + 0.05f) * 0.6f;
+    Check(LocalNear(mixR, 0.5f) && LocalNear(mixG, 0.28f) && LocalNear(mixB, 0.1575f) && mixR > mixG && mixG > mixB,
+          "white plus orange stays warm under a stone hue, with blue under red");
 }
