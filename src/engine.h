@@ -33,7 +33,6 @@ struct FrameInputs
     int mapId;
     LightParamsSelection lightParams;
     LocalLightInputs localLights;
-    LocalLightInputs fileLights;
 };
 
 constexpr int kSkyColorCount = 6;
@@ -142,7 +141,7 @@ bool HasOpaqueState();
 bool OpaqueViewport(D3DVIEWPORT9& out);
 void ClearOpaqueState();
 
-bool BuildFrameInputs(FrameInputs& out, bool withPointLights, bool withFileLights, const PointLightUpload& upload);
+bool BuildFrameInputs(FrameInputs& out, bool withPointLights, const PointLightUpload& upload);
 bool BuildWaterInputs(WaterInputs& out);
 bool WaterClientLayoutMatches();
 bool TransparentFogClientLayoutMatches();

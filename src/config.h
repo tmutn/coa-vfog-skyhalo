@@ -43,7 +43,6 @@ struct Config
     float classicExposure = 1.0f;
     bool localLights = true;
     bool localLightSpill = false;
-    bool fileLights = false;
     float localLightIntensity = 1.0f;
     float localLightPhase = 0.3f;
     bool interiorAware = true;

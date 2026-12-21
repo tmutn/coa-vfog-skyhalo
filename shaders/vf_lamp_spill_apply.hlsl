@@ -4,7 +4,6 @@ float4 cLocalLightControl : register(c53);
 sampler2D sDepth : register(s0);
 sampler2D sSceneBeforeFog : register(s3);
 sampler2D sLampSpill : register(s5);
-sampler2D sFileLights : register(s6);
 sampler2D sLocalLights : register(s8);
 
 static const float kSameSurfaceAbsoluteDepth = 0.5;
@@ -21,12 +20,6 @@ float4 LocalLightParameter(float index)
 {
     float texel = (index + 0.5) / 64.0;
     return tex2Dlod(sLocalLights, float4(texel, texel, texel, -texel));
-}
-
-float4 FileLightParameter(float index)
-{
-    float texel = (index + 0.5) / 64.0;
-    return tex2Dlod(sFileLights, float4(texel, texel, texel, -texel));
 }
 
 bool SpillInLinear()
@@ -99,12 +92,7 @@ float4 main(float2 copyPixel : VPOS) : COLOR0
     float3 axis = cross(right - left, down - up);
     float3 viewPos = ViewPosition(worldPixel, raw);
     float winner = floor(spill.a);
-    float4 positionRadius;
-    [branch]
-    if (winner >= 16.0)
-        positionRadius = FileLightParameter((winner - 16.0) * 3.0);
-    else
-        positionRadius = LocalLightParameter(winner * 3.0);
+    float4 positionRadius = LocalLightParameter(winner * 3.0);
     float3 offset = positionRadius.xyz - viewPos;
     float3 direction = offset * rsqrt(max(dot(offset, offset), 1e-8));
     float face = dot(axis, axis) <= 1e-20 ? kFaceBias

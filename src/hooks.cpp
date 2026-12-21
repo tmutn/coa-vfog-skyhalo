@@ -158,7 +158,7 @@ struct WorldClient
     FogDevice* (*device)();
     void (*captureOpaqueState)(IDirect3DDevice9* device);
     bool (*worldCaptured)();
-    bool (*frameInputs)(FrameInputs& in, bool withPointLights, bool withFileLights, const PointLightUpload& upload);
+    bool (*frameInputs)(FrameInputs& in, bool withPointLights, const PointLightUpload& upload);
     bool (*cameraInLiquid)();
     engine::StockFog (*readStockFog)();
     void (*writeStockFog)(const engine::StockFog& fog);
@@ -190,7 +190,7 @@ void CaptureTestOpaqueState(IDirect3DDevice9* device)
     engine::CaptureOpaqueState(device, g_testWorldFrame.cameraRelativeView, g_testWorldFrame.glProjection);
 }
 
-bool TestFrameInputsInCapturedViewport(FrameInputs& in, bool, bool, const PointLightUpload&)
+bool TestFrameInputsInCapturedViewport(FrameInputs& in, bool, const PointLightUpload&)
 {
     D3DVIEWPORT9 viewport = {};
     if (!engine::OpaqueViewport(viewport))
@@ -205,7 +205,7 @@ bool TestWorldCaptured()
     return true;
 }
 
-bool TestFrameInputs(FrameInputs& in, bool, bool, const PointLightUpload&)
+bool TestFrameInputs(FrameInputs& in, bool, const PointLightUpload&)
 {
     in = g_testWorldFrame;
     return true;
@@ -429,7 +429,7 @@ struct WaterClient
 
 bool GameWaterFrameInputs(FrameInputs& in)
 {
-    if (!engine::BuildFrameInputs(in, false, false, {}))
+    if (!engine::BuildFrameInputs(in, false, {}))
         return false;
     if (g_stockFogPushed)
         UseClientFogRangeInsteadOfPushed(in);
@@ -535,7 +535,7 @@ struct WorldFogInputs
 WorldFogInputs ReadWorldFogInputs(const Config& cfg)
 {
     WorldFogInputs world = {};
-    world.valid = g_worldClient->frameInputs(world.in, cfg.localLights, cfg.fileLights, LocalLightUpload(cfg));
+    world.valid = g_worldClient->frameInputs(world.in, cfg.localLights, LocalLightUpload(cfg));
     if (g_stockFogPushed)
         UseClientFogRangeInsteadOfPushed(world.in);
     UseDeliveredGlow(world.in);
