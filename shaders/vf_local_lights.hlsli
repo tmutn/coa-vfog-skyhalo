@@ -189,7 +189,7 @@ float LightSampleScattering(LocalLight light, float3 attenuation, float3 viewDir
     float distanceSquared = dot(toLight, toLight);
     float inverseDistance = rsqrt(max(distanceSquared, 1e-6));
     float lightDistance = max(distanceSquared, 1e-6) * inverseDistance;
-    float falloff = rcp(max(attenuation.x + attenuation.y * lightDistance + attenuation.z * distanceSquared, 1));
+    float falloff = rcp(max(attenuation.x, 1) + attenuation.y * lightDistance + attenuation.z * distanceSquared);
     float boundaryFade = saturate((light.radius - lightDistance) * 4 / max(light.radius, 1e-3));
     float cosAngle = (light.projected - distanceAlongRay) * inverseDistance;
     float lampDensity = min(density, kLocalLightFogDensityCap);

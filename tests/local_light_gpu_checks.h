@@ -55,9 +55,9 @@ Result Reference(const Medium& medium, const Light* lights, int count, double lo
             const double separation = std::sqrt(squared);
             if (separation >= source.radius)
                 continue;
-            const double attenuation = (std::max)(1.0, source.attenuation[0] +
-                                                        source.attenuation[1] * separation +
-                                                        source.attenuation[2] * squared);
+            const double attenuation = (std::max)(source.attenuation[0], 1.0) +
+                                       source.attenuation[1] * separation +
+                                       source.attenuation[2] * squared;
             const double fade = (std::min)(1.0, (source.radius - separation) * 4.0 / source.radius);
             const double phase = PeakNormalisedPhase(localLightPhase, -along / (std::max)(separation, 1e-9));
             for (int channel = 0; channel < 3; ++channel)

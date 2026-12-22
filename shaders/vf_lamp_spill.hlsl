@@ -46,7 +46,7 @@ float4 main(float2 lowResTexel : VPOS) : COLOR0
         float3 attenuation = LocalLightParameter(index * 3 + 2).xyz;
         float3 offset = positionRadius.xyz - viewPos;
         float d = length(offset);
-        float falloff = 1 / max(attenuation.x + attenuation.y * d + attenuation.z * d * d, 1);
+        float falloff = 1 / (max(attenuation.x, 1) + attenuation.y * d + attenuation.z * d * d);
         float boundary = saturate((positionRadius.w - d) * 4 / max(positionRadius.w, 1e-3));
         sum += colour * (falloff * boundary);
     }

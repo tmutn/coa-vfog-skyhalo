@@ -7,8 +7,9 @@ sampler2D sLampSpill : register(s5);
 
 static const float kSameSurfaceAbsoluteDepth = 0.5;
 static const float kSameSurfaceRelativeDepth = 0.02;
-static const float kSurfaceLift = 4.0;
-static const float kSurfaceLiftMax = 2.0;
+static const float kDiffuseScale = 1.6;
+static const float kDiffuseCeiling = 1.85;
+static const float kWarmth = 0.28;
 
 bool SameDepthClass(float depth, float tapDepth)
 {
@@ -42,11 +43,12 @@ float4 main(float2 copyPixel : VPOS) : COLOR0
         return kept;
     float3 decoded = cLocalLightControl.w > 0.5 ? pow(max(scene, 0), 2.2) : max(scene, 0);
     float peak = max(decoded.r, max(decoded.g, decoded.b));
-    float shade = saturate(1.0 - peak);
-    shade *= shade;
-    float extra = min(shade * kSurfaceLift * max(spill.r, max(spill.g, spill.b)), kSurfaceLiftMax);
-    float3 emitted = shade * spill;
-    float3 lit = decoded * (1.0 + extra) + emitted;
+    float headroom = saturate(1.0 - peak);
+    headroom *= headroom;
+    float amount = max(spill.r, max(spill.g, spill.b));
+    float3 mixed = lerp(amount.xxx, spill, kWarmth);
+    float3 gain = min(1.0 + mixed * kDiffuseScale * headroom, kDiffuseCeiling);
+    float3 lit = decoded * gain;
     if (cLocalLightControl.w > 0.5)
         return float4(pow(max(lit, 0), 1.0 / 2.2), 1);
     return float4(lit, 1);

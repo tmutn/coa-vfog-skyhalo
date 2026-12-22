@@ -405,7 +405,7 @@ void CheckInteriorFogInputs()
 
 float SpillFalloff(float a0, float a1, float a2, float d)
 {
-    return 1.0f / std::max(a0 + a1 * d + a2 * d * d, 1.0f);
+    return 1.0f / (std::max(a0, 1.0f) + a1 * d + a2 * d * d);
 }
 
 float SpillBoundary(float radius, float d)
@@ -413,25 +413,30 @@ float SpillBoundary(float radius, float d)
     return std::clamp((radius - d) * 4.0f / std::max(radius, 1.0e-3f), 0.0f, 1.0f);
 }
 
-float SpillDarkness(float peak)
-{
-    const float shade = std::clamp(1.0f - peak, 0.0f, 1.0f);
-    return shade * shade;
-}
-
 float SpillIrradiance(float colour, float atten)
 {
     return 0.5f * colour * atten;
 }
 
-float SpillExtra(float peak, float spillMax)
+constexpr float kDiffuseScale = 1.6f;
+constexpr float kDiffuseCeiling = 1.85f;
+constexpr float kWarmth = 0.28f;
+
+float SpillMixed(float spillChannel, float amount)
 {
-    return std::min(SpillDarkness(peak) * 4.0f * spillMax, 2.0f);
+    return (1.0f - kWarmth) * amount + kWarmth * spillChannel;
 }
 
-float SpillLit(float channel, float peak, float spillMax)
+float SpillGain(float spillChannel, float amount, float peak)
 {
-    return channel * (1.0f + SpillExtra(peak, spillMax)) + SpillDarkness(peak) * spillMax;
+    float headroom = std::clamp(1.0f - peak, 0.0f, 1.0f);
+    headroom *= headroom;
+    return std::min(1.0f + SpillMixed(spillChannel, amount) * kDiffuseScale * headroom, kDiffuseCeiling);
+}
+
+float SpillLit(float channel, float spillChannel, float amount, float peak)
+{
+    return channel * SpillGain(spillChannel, amount, peak);
 }
 
 std::wstring ShaderBesideShippedIni(const std::wstring& shippedIni, const wchar_t* file)
@@ -498,64 +503,76 @@ void CheckLocalLightSpill(const std::wstring& outDir, const std::wstring& shippe
     const float pastCutoff = SpillFalloff(1.0f, 0.0f, 0.0f, 11.0f) * SpillBoundary(10.0f, 11.0f);
     const float insideEdge = SpillFalloff(1.0f, 0.0f, 0.0f, 9.0f) * SpillBoundary(10.0f, 9.0f);
     const float quadratic = SpillFalloff(1.0f, 0.0f, 1.0f, 2.0f) * SpillBoundary(10.0f, 2.0f);
+    const float mapCore = SpillFalloff(0.0f, 0.7f, 0.03f, 0.0f);
+    const float mapTwoYards = SpillFalloff(0.0f, 0.7f, 0.03f, 2.0f);
     Check(LocalNear(atOrigin, 1.0f) && atCutoff == 0.0f && pastCutoff == 0.0f && LocalNear(insideEdge, 0.4f) &&
               LocalNear(quadratic, 0.2f),
           "lamp spill attenuation is falloff times the cutoff boundary and is zero past the radius");
-    Check(SpillDarkness(0.0f) == 1.0f && SpillDarkness(0.5f) == 0.25f && SpillDarkness(0.75f) == 0.0625f,
-          "lamp spill darkness is the squared distance from a max-channel peak of 1");
+    Check(LocalNear(mapCore, 1.0f) && LocalNear(mapTwoYards, 0.3968254f) && mapTwoYards < 0.5f,
+          "a map lamp falls off immediately and is under half strength at two yards");
     const float storedRed = SpillIrradiance(1.0f, 1.0f);
     const float storedGreen = SpillIrradiance(0.8f, 1.0f);
     const float storedBlue = SpillIrradiance(0.2f, 1.0f);
     Check(LocalNear(storedRed, 0.5f) && LocalNear(storedGreen, 0.4f) && LocalNear(storedBlue, 0.1f),
           "stored spill for colour (1, 0.8, 0.2) at attenuation 1 is (0.5, 0.4, 0.1)");
-    const float spillMax = 0.45f;
-    const float bardingRed = SpillLit(0.06f, 0.10f, spillMax);
-    const float bardingGreen = SpillLit(0.05f, 0.10f, spillMax);
-    const float bardingBlue = SpillLit(0.10f, 0.10f, spillMax);
-    const float strapRed = SpillLit(0.16f, 0.18f, spillMax);
-    const float strapGreen = SpillLit(0.13f, 0.18f, spillMax);
-    const float strapBlue = SpillLit(0.18f, 0.18f, spillMax);
-    const float cloakRed = SpillLit(0.35f, 0.35f, spillMax);
-    const float cloakGreen = SpillLit(0.08f, 0.35f, spillMax);
-    const float cloakBlue = SpillLit(0.06f, 0.35f, spillMax);
-    const float cobbleExtra = SpillExtra(0.55f, spillMax);
-    const float bardingExtra = SpillExtra(0.10f, spillMax);
-    const float crushed = SpillLit(0.001f, 0.001f, spillMax);
-    const float brightCard = SpillLit(0.90f, 0.95f, spillMax);
-    Check(LocalNear(bardingRed, 0.51198f) && LocalNear(bardingGreen, 0.48740f) && LocalNear(bardingBlue, 0.61030f) &&
-              bardingBlue > bardingRed,
-          "dark blue barding stays blue and brightens to (0.51198, 0.48740, 0.61030)");
+    const float spillRed = 0.50f;
+    const float spillGreen = 0.23f;
+    const float spillBlue = 0.05f;
+    const float spillAmount = 0.50f;
+    const float bardingRed = SpillLit(0.06f, spillRed, spillAmount, 0.10f);
+    const float bardingGreen = SpillLit(0.05f, spillGreen, spillAmount, 0.10f);
+    const float bardingBlue = SpillLit(0.10f, spillBlue, spillAmount, 0.10f);
+    const float strapRed = SpillLit(0.16f, spillRed, spillAmount, 0.18f);
+    const float strapGreen = SpillLit(0.13f, spillGreen, spillAmount, 0.18f);
+    const float strapBlue = SpillLit(0.18f, spillBlue, spillAmount, 0.18f);
+    const float cloakRed = SpillLit(0.35f, spillRed, spillAmount, 0.35f);
+    const float cloakGreen = SpillLit(0.08f, spillGreen, spillAmount, 0.35f);
+    const float cloakBlue = SpillLit(0.06f, spillBlue, spillAmount, 0.35f);
+    const float cobbleRed = SpillLit(0.34f, spillRed, spillAmount, 0.34f);
+    const float cobbleGreen = SpillLit(0.33f, spillGreen, spillAmount, 0.34f);
+    const float cobbleBlue = SpillLit(0.31f, spillBlue, spillAmount, 0.34f);
+    const float crushed = SpillLit(0.001f, spillRed, spillAmount, 0.001f);
+    const float brightCard = SpillLit(0.95f, spillGreen, spillAmount, 0.95f);
+    Check(bardingBlue > bardingRed && bardingBlue > bardingGreen && LocalNear(bardingRed, 0.09888000f) &&
+              LocalNear(bardingGreen, 0.07750112f) && LocalNear(bardingBlue, 0.14847040f),
+          "dark blue barding stays blue");
     Check(strapRed > bardingRed && strapGreen > bardingGreen && strapBlue > bardingBlue &&
-              LocalNear(strapRed, 0.656231f) && LocalNear(strapGreen, 0.589922f) && LocalNear(strapBlue, 0.700438f),
+              LocalNear(strapRed, 0.24606720f) && LocalNear(strapGreen, 0.18935625f) &&
+              LocalNear(strapBlue, 0.25242558f),
           "a brighter strap stays above the barding on every channel");
-    Check(cloakRed > cloakGreen && cloakRed > cloakBlue && LocalNear(cloakRed, 0.806300f) &&
-              LocalNear(cloakGreen, 0.330965f) && LocalNear(cloakBlue, 0.295755f),
+    Check(cloakRed > cloakGreen && cloakRed > cloakBlue && LocalNear(cloakRed, 0.46829998f) &&
+              LocalNear(cloakGreen, 0.10295156f) && LocalNear(cloakBlue, 0.07516944f),
           "a red cloak stays red");
-    Check(LocalNear(cobbleExtra, 0.36450f) && LocalNear(bardingExtra, 1.45800f) && cobbleExtra < bardingExtra,
-          "a sunlit cobble gains 0.36450, less than the barding's 1.45800");
-    Check(LocalNear(crushed, 0.451897f) && crushed > 0.40f,
-          "a crushed-black pixel takes the lamp colour");
-    Check(LocalNear(brightCard, 0.905175f) && brightCard - 0.90f < 0.01f,
+    Check(cobbleRed > cobbleGreen && cobbleGreen > cobbleBlue && cobbleRed < cobbleBlue * 1.25f &&
+              LocalNear(cobbleRed, 0.45848319f) && LocalNear(cobbleGreen, 0.42761067f) &&
+              LocalNear(cobbleBlue, 0.39080554f),
+          "a grey cobble stays grey and warms without clipping");
+    Check(crushed < 0.01f && LocalNear(crushed, 0.00179840f),
+          "a crushed-black pixel stays black");
+    Check(LocalNear(brightCard, 0.95161277f) && brightCard - 0.95f < 0.01f,
           "a bright glow card stays within 0.01 of itself");
-    Check(SpillExtra(0.0f, 4.0f) == 2.0f, "surface lift extra caps at 2");
+    Check(SpillGain(4.0f, 4.0f, 0.0f) == kDiffuseCeiling, "surface gain caps at the diffuse ceiling");
 
     const std::string spillShader = ReadText(ShaderBesideShippedIni(shippedIni, L"vf_lamp_spill.hlsl"));
     const std::string applyShader = ReadText(ShaderBesideShippedIni(shippedIni, L"vf_lamp_spill_apply.hlsl"));
     Check(SpillShaderContains(spillShader, "static const float kSpillScale = 0.5;") &&
               SpillShaderContains(spillShader, "sum += colour * (falloff * boundary);") &&
+              SpillShaderContains(spillShader, "float falloff = 1 / (max(attenuation.x, 1) + attenuation.y * d + attenuation.z * d * d);") &&
               SpillShaderContains(spillShader, "return float4(kSpillScale * sum, 1);") &&
               SpillShaderOmits(spillShader, "kFaceScale") && SpillShaderOmits(spillShader, "sSceneBeforeFog") &&
               SpillShaderOmits(spillShader, "darkness") && SpillShaderOmits(spillShader, "shade") &&
               SpillShaderOmits(spillShader, "peak") && SpillShaderOmits(spillShader, "normalize(cross"),
           "the half-res spill shader stores kSpillScale * sum and does not bake facing, darkness or a scene sample");
-    Check(SpillShaderContains(applyShader, "static const float kSurfaceLift = 4.0;") &&
-              SpillShaderContains(applyShader, "static const float kSurfaceLiftMax = 2.0;") &&
+    Check(SpillShaderContains(applyShader, "static const float kDiffuseScale = 1.6;") &&
+              SpillShaderContains(applyShader, "static const float kDiffuseCeiling = 1.85;") &&
+              SpillShaderContains(applyShader, "static const float kWarmth = 0.28;") &&
               SpillShaderContains(applyShader, "pow(max(scene, 0), 2.2)") &&
-              SpillShaderContains(applyShader, "float3 emitted = shade * spill;") &&
-              SpillShaderContains(applyShader, "float3 lit = decoded * (1.0 + extra) + emitted;") &&
+              SpillShaderContains(applyShader, "float3 mixed = lerp(amount.xxx, spill, kWarmth);") &&
+              SpillShaderContains(applyShader, "float3 gain = min(1.0 + mixed * kDiffuseScale * headroom, kDiffuseCeiling);") &&
+              SpillShaderContains(applyShader, "float3 lit = decoded * gain;") &&
               SpillShaderContains(applyShader, "pow(max(lit, 0), 1.0 / 2.2)") &&
               SpillShaderOmits(applyShader, "sceneLin + spill") && SpillShaderOmits(applyShader, "decoded + spill") &&
               SpillShaderOmits(applyShader, "+ spill") && SpillShaderOmits(applyShader, "+= spill") &&
-              SpillShaderOmits(applyShader, "kFaceScale"),
-          "the apply shader multiplies the pixel by the gain and adds lamp colour only in proportion to shade");
+              SpillShaderOmits(applyShader, "emitted") && SpillShaderOmits(applyShader, "kFaceScale"),
+          "the apply shader multiplies the pixel by a capped warm gain and does not add lamp colour");
 }

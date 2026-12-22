@@ -252,8 +252,8 @@ float PointLightScattering(const RayPointLights& lit, uint32_t index, float dist
     const float lightDistance = std::sqrt(distanceSquared);
     const float* attenuation = light.attenuation;
     const float falloff =
-        1.0f / std::max(attenuation[0] + attenuation[1] * lightDistance + attenuation[2] * distanceSquared,
-                        kMinLightFalloffDenominator);
+        1.0f / (std::max(attenuation[0], kMinLightFalloffDenominator) + attenuation[1] * lightDistance +
+                attenuation[2] * distanceSquared);
     const float boundaryFade = std::clamp(
         (light.cutoff - lightDistance) * kLightBoundaryFadeRate / std::max(light.cutoff, kMinLightRadius), 0.0f, 1.0f);
     return falloff * boundaryFade * PhaseHG(lit.points->phase, Dot3(toLight, lit.direction) / lightDistance);
