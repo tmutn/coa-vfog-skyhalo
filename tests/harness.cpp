@@ -8,6 +8,7 @@
 #include "gpu_timing.h"
 #include "grading_renderer.h"
 #include "log.h"
+#include "map_lights.h"
 #include "msaa_depth.h"
 #include "noise_volume.h"
 #include "water_contacts.h"
