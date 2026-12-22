@@ -4,8 +4,8 @@ sampler2D sLocalLights : register(s8);
 static const float kFirstQuadratureFraction = 0.2113248654;
 static const float kQuadratureFractionSpacing = 0.5773502692;
 static const float kBeyondEveryLight = 1e30;
-static const float kLocalLightFogGain = 32.0;
-static const float kLocalLightFogDensityCap = 0.0004;
+static const float kLocalLightFogGain = 40.0;
+static const float kLocalLightFogDensityCap = 0.002;
 
 struct ChordCoverage
 {

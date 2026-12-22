@@ -418,37 +418,94 @@ float SpillIrradiance(float colour, float atten)
     return 0.5f * colour * atten;
 }
 
-constexpr float kDiffuseScale = 1.6f;
-constexpr float kDiffuseCeiling = 1.85f;
+constexpr float kSurfaceAdd = 0.40f;
+constexpr float kAddCeiling = 0.22f;
+constexpr float kDiffuseScale = 0.50f;
+constexpr float kDiffuseCeiling = 1.35f;
 constexpr float kWarmth = 0.28f;
+constexpr float kLocalLightFogGain = 40.0f;
+constexpr float kLocalLightFogDensityCap = 0.002f;
+
+float SpillHeadroom(float peak)
+{
+    const float room = std::clamp(1.0f - peak, 0.0f, 1.0f);
+    return room * room;
+}
 
 float SpillMixed(float spillChannel, float amount)
 {
     return (1.0f - kWarmth) * amount + kWarmth * spillChannel;
 }
 
-float SpillGain(float spillChannel, float amount, float peak)
+float SpillGain(float amount, float peak)
 {
-    float headroom = std::clamp(1.0f - peak, 0.0f, 1.0f);
-    headroom *= headroom;
-    return std::min(1.0f + SpillMixed(spillChannel, amount) * kDiffuseScale * headroom, kDiffuseCeiling);
+    return std::min(1.0f + amount * kDiffuseScale * SpillHeadroom(peak), kDiffuseCeiling);
+}
+
+float SpillAdded(float spillChannel, float amount, float peak)
+{
+    return std::min(SpillMixed(spillChannel, amount) * kSurfaceAdd, kAddCeiling) * SpillHeadroom(peak);
 }
 
 float SpillLit(float channel, float spillChannel, float amount, float peak)
 {
-    return channel * SpillGain(spillChannel, amount, peak);
+    return channel * SpillGain(amount, peak) + SpillAdded(spillChannel, amount, peak);
 }
 
-std::wstring ShaderBesideShippedIni(const std::wstring& shippedIni, const wchar_t* file)
+float LampPhase(float cosAngle)
+{
+    const float g = 0.3f;
+    const float shape = 1.0f + g * g - 2.0f * g * cosAngle;
+    const float r = (1.0f - g) / std::sqrt(std::max(shape, 1.0e-6f));
+    return r * r * r;
+}
+
+float LampPassRed(float density, float yards)
+{
+    constexpr int kSamples = 2001;
+    const float colour = std::pow(0.876f, 2.2f);
+    const float lampDensity = std::min(density, kLocalLightFogDensityCap);
+    const float start = -40.0f;
+    const float end = 40.0f;
+    const float step = (end - start) / static_cast<float>(kSamples - 1);
+    float red = 0.0f;
+    for (int i = 0; i < kSamples; ++i)
+    {
+        const float t = start + static_cast<float>(i) * step;
+        const float d = std::sqrt(t * t + yards * yards);
+        const float falloff = SpillFalloff(0.0f, 0.7f, 0.03f, d);
+        const float boundary = SpillBoundary(40.0f, d);
+        red += colour * falloff * boundary * LampPhase(-t / d) * lampDensity * kLocalLightFogGain * step;
+    }
+    return red;
+}
+
+float MapTorchSpill(float fileChannel, float yards)
+{
+    const float falloff = SpillFalloff(0.0f, 0.7f, 0.03f, yards) * SpillBoundary(40.0f, yards);
+    return SpillIrradiance(std::pow(fileChannel, 2.2f), falloff);
+}
+
+std::wstring TreeBesideShippedIni(const std::wstring& shippedIni, const wchar_t* folder, const wchar_t* file)
 {
     const size_t slash = shippedIni.find_last_of(L"\\/");
     const wchar_t sep = slash == std::wstring::npos ? L'\\' : shippedIni[slash];
     std::wstring path = slash == std::wstring::npos ? std::wstring() : shippedIni.substr(0, slash);
     path.push_back(sep);
-    path += L"shaders";
+    path += folder;
     path.push_back(sep);
     path += file;
     return path;
+}
+
+std::wstring ShaderBesideShippedIni(const std::wstring& shippedIni, const wchar_t* file)
+{
+    return TreeBesideShippedIni(shippedIni, L"shaders", file);
+}
+
+std::wstring SourceBesideShippedIni(const std::wstring& shippedIni, const wchar_t* file)
+{
+    return TreeBesideShippedIni(shippedIni, L"src", file);
 }
 
 bool SpillShaderContains(const std::string& text, const char* needle)
@@ -533,46 +590,75 @@ void CheckLocalLightSpill(const std::wstring& outDir, const std::wstring& shippe
     const float cobbleBlue = SpillLit(0.31f, spillBlue, spillAmount, 0.34f);
     const float crushed = SpillLit(0.001f, spillRed, spillAmount, 0.001f);
     const float brightCard = SpillLit(0.95f, spillGreen, spillAmount, 0.95f);
-    Check(bardingBlue > bardingRed && bardingBlue > bardingGreen && LocalNear(bardingRed, 0.09888000f) &&
-              LocalNear(bardingGreen, 0.07750112f) && LocalNear(bardingBlue, 0.14847040f),
-          "dark blue barding stays blue");
-    Check(strapRed > bardingRed && strapGreen > bardingGreen && strapBlue > bardingBlue &&
-              LocalNear(strapRed, 0.24606720f) && LocalNear(strapGreen, 0.18935625f) &&
-              LocalNear(strapBlue, 0.25242558f),
+    const float feetSpill = MapTorchSpill(0.876f, 0.3f);
+    const float fiveSpill = MapTorchSpill(0.876f, 5.0f);
+    const float feetLit = SpillLit(0.02f, feetSpill, feetSpill, 0.02f);
+    const float fiveLit = SpillLit(0.02f, fiveSpill, fiveSpill, 0.02f);
+    const float stackSpill = 4.0f * fiveSpill;
+    const float stackedCobble = SpillLit(0.34f, stackSpill, stackSpill, 0.34f);
+    Check(bardingBlue > bardingRed && bardingBlue > bardingGreen,
+          "dark blue barding stays blue under a strong lamp");
+    Check(strapRed > bardingRed && strapGreen > bardingGreen && strapBlue > bardingBlue,
           "a brighter strap stays above the barding on every channel");
-    Check(cloakRed > cloakGreen && cloakRed > cloakBlue && LocalNear(cloakRed, 0.46829998f) &&
-              LocalNear(cloakGreen, 0.10295156f) && LocalNear(cloakBlue, 0.07516944f),
-          "a red cloak stays red");
-    Check(cobbleRed > cobbleGreen && cobbleGreen > cobbleBlue && cobbleRed < cobbleBlue * 1.25f &&
-              LocalNear(cobbleRed, 0.45848319f) && LocalNear(cobbleGreen, 0.42761067f) &&
-              LocalNear(cobbleBlue, 0.39080554f),
-          "a grey cobble stays grey and warms without clipping");
-    Check(crushed < 0.01f && LocalNear(crushed, 0.00179840f),
-          "a crushed-black pixel stays black");
-    Check(LocalNear(brightCard, 0.95161277f) && brightCard - 0.95f < 0.01f,
-          "a bright glow card stays within 0.01 of itself");
-    Check(SpillGain(4.0f, 4.0f, 0.0f) == kDiffuseCeiling, "surface gain caps at the diffuse ceiling");
+    Check(cloakRed > cloakGreen && cloakRed > cloakBlue, "a red cloak stays red under a strong lamp");
+    Check(cobbleRed > cobbleGreen && cobbleGreen > cobbleBlue && cobbleRed < cobbleBlue * 1.4f && cobbleRed < 0.70f &&
+              cobbleGreen < 0.70f && cobbleBlue < 0.70f,
+          "a grey cobble stays grey, warms, and stays under 0.70");
+    Check(crushed > 0.05f && crushed < 0.25f, "a crushed-black pixel takes a little lamp light and stays under 0.25");
+    Check(brightCard > 0.95f && brightCard - 0.95f < 0.01f, "a bright glow card stays within 0.01 of itself");
+    Check(feetLit > 0.10f && feetLit < 0.20f && fiveLit > 0.04f && fiveLit < 0.08f,
+          "one map torch lights a night pixel at its post and only slightly at five yards");
+    Check(stackedCobble < 0.55f, "four map torches at five yards leave a grey cobble under 0.55");
+    Check(SpillGain(4.0f, 0.0f) == kDiffuseCeiling, "surface gain caps at the diffuse ceiling");
 
+    const float duskNear = LampPassRed(0.00380f, 1.0f);
+    const float dusk = LampPassRed(0.00380f, 3.0f);
+    const float stormwind = LampPassRed(0.00130f, 3.0f);
+    const float midnight = LampPassRed(0.01050f, 3.0f);
+    Check(dusk > 0.12f && dusk < 0.18f && duskNear < 0.40f && duskNear > dusk,
+          "Darkshire at Density 1 adds a halo beside one torch and stays under a white sun");
+    Check(stormwind > 0.07f && stormwind < 0.13f && stormwind < dusk,
+          "a Stormwind noon street, under the density cap, glows less than capped Darkshire");
+    Check(std::fabs(midnight - dusk) < 1.0e-4f,
+          "Darkshire midnight is thicker than the cap, so it matches the capped halo");
+
+    const std::wstring lightShaderPath = ShaderBesideShippedIni(shippedIni, L"vf_local_lights.hlsli");
+    const std::wstring fitPath = SourceBesideShippedIni(shippedIni, L"transparent_fog.cpp");
     const std::string spillShader = ReadText(ShaderBesideShippedIni(shippedIni, L"vf_lamp_spill.hlsl"));
     const std::string applyShader = ReadText(ShaderBesideShippedIni(shippedIni, L"vf_lamp_spill_apply.hlsl"));
+    const std::string lightShader = ReadText(lightShaderPath);
+    const std::string fitSource = ReadText(fitPath);
     Check(SpillShaderContains(spillShader, "static const float kSpillScale = 0.5;") &&
               SpillShaderContains(spillShader, "sum += colour * (falloff * boundary);") &&
-              SpillShaderContains(spillShader, "float falloff = 1 / (max(attenuation.x, 1) + attenuation.y * d + attenuation.z * d * d);") &&
+              SpillShaderContains(spillShader,
+                                   "float falloff = 1 / (max(attenuation.x, 1) + attenuation.y * d + "
+                                   "attenuation.z * d * d);") &&
               SpillShaderContains(spillShader, "return float4(kSpillScale * sum, 1);") &&
               SpillShaderOmits(spillShader, "kFaceScale") && SpillShaderOmits(spillShader, "sSceneBeforeFog") &&
               SpillShaderOmits(spillShader, "darkness") && SpillShaderOmits(spillShader, "shade") &&
               SpillShaderOmits(spillShader, "peak") && SpillShaderOmits(spillShader, "normalize(cross"),
           "the half-res spill shader stores kSpillScale * sum and does not bake facing, darkness or a scene sample");
-    Check(SpillShaderContains(applyShader, "static const float kDiffuseScale = 1.6;") &&
-              SpillShaderContains(applyShader, "static const float kDiffuseCeiling = 1.85;") &&
+    Check(SpillShaderContains(applyShader, "static const float kSurfaceAdd = 0.40;") &&
+              SpillShaderContains(applyShader, "static const float kAddCeiling = 0.22;") &&
+              SpillShaderContains(applyShader, "static const float kDiffuseScale = 0.50;") &&
+              SpillShaderContains(applyShader, "static const float kDiffuseCeiling = 1.35;") &&
               SpillShaderContains(applyShader, "static const float kWarmth = 0.28;") &&
               SpillShaderContains(applyShader, "pow(max(scene, 0), 2.2)") &&
               SpillShaderContains(applyShader, "float3 mixed = lerp(amount.xxx, spill, kWarmth);") &&
-              SpillShaderContains(applyShader, "float3 gain = min(1.0 + mixed * kDiffuseScale * headroom, kDiffuseCeiling);") &&
-              SpillShaderContains(applyShader, "float3 lit = decoded * gain;") &&
+              SpillShaderContains(applyShader, "float3 added = min(mixed * kSurfaceAdd, kAddCeiling) * headroom;") &&
+              SpillShaderContains(applyShader,
+                                   "float3 gain = min(1.0 + amount * kDiffuseScale * headroom, kDiffuseCeiling);") &&
+              SpillShaderContains(applyShader, "float3 lit = decoded * gain + added;") &&
               SpillShaderContains(applyShader, "pow(max(lit, 0), 1.0 / 2.2)") &&
-              SpillShaderOmits(applyShader, "sceneLin + spill") && SpillShaderOmits(applyShader, "decoded + spill") &&
-              SpillShaderOmits(applyShader, "+ spill") && SpillShaderOmits(applyShader, "+= spill") &&
-              SpillShaderOmits(applyShader, "emitted") && SpillShaderOmits(applyShader, "kFaceScale"),
-          "the apply shader multiplies the pixel by a capped warm gain and does not add lamp colour");
+              SpillShaderOmits(applyShader, "kSurfaceLift") && SpillShaderOmits(applyShader, "kSurfaceLiftMax") &&
+              SpillShaderOmits(applyShader, "emitted") && SpillShaderOmits(applyShader, "shade * spill") &&
+              SpillShaderOmits(applyShader, "kFaceScale"),
+          "the apply shader adds a capped warm lamp light and a small lift of the texel colour");
+    Check(SpillShaderContains(lightShader, "static const float kLocalLightFogGain = 40.0;") &&
+              SpillShaderContains(lightShader, "static const float kLocalLightFogDensityCap = 0.002;") &&
+              SpillShaderContains(fitSource, "constexpr float kLocalLightFogGain = 40.0f;") &&
+              SpillShaderContains(fitSource, "constexpr float kLocalLightFogDensityCap = 0.002f;") &&
+              SpillShaderContains(fitSource, "kLocalLightFogDensityCap") &&
+              SpillShaderContains(fitSource, "scattering * kLocalLightFogGain"),
+          "lamp fog gain 40 and density cap 0.002 are the march and the transparent fit");
 }

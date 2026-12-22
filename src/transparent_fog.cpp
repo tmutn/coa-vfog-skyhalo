@@ -33,6 +33,8 @@ constexpr float kQuadratureFractionSpacing = 0.5773502692f;
 constexpr float kQuadratureWeight = 0.5f;
 constexpr float kMinLightDistanceSquared = 1.0e-6f;
 constexpr float kMinLightFalloffDenominator = 1.0f;
+constexpr float kLocalLightFogGain = 40.0f;
+constexpr float kLocalLightFogDensityCap = 0.002f;
 constexpr float kLightBoundaryFadeRate = 4.0f;
 constexpr float kMinLightRadius = 1.0e-3f;
 constexpr int kMaxPieceCuts = 2 + 2 * kFogLayers + 2 * static_cast<int>(kMaxLocalPointLights);
@@ -314,7 +316,8 @@ void AccumulatePointLightPiece(const StepLayers& stepLayers, const RayPointLight
 {
     const float length = to - from;
     const float middle = from + 0.5f * length;
-    const float weightedDensity = kQuadratureWeight * length * PortionDensity(stepLayers, middle);
+    const float lampDensity = std::min(PortionDensity(stepLayers, middle), kLocalLightFogDensityCap);
+    const float weightedDensity = kQuadratureWeight * length * lampDensity;
     if (weightedDensity <= 0.0f)
         return;
     for (int i = 0; i < lit.chordCount; ++i)
@@ -327,7 +330,7 @@ void AccumulatePointLightPiece(const StepLayers& stepLayers, const RayPointLight
             scattering += PointLightScattering(lit, light, from + length * QuadratureFraction(sample));
         const float* colour = lit.points->lights[light].uploadedColor;
         for (int c = 0; c < 3; ++c)
-            radiance[c] += colour[c] * weightedDensity * scattering;
+            radiance[c] += colour[c] * weightedDensity * scattering * kLocalLightFogGain;
     }
 }
 
