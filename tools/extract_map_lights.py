@@ -20,7 +20,60 @@ MAP_HALF = 32.0 * (1600.0 / 3.0)
 GAMMA = 2.2
 RADIUS_CAP = 40.0
 RECORD_CAP = 8192
+POINT_RECORD_COUNT = 2976
 ADT_NAME = re.compile(r"^WORLD\\MAPS\\([^\\]+)\\([^\\]+)_(\d+)_(\d+)\.ADT$")
+GLOW_ALLOW = frozenset(path.replace("/", "\\").strip().upper() for path in (
+    r"World\AZEROTH\ELWYNN\PASSIVEDOODADS\LAMPPOST\LampPost.m2",
+    r"world\AZEROTH\LORDRN\PASSIVEDOODADS\LAMPPOST\LampPost.m2",
+    r"World\Expansion02\Doodads\Generic\Forsaken\FK_LampHanging.M2",
+    r"World\Expansion02\Doodads\Generic\Forsaken\FK_Lamppost.m2",
+    r"World\Expansion02\Doodads\Generic\VRYKUL\Chandelier\VR_Chandelier_01.M2",
+    r"World\Expansion02\Doodads\Generic\VRYKUL\LAMPPOST\VR_LampPost_01.m2",
+    r"World\Expansion02\Doodads\Generic\VRYKUL\LAMPPOST\VR_LampPost_Snow_01.M2",
+    r"World\Expansion02\Doodads\Generic\VRYKUL\Lights\VR_HangingLight_01.M2",
+    r"World\Expansion02\Doodads\Generic\VRYKUL\Lights\VR_HangingLight_02.M2",
+    r"World\Expansion02\Doodads\Generic\VRYKUL\Lights\VR_HangingLight_03.M2",
+    r"World\Expansion02\Doodads\Generic\VRYKUL\Lights\VR_StandingLight_01.M2",
+    r"World\Expansion02\Doodads\Generic\VRYKUL\Lights\VR_StandingLight_Snow_01.M2",
+    r"World\Expansion02\Doodads\GrizzlyHills\Trappers\TrapperLamppost_01.M2",
+    r"world\EXPANSION04\DOODADS\pandaren\LANTERN\PA_LANTERN_HOUSE_01.M2",
+    r"World\GENERIC\HUMAN\PASSIVE DOODADS\HangingLanterns\GeneralHangingLantern01.m2",
+    r"World\GENERIC\HUMAN\PASSIVE DOODADS\LampPosts\DuskwoodLamppost.m2",
+    r"world\GENERIC\Orc\Passive Doodads\lanterns\orc_walllantern_01.m2",
+    r"World\GENERIC\TAUREN\PASSIVE DOODADS\LAMPPOSTS\TaurenLampPost02.m2",
+    r"World\Expansion02\Doodads\Generic\VRYKUL\Torch\VR_Torch_01.M2",
+    r"World\Expansion02\Doodads\Generic\VRYKUL\Torch\VR_Torch_01_Blue.M2",
+    r"World\Expansion02\Doodads\Generic\VRYKUL\Torch\VR_Torch_Snow01.M2",
+    r"World\Expansion02\Doodads\ZulDrak\Decorations\ZulDrak_Torch_01.M2",
+    r"World\Generic\PassiveDoodads\Lights\Bigcandle.m2",
+    r"World\GENERIC\PASSIVEDOODADS\LIGHTS\FreestandingTorch01.m2",
+    r"world\GENERIC\PASSIVEDOODADS\lights\generaltorch03.M2",
+    r"world\Expansion06\Doodads\tauren\7TR_TAUREN_BRAZIER_LIT01.M2",
+    r"World\GENERIC\ORC\PASSIVE DOODADS\FIREPITS\LargeFirePit01.m2",
+    r"world\expansion07\doodads\dungeon\doodads\8DU_MECHAGON_FLOODLIGHTS07.M2",
+    r"world\expansion07\doodads\dungeon\doodads\8DU_MECHAGON_FLOODLIGHTS08.M2",
+    r"world\expansion07\doodads\dungeon\doodads\8DU_MECHAGON_FLOODLIGHTS09.M2",
+    r"world\expansion07\doodads\dungeon\doodads\8du_mechagon_floodlights10.m2",
+    r"world\expansion07\doodads\dungeon\doodads\8DU_MECHAGON_FLOODLIGHTS11.M2",
+    r"world\expansion07\doodads\dungeon\doodads\8du_mechagon_floodlights12.m2",
+    r"world\expansion07\doodads\dungeon\doodads\8du_mechagon_teslacoil03.m2",
+    r"world\Expansiona01\doodads\eos\azzar\faire\Azz_floodlight01.m2",
+    r"World\Expansion02\Doodads\Generic\Forsaken\FK_PlagueBarrel.m2",
+    r"World\Expansion02\Doodads\Generic\Forsaken\FK_PlagueBarrelBroken01.m2",
+    r"World\Expansion02\Doodads\Generic\Forsaken\FK_PlagueBarrelBroken02.m2",
+    r"World\Expansion02\Doodads\Generic\Scourge\SC_PlagueBarrel.M2",
+    r"World\Expansion02\Doodads\Generic\Scourge\SC_PlagueBarrel_02.M2",
+))
+ELWYNN_LAMP = r"WORLD\AZEROTH\ELWYNN\PASSIVEDOODADS\LAMPPOST\LAMPPOST.M2"
+GOLDSHIRE_TILES = frozenset((
+    r"WORLD\MAPS\AZEROTH\AZEROTH_31_49.ADT",
+    r"WORLD\MAPS\AZEROTH\AZEROTH_31_48.ADT",
+    r"WORLD\MAPS\AZEROTH\AZEROTH_31_50.ADT",
+    r"WORLD\MAPS\AZEROTH\AZEROTH_30_49.ADT",
+    r"WORLD\MAPS\AZEROTH\AZEROTH_32_49.ADT",
+))
+GOLDSHIRE_POST = (-9477.8, 51.9, 57.0)
+SIBLING_TOKENS = ("GLOW", "FIRE", "FLAME", "SWIRL")
 
 
 def crypt_table():
@@ -284,7 +337,7 @@ def read_values(blob, version, track, kind):
     else:
         sequences.append((val_count, val_off))
     values = []
-    width = {"f": 4, "f3": 12, "u8": 1, "q": 8}[kind]
+    width = {"f": 4, "f3": 12, "u8": 1, "q": 8, "h": 2}[kind]
     for inner, inner_off in sequences:
         if inner == 0 or inner > 4096 or inner_off <= 0:
             continue
@@ -298,6 +351,8 @@ def read_values(blob, version, track, kind):
                 values.append(struct.unpack_from("<3f", blob, at))
             elif kind == "u8":
                 values.append(blob[at])
+            elif kind == "h":
+                values.append(struct.unpack_from("<h", blob, at)[0] / 32767.0)
             else:
                 raw = struct.unpack_from("<4h", blob, at)
                 values.append(tuple(part / 32767.0 for part in raw))
@@ -550,6 +605,318 @@ def runtime_cutoff(color):
     return point_light_cutoff(uploaded)
 
 
+def array_at(blob, offset):
+    if offset + 8 > len(blob):
+        return 0, 0
+    return struct.unpack_from("<II", blob, offset)
+
+
+def basename(path):
+    return path.replace("/", "\\").rsplit("\\", 1)[-1].upper()
+
+
+def dxt_rgb(c0, c1, code, four):
+    def expand(packed):
+        return (
+            (packed >> 11) * 255 // 31,
+            ((packed >> 5) & 63) * 255 // 63,
+            (packed & 31) * 255 // 31,
+        )
+
+    r0, g0, b0 = expand(c0)
+    r1, g1, b1 = expand(c1)
+    if four or c0 > c1:
+        return (
+            ((r0, g0, b0), (r1, g1, b1),
+             ((2 * r0 + r1) // 3, (2 * g0 + g1) // 3, (2 * b0 + b1) // 3),
+             ((r0 + 2 * r1) // 3, (g0 + 2 * g1) // 3, (b0 + 2 * b1) // 3))[code]
+        )
+    if code == 3:
+        return (0, 0, 0)
+    if code == 2:
+        return ((r0 + r1) // 2, (g0 + g1) // 2, (b0 + b1) // 2)
+    return ((r0, g0, b0), (r1, g1, b1))[code]
+
+
+def decode_blp_average(blob):
+    if not isinstance(blob, (bytes, bytearray)) or len(blob) < 148 or blob[:4] != b"BLP2":
+        return None
+    enc, alpha_depth, alpha_kind, _mips = struct.unpack_from("<BBBB", blob, 8)
+    width, height = struct.unpack_from("<II", blob, 12)
+    mip_off = struct.unpack_from("<I", blob, 20)[0]
+    mip_size = struct.unpack_from("<I", blob, 84)[0]
+    if width <= 0 or height <= 0 or width > 4096 or height > 4096:
+        return None
+    if mip_off <= 0 or mip_size <= 0 or mip_off + mip_size > len(blob):
+        return None
+    raw = blob[mip_off:mip_off + mip_size]
+    pixels = []
+    if enc == 2:
+        block = 16 if alpha_depth >= 4 else 8
+        blocks_x = (width + 3) // 4
+        blocks_y = (height + 3) // 4
+        if len(raw) < blocks_x * blocks_y * block:
+            return None
+        for by in range(blocks_y):
+            for bx in range(blocks_x):
+                at = (by * blocks_x + bx) * block
+                chunk = raw[at:at + block]
+                four = block == 16
+                if four:
+                    if alpha_kind == 7:
+                        a0, a1 = chunk[0], chunk[1]
+                        bits = int.from_bytes(chunk[2:8], "little")
+                        alphas = [a0, a1]
+                        if a0 > a1:
+                            for step in range(6):
+                                alphas.append(((6 - step) * a0 + (step + 1) * a1) // 7)
+                        else:
+                            for step in range(4):
+                                alphas.append(((4 - step) * a0 + (step + 1) * a1) // 5)
+                            alphas.extend((0, 255))
+                        table = [alphas[(bits >> (3 * i)) & 7] for i in range(16)]
+                    else:
+                        bits = int.from_bytes(chunk[:8], "little")
+                        table = [((bits >> (4 * i)) & 15) * 17 for i in range(16)]
+                    c0, c1, cb = struct.unpack_from("<HHI", chunk, 8)
+                else:
+                    c0, c1, cb = struct.unpack_from("<HHI", chunk, 0)
+                    table = [0 if (not (c0 > c1) and ((cb >> (2 * i)) & 3) == 3) else 255 for i in range(16)]
+                for i in range(16):
+                    rgb = dxt_rgb(c0, c1, (cb >> (2 * i)) & 3, four)
+                    x = bx * 4 + (i % 4)
+                    y = by * 4 + (i // 4)
+                    if x < width and y < height:
+                        pixels.append((rgb[0], rgb[1], rgb[2], table[i]))
+    elif enc == 1:
+        if 148 + 1024 > len(blob) or len(raw) < width * height:
+            return None
+        for idx in raw[:width * height]:
+            blue, green, red, alpha = struct.unpack_from("<4B", blob, 148 + idx * 4)
+            if alpha_depth == 0:
+                alpha = 255
+            pixels.append((red, green, blue, alpha))
+    else:
+        return None
+    kept = [pixel for pixel in pixels if pixel[3] > 16 and max(pixel[0], pixel[1], pixel[2]) > 40]
+    if not kept:
+        return None
+    count = float(len(kept))
+    return tuple(sum(pixel[channel] for pixel in kept) / count / 255.0 for channel in range(3))
+
+
+def texture_names(blob):
+    count, offset = array_at(blob, 0x50)
+    names = []
+    if count > 256 or offset <= 0 or offset + count * 16 > len(blob):
+        return names
+    for index in range(count):
+        _typ, _flags, length, name_off = struct.unpack_from("<IIII", blob, offset + index * 16)
+        if length and 0 < name_off < len(blob):
+            names.append(cstring(blob, name_off))
+        else:
+            names.append("")
+    return names
+
+
+def texture_lookup(blob):
+    count, offset = array_at(blob, 0x80)
+    if count > 4096 or offset <= 0 or offset + count * 2 > len(blob):
+        return []
+    return [struct.unpack_from("<H", blob, offset + index * 2)[0] for index in range(count)]
+
+
+def material_rows(blob):
+    count, offset = array_at(blob, 0x70)
+    found = []
+    if count > 1024 or offset <= 0 or offset + count * 4 > len(blob):
+        return found
+    for index in range(count):
+        found.append(struct.unpack_from("<HH", blob, offset + index * 4))
+    return found
+
+
+def color_tracks(blob, version):
+    count, offset = array_at(blob, 0x48)
+    tracks = []
+    if count > 256 or offset <= 0:
+        return tracks
+    for index in range(count):
+        at = offset + index * 40
+        if at + 40 > len(blob):
+            break
+        rgb = best_color(read_values(blob, version, at, "f3"))
+        alphas = [value for value in read_values(blob, version, at + 20, "h") if math.isfinite(value)]
+        tracks.append((rgb, max(alphas) if alphas else 1.0))
+    return tracks
+
+
+def skin_bytes(model_path, fetch):
+    stem = model_path[:-3] if model_path.endswith(".M2") else model_path
+    for suffix in ("00.SKIN", ".SKIN"):
+        blob = fetch(stem + suffix)
+        if blob and len(blob) >= 4 and blob[:4] == b"SKIN":
+            return blob
+    return None
+
+
+def submesh_center(model, skin, submesh):
+    vcount, voff = array_at(model, 0x3C)
+    scount, soff = array_at(skin, 28)
+    lcount, loff = array_at(skin, 4)
+    if submesh >= scount or soff <= 0 or soff + (submesh + 1) * 0x30 > len(skin):
+        return None
+    _ident, _level, start, count = struct.unpack_from("<4H", skin, soff + submesh * 0x30)
+    if count == 0 or count > 100000:
+        return None
+    acc = [0.0, 0.0, 0.0]
+    used = 0
+    for index in range(start, start + count):
+        vertex = index
+        if lcount and loff > 0 and index < lcount and loff + (index + 1) * 2 <= len(skin):
+            vertex = struct.unpack_from("<H", skin, loff + index * 2)[0]
+        if vertex >= vcount or voff <= 0 or voff + (vertex + 1) * 48 > len(model):
+            continue
+        pos = struct.unpack_from("<3f", model, voff + vertex * 48)
+        if not finite3(pos):
+            continue
+        acc[0] += pos[0]
+        acc[1] += pos[1]
+        acc[2] += pos[2]
+        used += 1
+    if used == 0:
+        return None
+    return (acc[0] / used, acc[1] / used, acc[2] / used)
+
+
+def near_white(color):
+    return color is not None and min(color) >= 0.97
+
+
+def sibling_basename(name):
+    base = basename(name)
+    if not base or base == "GLOW32.BLP":
+        return False
+    return any(token in base for token in SIBLING_TOKENS)
+
+
+def parse_glow_card(model_path, blob, fetch):
+    if not isinstance(blob, (bytes, bytearray)) or len(blob) < 0x130 or blob[:4] != b"MD20":
+        return "not an m2"
+    version = struct.unpack_from("<I", blob, 4)[0]
+    if version < 256 or version > 264:
+        return "m2 version %s" % version
+    skin = skin_bytes(model_path, fetch)
+    if skin is None:
+        return "no skin"
+    names = texture_names(blob)
+    lookup = texture_lookup(blob)
+    mats = material_rows(blob)
+    bcount, boff = array_at(skin, 36)
+    if bcount <= 0 or bcount > 512 or boff <= 0 or boff + bcount * 0x18 > len(skin):
+        return "no batches"
+    glow_subs = []
+    tint_ids = []
+    siblings = []
+    for index in range(bcount):
+        batch = struct.unpack_from("<BBHHHHHHHH", skin, boff + index * 0x18)
+        submesh = batch[3]
+        color_index = batch[5]
+        material = batch[6]
+        ntex = batch[8]
+        combo = batch[9]
+        batch_names = []
+        for slot in range(ntex):
+            look = combo + slot
+            if look >= len(lookup):
+                continue
+            tex_index = lookup[look]
+            if tex_index >= len(names):
+                continue
+            batch_names.append(names[tex_index])
+        if any(basename(name) == "GLOW32.BLP" for name in batch_names):
+            if submesh not in glow_subs:
+                glow_subs.append(submesh)
+            if color_index != 65535:
+                tint_ids.append(color_index)
+        flags, blend = mats[material] if material < len(mats) else (0, 0)
+        if flags & 0x01 and blend in (3, 4):
+            for name in batch_names:
+                if sibling_basename(name) and name not in siblings:
+                    siblings.append(name)
+    centers = []
+    for submesh in glow_subs:
+        center = submesh_center(blob, skin, submesh)
+        if center is not None:
+            centers.append(center)
+    if not centers:
+        return "no glow card"
+    center = tuple(sum(point[axis] for point in centers) / float(len(centers)) for axis in range(3))
+    tracks = color_tracks(blob, version)
+    chosen = []
+    seen = set()
+    for color_index in tint_ids:
+        if color_index in seen or color_index >= len(tracks):
+            continue
+        seen.add(color_index)
+        rgb, alpha = tracks[color_index]
+        if rgb is None or near_white(rgb) or not math.isfinite(alpha) or alpha <= 0.0:
+            continue
+        chosen.append((rgb, alpha))
+    source = None
+    color = None
+    if chosen:
+        alpha = max(item[1] for item in chosen)
+        color = tuple(sum(item[0][axis] for item in chosen) / float(len(chosen)) * alpha for axis in range(3))
+        source = "tint"
+    else:
+        best_peak = -1.0
+        best = None
+        best_name = None
+        for name in siblings:
+            sample = decode_blp_average(fetch(name))
+            if sample is None:
+                continue
+            peak = max(sample)
+            if peak > best_peak:
+                best_peak = peak
+                best = sample
+                best_name = basename(name)
+        if best is not None:
+            color = best
+            source = "sibling %s" % best_name
+        else:
+            glow_name = None
+            for name in names:
+                if basename(name) == "GLOW32.BLP":
+                    glow_name = name
+                    break
+            if glow_name is None:
+                return "no glow texture"
+            sample = decode_blp_average(fetch(glow_name))
+            if sample is None:
+                return "glow32 did not decode"
+            color = sample
+            source = "glow32"
+    if color is None or not finite3(color) or max(color) <= 0.0:
+        return "empty colour"
+    radius = min(runtime_cutoff(color), RADIUS_CAP)
+    if not math.isfinite(radius) or radius <= 0.0:
+        return "no reach"
+    return {"center": center, "color": color, "radius": radius, "source": source}
+
+
+def resolved_card(model_path, blob, fetch):
+    lights = parse_model_lights(blob) if blob else []
+    if lights:
+        return None, lights
+    return parse_glow_card(model_path, blob, fetch), lights
+
+
+def close3(got, want, tol=0.05):
+    return got is not None and len(got) >= 3 and all(abs(got[index] - want[index]) <= tol for index in range(3))
+
+
 def rx(angle):
     c, s = math.cos(angle), math.sin(angle)
     return ((1.0, 0.0, 0.0), (0.0, c, -s), (0.0, s, c))
@@ -659,20 +1026,94 @@ def load_oracle(path):
     return grouped
 
 
-def smoke(archives):
-    campfire = None
-    brazier = None
+def first_file(archives, name):
+    if not name:
+        return None
     for archive in archives:
-        if campfire is None:
-            campfire = archive.extract(r"World\AZEROTH\ELWYNN\PASSIVEDOODADS\CAMPFIRE\ElwynnCampfire.m2")
-        if brazier is None:
-            brazier = archive.extract(r"World\GENERIC\ORC\PASSIVE DOODADS\BRAZIERS\TallBrazier01.m2")
+        data = archive.extract(name)
+        if data:
+            return data
+    return None
+
+
+def cached_fetch(archives):
+    cache = {}
+
+    def fetch(name):
+        key = norm_path(name)
+        if key not in cache:
+            cache[key] = first_file(archives, name)
+        return cache[key]
+
+    return fetch
+
+
+def expect_card(path, fetch):
+    blob = fetch(path)
+    card, lights = resolved_card(norm_path(path), blob, fetch)
+    if lights:
+        raise SystemExit("%s already has %d point lights: %s" % (path, len(lights), card))
+    if not isinstance(card, dict):
+        raise SystemExit("%s: %s" % (path, card))
+    print("%s %s center %s radius %.2f" % (basename(path), card["source"], 
+          tuple(round(part, 3) for part in card["center"]), card["radius"]), file=sys.stderr)
+    print("  colour %s" % (tuple(round(part, 3) for part in card["color"]),), file=sys.stderr)
+    return card
+
+
+def smoke(archives):
+    if len(GLOW_ALLOW) != 40:
+        raise SystemExit("glow allow-list has %d paths" % len(GLOW_ALLOW))
+    sign = r"WORLD\EXPANSION02\DOODADS\GENERIC\FORSAKEN\FK_SIGNPOST.M2"
+    if sign in GLOW_ALLOW:
+        raise SystemExit("signpost is on the glow allow-list")
+    fetch = cached_fetch(archives)
+    campfire = fetch(r"World\AZEROTH\ELWYNN\PASSIVEDOODADS\CAMPFIRE\ElwynnCampfire.m2")
+    brazier = fetch(r"World\GENERIC\ORC\PASSIVE DOODADS\BRAZIERS\TallBrazier01.m2")
     fires = parse_model_lights(campfire) if campfire else []
     braziers = parse_model_lights(brazier) if brazier else []
     if len(fires) != 1 or abs(fires[0][0][2] - 0.3672) > 0.01 or abs(fires[0][2] - 1.6666666) > 0.02:
         raise SystemExit("campfire light parse failed: %s" % (fires,))
     if len(braziers) != 1 or abs(braziers[0][0][2] - 1.805) > 0.05:
         raise SystemExit("brazier light parse failed: %s" % (braziers,))
+    elwynn = expect_card(ELWYNN_LAMP, fetch)
+    if abs(elwynn["center"][2] - 2.86) > 0.15 or not close3(elwynn["color"], (0.87, 0.63, 0.0)) or abs(elwynn["radius"] - 40.0) > 0.01:
+        raise SystemExit("elwynn card %s" % (elwynn,))
+    dusk = expect_card(r"World\GENERIC\HUMAN\PASSIVE DOODADS\LampPosts\DuskwoodLamppost.m2", fetch)
+    if not finite3(dusk["center"]) or dusk["color"][0] <= 0.6 or dusk["color"][1] <= 0.4 or dusk["color"][2] >= 0.25 or abs(dusk["radius"] - 40.0) > 0.01:
+        raise SystemExit("duskwood card %s" % (dusk,))
+    forsaken = expect_card(r"World\Expansion02\Doodads\Generic\Forsaken\FK_Lamppost.m2", fetch)
+    if not close3(forsaken["color"], (0.851, 0.631, 0.243)):
+        raise SystemExit("forsaken lamp %s" % (forsaken,))
+    orc = expect_card(r"world\GENERIC\Orc\Passive Doodads\lanterns\orc_walllantern_01.m2", fetch)
+    if not close3(orc["color"], (0.953, 0.651, 0.0)):
+        raise SystemExit("orc lantern %s" % (orc,))
+    barrel = expect_card(r"World\Expansion02\Doodads\Generic\Forsaken\FK_PlagueBarrel.m2", fetch)
+    if not close3(barrel["color"], (0.0, 0.953, 0.200)):
+        raise SystemExit("forsaken barrel %s" % (barrel,))
+    scourge = expect_card(r"World\Expansion02\Doodads\Generic\Scourge\SC_PlagueBarrel.M2", fetch)
+    if not close3(scourge["color"], (1.0, 0.471, 0.0)):
+        raise SystemExit("scourge barrel %s" % (scourge,))
+    green = expect_card(r"World\Expansion02\Doodads\Generic\Scourge\SC_PlagueBarrel_02.M2", fetch)
+    if not close3(green["color"], (0.329, 1.0, 0.0)):
+        raise SystemExit("green barrel %s" % (green,))
+    blue = expect_card(r"World\Expansion02\Doodads\Generic\VRYKUL\Torch\VR_Torch_01_Blue.M2", fetch)
+    if not (blue["color"][2] > blue["color"][0] and blue["color"][2] > 0.4):
+        raise SystemExit("blue torch %s" % (blue,))
+    candle = expect_card(r"World\Generic\PassiveDoodads\Lights\Bigcandle.m2", fetch)
+    if candle["source"] != "glow32" or not close3(candle["color"], (0.87, 0.63, 0.0)):
+        raise SystemExit("big candle %s" % (candle,))
+    flood = expect_card(r"world\expansion07\doodads\dungeon\doodads\8DU_MECHAGON_FLOODLIGHTS07.M2", fetch)
+    if flood["source"] != "tint" or flood["color"][0] <= 0.85 or not (0.7 < flood["color"][1] < 0.95) or not (0.3 < flood["color"][2] < 0.55):
+        raise SystemExit("mechagon flood %s" % (flood,))
+    lord = fetch(r"world\AZEROTH\LORDRN\PASSIVEDOODADS\LAMPPOST\LampPost.m2")
+    lord_card, lord_lights = resolved_card(norm_path(r"world\AZEROTH\LORDRN\PASSIVEDOODADS\LAMPPOST\LampPost.m2"), lord, fetch)
+    if lord_card is not None or len(lord_lights) != 1:
+        raise SystemExit("lordaeron lamp %s lights %s" % (lord_card, len(lord_lights)))
+    pit = fetch(r"World\GENERIC\ORC\PASSIVE DOODADS\FIREPITS\LargeFirePit01.m2")
+    pit_card, pit_lights = resolved_card(norm_path(r"World\GENERIC\ORC\PASSIVE DOODADS\FIREPITS\LargeFirePit01.m2"), pit, fetch)
+    if pit_card is not None or len(pit_lights) != 3:
+        raise SystemExit("large fire pit %s lights %s" % (pit_card, len(pit_lights)))
     return fires[0], braziers[0]
 
 
@@ -699,6 +1140,7 @@ def main(argv=None):
     parser.add_argument("--output", default="")
     parser.add_argument("--report", default="/tmp/maplights-report.txt")
     parser.add_argument("--cache", default="/tmp/maplights-placements.pkl")
+    parser.add_argument("--smoke-only", action="store_true")
     args = parser.parse_args(argv)
     order = archive_order(args.data)
     archives = []
@@ -712,6 +1154,10 @@ def main(argv=None):
     print("opened %d archives" % len(archives), file=sys.stderr)
     smoke(archives)
     print("smoke ok", file=sys.stderr)
+    if args.smoke_only:
+        for archive in archives:
+            archive.close()
+        return 0
     index = {}
     listfile_notes = []
     for slot, archive in enumerate(archives):
@@ -769,9 +1215,10 @@ def main(argv=None):
             continue
         folder = ADT_NAME.match(key).group(1)
         for model, px, py, pz, rxd, ryd, rzd, scale in parse_adt(blob):
-            model_uses.setdefault(model, []).append((folder, px, py, pz, rxd, ryd, rzd, scale))
+            model_uses.setdefault(model, []).append((folder, px, py, pz, rxd, ryd, rzd, scale, key))
     print("models referenced %d adt failures %d" % (len(model_uses), adt_fail), file=sys.stderr)
     parsed_models = {}
+    model_blobs = {}
     model_fail = 0
     for number, model in enumerate(model_uses):
         if number % 500 == 0:
@@ -781,6 +1228,8 @@ def main(argv=None):
             model_fail += 1
             parsed_models[model] = []
             continue
+        if model in GLOW_ALLOW:
+            model_blobs[model] = blob
         parsed_models[model] = parse_model_lights(blob)
     placements = []
     contributed = {}
@@ -789,7 +1238,7 @@ def main(argv=None):
         if not lights:
             continue
         base = model.split("\\")[-1].lower()
-        for folder, px, py, pz, rxd, ryd, rzd, scale in uses:
+        for folder, px, py, pz, rxd, ryd, rzd, scale, _tile in uses:
             if folder not in directories:
                 continue
             contributed[model] = contributed.get(model, 0) + len(lights)
@@ -801,8 +1250,40 @@ def main(argv=None):
                     continue
                 offset = math.sqrt(model_pos[0] ** 2 + model_pos[1] ** 2 + model_pos[2] ** 2)
                 placements.append((folder, model, base, px, py, pz, rxd, ryd, rzd, scale, model_pos[0], model_pos[1], model_pos[2], color[0], color[1], color[2], radius, offset))
+    fetch = cached_fetch(archives)
+    card_placements = []
+    card_errors = []
+    card_lines = []
+    goldshire_posts = 0
+    for model in sorted(GLOW_ALLOW):
+        uses = model_uses.get(model) or []
+        placed = [use for use in uses if use[0] in directories]
+        if model == ELWYNN_LAMP:
+            goldshire_posts = sum(1 for use in placed if use[8] in GOLDSHIRE_TILES)
+        lights = parsed_models.get(model) or []
+        if lights:
+            card_lines.append("  point %5d %s lights %d" % (len(placed), model, len(lights)))
+            continue
+        if not placed:
+            card_lines.append("  unplaced %s" % model)
+            continue
+        blob = model_blobs.get(model)
+        card, _point_lights = resolved_card(model, blob, fetch)
+        if not isinstance(card, dict):
+            card_errors.append("%s: %s" % (model, card))
+            card_lines.append("  FAIL %5d %s %s" % (len(placed), model, card))
+            continue
+        center = card["center"]
+        color = card["color"]
+        radius = card["radius"]
+        offset = math.sqrt(center[0] ** 2 + center[1] ** 2 + center[2] ** 2)
+        base = model.split("\\")[-1].lower()
+        for folder, px, py, pz, rxd, ryd, rzd, scale, _tile in placed:
+            card_placements.append((folder, model, base, px, py, pz, rxd, ryd, rzd, scale, center[0], center[1], center[2], color[0], color[1], color[2], radius, offset))
+        card_lines.append("  %5d %-18s %s centre (%.2f %.2f %.2f) colour (%.3f %.3f %.3f) radius %.1f" % (
+            len(placed), card["source"], model, center[0], center[1], center[2], color[0], color[1], color[2], radius))
     with open(args.cache, "wb") as handle:
-        pickle.dump({"placements": placements, "directories": directories, "contributed": contributed, "map_source": map_source, "order": opened}, handle)
+        pickle.dump({"placements": placements, "cards": card_placements, "directories": directories, "contributed": contributed, "map_source": map_source, "order": opened}, handle)
     print("placements %d cached" % len(placements), file=sys.stderr)
     oracle = load_oracle(args.manifest)
     offset_bases = {item[2] for item in placements if item[17] > 0.5}
@@ -838,24 +1319,58 @@ def main(argv=None):
         lines.append("  %6d %s" % (count, model))
     wrote = False
     record_count = 0
-    if chosen is not None and chosen[0] <= 1.0 and chosen[1] >= 10:
-        records = []
+    lines.append("glow cards:")
+    lines.extend(card_lines)
+    lines.append("goldshire elwynn posts on the five tiles: %d" % goldshire_posts)
+    gate = chosen is not None and chosen[0] <= 1.0 and chosen[1] >= 10 and chosen[2] == "model axes"
+    if gate:
+        point_records = []
         for placement in placements:
             world = place(placement, chosen[3])
             for map_id in directories.get(placement[0], []):
-                records.append((map_id, world[0], world[1], world[2], world[3], world[4], world[5], world[6]))
-        records.sort()
-        record_count = len(records)
-        lines.append("records: %d" % record_count)
-        if record_count > RECORD_CAP:
-            lines.append("over cap %d; file not written" % RECORD_CAP)
-        elif args.output:
-            with open(args.output, "wb") as handle:
-                handle.write(struct.pack("<4sII", b"VML1", 1, record_count))
-                for rec in records:
-                    handle.write(struct.pack("<i3f3f3ff", rec[0], rec[1], rec[2], rec[3], rec[4], rec[5], rec[6], 0.0, 0.7, 0.03, rec[7]))
-            wrote = True
-            lines.append("wrote %s" % args.output)
+                point_records.append((map_id, world[0], world[1], world[2], world[3], world[4], world[5], world[6]))
+        lines.append("point records: %d" % len(point_records))
+        lines.append("card placements: %d" % len(card_placements))
+        if card_errors:
+            lines.append("card parse failed; file not written")
+            for err in card_errors:
+                lines.append("  %s" % err)
+        elif len(point_records) != POINT_RECORD_COUNT:
+            lines.append("point records %d are not %d; file not written" % (len(point_records), POINT_RECORD_COUNT))
+        else:
+            records = list(point_records)
+            gold_hits = 0
+            nearest = None
+            for placement in card_placements:
+                world = place(placement, chosen[3])
+                for map_id in directories.get(placement[0], []):
+                    records.append((map_id, world[0], world[1], world[2], world[3], world[4], world[5], world[6]))
+                    if map_id == 0 and placement[1] == ELWYNN_LAMP:
+                        dist = math.sqrt(
+                            (world[0] - GOLDSHIRE_POST[0]) ** 2
+                            + (world[1] - GOLDSHIRE_POST[1]) ** 2
+                            + (world[2] - GOLDSHIRE_POST[2]) ** 2
+                        )
+                        if nearest is None or dist < nearest:
+                            nearest = dist
+                        if dist <= 4.0:
+                            gold_hits += 1
+            records.sort()
+            record_count = len(records)
+            lines.append("card records: %d" % (record_count - len(point_records)))
+            lines.append("records: %d" % record_count)
+            lines.append("goldshire map 0 lights within 4 yd: %d nearest %.2f" % (gold_hits, -1.0 if nearest is None else nearest))
+            if gold_hits < 1:
+                lines.append("goldshire lamp missing; file not written")
+            elif record_count > RECORD_CAP:
+                lines.append("over cap %d; file not written" % RECORD_CAP)
+            elif args.output:
+                with open(args.output, "wb") as handle:
+                    handle.write(struct.pack("<4sII", b"VML1", 1, record_count))
+                    for rec in records:
+                        handle.write(struct.pack("<i3f3f3ff", rec[0], rec[1], rec[2], rec[3], rec[4], rec[5], rec[6], 0.0, 0.7, 0.03, rec[7]))
+                wrote = True
+                lines.append("wrote %s" % args.output)
     else:
         lines.append("oracle gate failed; file not written")
     lines.append("wrote: %s" % wrote)

@@ -23,9 +23,10 @@ wave spectra and foam textures.
   Every light scatters with one shared phase (`LocalLightPhase`), and one brighter than 1 keeps its intensity.
   `LocalLightSpill` (off by default) brightens nearby surfaces in the colour already on the pixel, stronger
   where that pixel is dark. It is a second direct light: walls do not block it, and it is not a bounce.
-  `MapLights` (off by default) fills spare slots in that same sixteen from `maplights.bin`, the authored
-  point lights placed in the map archives. Torches in view keep their slots. Glow meshes and building lights
-  painted into vertices are not in the file.
+  `MapLights` (off by default) fills spare slots in that same sixteen from `maplights.bin`. The file holds
+  authored M2 point lights plus one light for each placed lamp, lantern, torch, candle, brazier, floodlight,
+  and plague barrel that uses a GLOW32 card. Torches in view keep their slots. Building lights painted into
+  vertices, and every other glow mesh, stay out of the file.
 - **Interior transitions**: the camera's native WMO blend reduces outdoor layers and sunlight while preserving
   the interior's native fog colour and range.
 - **Authored noise**: drifting fog banks where the Classic layers carry the modern client's noise, mostly in
