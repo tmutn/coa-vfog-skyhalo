@@ -431,7 +431,7 @@ float SpillExtra(float peak, float spillMax)
 
 float SpillLit(float channel, float peak, float spillMax)
 {
-    return channel * (1.0f + SpillExtra(peak, spillMax));
+    return channel * (1.0f + SpillExtra(peak, spillMax)) + SpillDarkness(peak) * spillMax;
 }
 
 std::wstring ShaderBesideShippedIni(const std::wstring& shippedIni, const wchar_t* file)
@@ -521,19 +521,22 @@ void CheckLocalLightSpill(const std::wstring& outDir, const std::wstring& shippe
     const float cobbleExtra = SpillExtra(0.55f, spillMax);
     const float bardingExtra = SpillExtra(0.10f, spillMax);
     const float crushed = SpillLit(0.001f, 0.001f, spillMax);
-    Check(LocalNear(bardingRed, 0.14748f) && LocalNear(bardingGreen, 0.12290f) && LocalNear(bardingBlue, 0.24580f) &&
+    const float brightCard = SpillLit(0.90f, 0.95f, spillMax);
+    Check(LocalNear(bardingRed, 0.51198f) && LocalNear(bardingGreen, 0.48740f) && LocalNear(bardingBlue, 0.61030f) &&
               bardingBlue > bardingRed,
-          "dark blue barding stays blue and brightens to (0.14748, 0.12290, 0.24580)");
+          "dark blue barding stays blue and brightens to (0.51198, 0.48740, 0.61030)");
     Check(strapRed > bardingRed && strapGreen > bardingGreen && strapBlue > bardingBlue &&
-              LocalNear(strapRed, 0.353651f) && LocalNear(strapGreen, 0.287342f) && LocalNear(strapBlue, 0.397858f),
+              LocalNear(strapRed, 0.656231f) && LocalNear(strapGreen, 0.589922f) && LocalNear(strapBlue, 0.700438f),
           "a brighter strap stays above the barding on every channel");
-    Check(cloakRed > cloakGreen && cloakRed > cloakBlue && LocalNear(cloakRed, 0.616175f) &&
-              LocalNear(cloakGreen, 0.140840f) && LocalNear(cloakBlue, 0.105630f),
+    Check(cloakRed > cloakGreen && cloakRed > cloakBlue && LocalNear(cloakRed, 0.806300f) &&
+              LocalNear(cloakGreen, 0.330965f) && LocalNear(cloakBlue, 0.295755f),
           "a red cloak stays red");
     Check(LocalNear(cobbleExtra, 0.36450f) && LocalNear(bardingExtra, 1.45800f) && cobbleExtra < bardingExtra,
           "a sunlit cobble gains 0.36450, less than the barding's 1.45800");
-    Check(LocalNear(crushed, 0.0027964f) && crushed < 0.01f && !LocalNear(crushed, 0.45f),
-          "a crushed-black pixel stays near black and does not become the lamp");
+    Check(LocalNear(crushed, 0.451897f) && crushed > 0.40f,
+          "a crushed-black pixel takes the lamp colour");
+    Check(LocalNear(brightCard, 0.905175f) && brightCard - 0.90f < 0.01f,
+          "a bright glow card stays within 0.01 of itself");
     Check(SpillExtra(0.0f, 4.0f) == 2.0f, "surface lift extra caps at 2");
 
     const std::string spillShader = ReadText(ShaderBesideShippedIni(shippedIni, L"vf_lamp_spill.hlsl"));
@@ -548,10 +551,11 @@ void CheckLocalLightSpill(const std::wstring& outDir, const std::wstring& shippe
     Check(SpillShaderContains(applyShader, "static const float kSurfaceLift = 4.0;") &&
               SpillShaderContains(applyShader, "static const float kSurfaceLiftMax = 2.0;") &&
               SpillShaderContains(applyShader, "pow(max(scene, 0), 2.2)") &&
-              SpillShaderContains(applyShader, "float3 lit = decoded * (1.0 + extra);") &&
+              SpillShaderContains(applyShader, "float3 emitted = shade * spill;") &&
+              SpillShaderContains(applyShader, "float3 lit = decoded * (1.0 + extra) + emitted;") &&
               SpillShaderContains(applyShader, "pow(max(lit, 0), 1.0 / 2.2)") &&
               SpillShaderOmits(applyShader, "sceneLin + spill") && SpillShaderOmits(applyShader, "decoded + spill") &&
               SpillShaderOmits(applyShader, "+ spill") && SpillShaderOmits(applyShader, "+= spill") &&
               SpillShaderOmits(applyShader, "kFaceScale"),
-          "the apply shader multiplies the pixel by the gain and does not add lamp colour");
+          "the apply shader multiplies the pixel by the gain and adds lamp colour only in proportion to shade");
 }

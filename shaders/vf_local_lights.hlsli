@@ -4,6 +4,7 @@ sampler2D sLocalLights : register(s8);
 static const float kFirstQuadratureFraction = 0.2113248654;
 static const float kQuadratureFractionSpacing = 0.5773502692;
 static const float kBeyondEveryLight = 1e30;
+static const float kLocalLightFogGain = 80.0;
 
 struct ChordCoverage
 {
@@ -296,5 +297,5 @@ float3 LocalLightScattering(ChordCoverage coverage, float4 densityScales, MarchR
     float4 stepLayers = layersCoverStep ? litLayers : 0;
     [branch] if (lightCoversStep && any(stepLayers != 0))
         scattering += WholeStepLightScattering(coverage, stepLayers, densityScales, ray, step);
-    return scattering;
+    return scattering * kLocalLightFogGain;
 }

@@ -45,7 +45,8 @@ float4 main(float2 copyPixel : VPOS) : COLOR0
     float shade = saturate(1.0 - peak);
     shade *= shade;
     float extra = min(shade * kSurfaceLift * max(spill.r, max(spill.g, spill.b)), kSurfaceLiftMax);
-    float3 lit = decoded * (1.0 + extra);
+    float3 emitted = shade * spill;
+    float3 lit = decoded * (1.0 + extra) + emitted;
     if (cLocalLightControl.w > 0.5)
         return float4(pow(max(lit, 0), 1.0 / 2.2), 1);
     return float4(lit, 1);
