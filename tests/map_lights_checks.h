@@ -385,11 +385,11 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
           "sixteen live torches behind the camera upload none of those torches, and a map lamp in front uses a slot");
 
     const float camera[3] = {};
-    LocalPointLight dim = PointLightFixture(4.0f);
-    dim.position[2] = 12.0f;
-    dim.color[0] = 0.2f;
-    dim.color[1] = 0.2f;
-    dim.color[2] = 0.2f;
+    LocalPointLight dimTorch = PointLightFixture(4.0f);
+    dimTorch.position[2] = 12.0f;
+    dimTorch.color[0] = 0.2f;
+    dimTorch.color[1] = 0.2f;
+    dimTorch.color[2] = 0.2f;
     LocalPointLight bright = PointLightFixture(0.0f);
     bright.position[2] = 12.0f;
     bright.color[0] = 1.0f;
@@ -400,7 +400,7 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     back.position[2] = -30.0f;
     FrameInputs ordered = MapView(0, 1000.0f);
     const PointLightUpload upload = MapUpload();
-    Check(engine::SelectLocalPointLight(ordered.localLights, dim, camera, upload) &&
+    Check(engine::SelectLocalPointLight(ordered.localLights, dimTorch, camera, upload) &&
               engine::SelectLocalPointLight(ordered.localLights, bright, camera, upload) &&
               engine::SelectLocalPointLight(ordered.localLights, back, camera, upload) &&
               ordered.localLights.pointLightCount == 3,
