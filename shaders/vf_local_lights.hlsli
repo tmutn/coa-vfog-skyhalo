@@ -4,7 +4,8 @@ sampler2D sLocalLights : register(s8);
 static const float kFirstQuadratureFraction = 0.2113248654;
 static const float kQuadratureFractionSpacing = 0.5773502692;
 static const float kBeyondEveryLight = 1e30;
-static const float kLocalLightFogGain = 80.0;
+static const float kLocalLightFogGain = 32.0;
+static const float kLocalLightFogDensityCap = 0.0004;
 
 struct ChordCoverage
 {
@@ -191,7 +192,8 @@ float LightSampleScattering(LocalLight light, float3 attenuation, float3 viewDir
     float falloff = rcp(max(attenuation.x + attenuation.y * lightDistance + attenuation.z * distanceSquared, 1));
     float boundaryFade = saturate((light.radius - lightDistance) * 4 / max(light.radius, 1e-3));
     float cosAngle = (light.projected - distanceAlongRay) * inverseDistance;
-    return falloff * boundaryFade * PhaseHG(LocalLightPhaseG(), cosAngle) * density;
+    float lampDensity = min(density, kLocalLightFogDensityCap);
+    return falloff * boundaryFade * PhaseHG(LocalLightPhaseG(), cosAngle) * lampDensity;
 }
 
 float IntervalScattering(LocalLight light, float3 attenuation, float2 interval, float4 layerMask,
