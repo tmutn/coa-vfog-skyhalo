@@ -350,8 +350,10 @@ MapLightSet& GlobalMapLights()
 
 float MapLightRuntimeRadius(const MapLight& light, const PointLightUpload& upload)
 {
+    PointLightUpload reach = upload;
+    reach.intensity = 1.0f;
     float uploaded[3];
-    engine::UploadedPointLightColor(light.color, upload, uploaded);
+    engine::UploadedPointLightColor(light.color, reach, uploaded);
     const float cutoff = engine::PointLightCutoff(uploaded, light.attenuation);
     if (!(cutoff > 0.0f) || !(light.radius > 0.0f))
         return 0.0f;

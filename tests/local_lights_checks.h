@@ -437,19 +437,19 @@ float SpillMixed(float spillChannel, float amount)
     return (1.0f - kWarmth) * amount + kWarmth * spillChannel;
 }
 
-float SpillGain(float amount, float peak)
+float SpillGain(float amount, float peak, float strength = 1.0f)
 {
-    return std::min(1.0f + amount * kDiffuseScale * SpillHeadroom(peak), kDiffuseCeiling);
+    return std::min(1.0f + amount * kDiffuseScale * strength * SpillHeadroom(peak), kDiffuseCeiling);
 }
 
-float SpillAdded(float spillChannel, float amount, float peak)
+float SpillAdded(float spillChannel, float amount, float peak, float strength = 1.0f)
 {
-    return std::min(SpillMixed(spillChannel, amount) * kSurfaceAdd, kAddCeiling) * SpillHeadroom(peak);
+    return std::min(SpillMixed(spillChannel, amount) * kSurfaceAdd * strength, kAddCeiling) * SpillHeadroom(peak);
 }
 
-float SpillLit(float channel, float spillChannel, float amount, float peak)
+float SpillLit(float channel, float spillChannel, float amount, float peak, float strength = 1.0f)
 {
-    return channel * SpillGain(amount, peak) + SpillAdded(spillChannel, amount, peak);
+    return channel * SpillGain(amount, peak, strength) + SpillAdded(spillChannel, amount, peak, strength);
 }
 
 float LampPhase(float cosAngle)
@@ -520,11 +520,12 @@ bool SpillShaderOmits(const std::string& text, const char* needle)
 
 void CheckLocalLightSpill(const std::wstring& outDir, const std::wstring& shippedIni)
 {
-    Check(!Config().localLightSpill, "lamp spill defaults off");
+    Check(!Config().localLightSpill && Config().spillStrength == 1.0f, "lamp spill defaults off at strength 1");
     const std::string shippedText = ReadText(shippedIni);
     Check(shippedText.find("LocalLightSpill=0") != std::string::npos &&
+              shippedText.find("SpillStrength=1") != std::string::npos &&
               shippedText.find("LocalLightOcclusion") == std::string::npos,
-          "the shipped ini documents LocalLightSpill=0 and has no occlusion key");
+          "the shipped ini documents LocalLightSpill=0, SpillStrength=1, and has no occlusion key");
 
     const std::wstring spillIni = FullPath(outDir + L"\\lamp-spill.ini");
     Check(CopyFileW(shippedIni.c_str(), spillIni.c_str(), FALSE) != FALSE, "shipped CoAVolFog.ini copied for lamp spill");
@@ -537,6 +538,13 @@ void CheckLocalLightSpill(const std::wstring& outDir, const std::wstring& shippe
     WritePrivateProfileStringW(L"CoAVolFog", L"LocalLightSpill", L"2", spillIni.c_str());
     documented.Load(NarrowPath(spillIni));
     Check(documented.Get().localLightSpill, "LocalLightSpill=2 clamps on");
+    Check(documented.Get().spillStrength == 1.0f, "SpillStrength=1 stays 1");
+    WritePrivateProfileStringW(L"CoAVolFog", L"SpillStrength", nullptr, spillIni.c_str());
+    documented.Load(NarrowPath(spillIni));
+    Check(documented.Get().spillStrength == 1.0f, "an absent SpillStrength key stays 1");
+    WritePrivateProfileStringW(L"CoAVolFog", L"SpillStrength", L"9", spillIni.c_str());
+    documented.Load(NarrowPath(spillIni));
+    Check(documented.Get().spillStrength == 2.0f, "SpillStrength=9 clamps to 2");
 
     const std::wstring occlusionIni = FullPath(outDir + L"\\lamp-occlusion.ini");
     Check(CopyFileW(shippedIni.c_str(), occlusionIni.c_str(), FALSE) != FALSE,
@@ -554,6 +562,10 @@ void CheckLocalLightSpill(const std::wstring& outDir, const std::wstring& shippe
     on.localLightSpill = true;
     Check(!SameFogSettings(off, on) && SettingChanges(off, on) == "LocalLightSpill 0 -> 1",
           "lamp spill discards fog history and logs LocalLightSpill 0 -> 1");
+    Config stronger;
+    stronger.spillStrength = 1.5f;
+    Check(!SameFogSettings(Config(), stronger) && SettingChanges(Config(), stronger) == "SpillStrength 1 -> 1.5",
+          "SpillStrength defaults to 1, discards fog history and logs its change");
 
     const float atOrigin = SpillFalloff(1.0f, 0.0f, 0.0f, 0.0f) * SpillBoundary(10.0f, 0.0f);
     const float atCutoff = SpillFalloff(1.0f, 0.0f, 0.0f, 10.0f) * SpillBoundary(10.0f, 10.0f);
@@ -609,6 +621,9 @@ void CheckLocalLightSpill(const std::wstring& outDir, const std::wstring& shippe
     Check(feetLit > 0.10f && feetLit < 0.20f && fiveLit > 0.04f && fiveLit < 0.08f,
           "one map torch lights a night pixel at its post and only slightly at five yards");
     Check(stackedCobble < 0.55f, "four map torches at five yards leave a grey cobble under 0.55");
+    Check(SpillLit(0.34f, spillRed, spillAmount, 0.34f, 0.0f) == 0.34f, "SpillStrength 0 leaves the texel alone");
+    Check(SpillAdded(spillRed, spillAmount, 0.0f, 4.0f) == kAddCeiling,
+          "a high SpillStrength still stops the add at the ceiling");
     Check(SpillGain(4.0f, 0.0f) == kDiffuseCeiling, "surface gain caps at the diffuse ceiling");
 
     const float duskNear = LampPassRed(0.00380f, 1.0f);
@@ -645,9 +660,12 @@ void CheckLocalLightSpill(const std::wstring& outDir, const std::wstring& shippe
               SpillShaderContains(applyShader, "static const float kWarmth = 0.28;") &&
               SpillShaderContains(applyShader, "pow(max(scene, 0), 2.2)") &&
               SpillShaderContains(applyShader, "float3 mixed = lerp(amount.xxx, spill, kWarmth);") &&
-              SpillShaderContains(applyShader, "float3 added = min(mixed * kSurfaceAdd, kAddCeiling) * headroom;") &&
               SpillShaderContains(applyShader,
-                                   "float3 gain = min(1.0 + amount * kDiffuseScale * headroom, kDiffuseCeiling);") &&
+                                   "float3 added = min(mixed * kSurfaceAdd * cLocalLightControl.y, kAddCeiling) * "
+                                   "headroom;") &&
+              SpillShaderContains(applyShader,
+                                   "float3 gain = min(1.0 + amount * kDiffuseScale * cLocalLightControl.y * headroom, "
+                                   "kDiffuseCeiling);") &&
               SpillShaderContains(applyShader, "float3 lit = decoded * gain + added;") &&
               SpillShaderContains(applyShader, "pow(max(lit, 0), 1.0 / 2.2)") &&
               SpillShaderOmits(applyShader, "kSurfaceLift") && SpillShaderOmits(applyShader, "kSurfaceLiftMax") &&

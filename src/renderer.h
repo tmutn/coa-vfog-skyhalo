@@ -75,7 +75,7 @@ private:
     void ReleaseSplitComposites();
     bool EnsureLampSpill(IDirect3DDevice9* dev, UINT lowW, UINT lowH, UINT fullW, UINT fullH);
     bool DrawLampSpill(IDirect3DDevice9* dev, IDirect3DTexture9* depthTexture, const float* localControl, bool linear,
-                       UINT lowW, UINT lowH, UINT fullW, UINT fullH);
+                       float spillStrength, UINT lowW, UINT lowH, UINT fullW, UINT fullH);
     IDirect3DPixelShader9* CompositeShader(const CompositeChoice& choice, bool splitSamples) const;
     void MarkSilhouetteSamples(IDirect3DDevice9* dev, IDirect3DSurface9* sampleDepth, const D3DVIEWPORT9& vp);
     void DrawSamplesMarked(IDirect3DDevice9* dev, DWORD marker, IDirect3DPixelShader9* shader, const float* side);

@@ -49,8 +49,8 @@ float4 main(float2 copyPixel : VPOS) : COLOR0
     headroom *= headroom;
     float amount = max(spill.r, max(spill.g, spill.b));
     float3 mixed = lerp(amount.xxx, spill, kWarmth);
-    float3 added = min(mixed * kSurfaceAdd, kAddCeiling) * headroom;
-    float3 gain = min(1.0 + amount * kDiffuseScale * headroom, kDiffuseCeiling);
+    float3 added = min(mixed * kSurfaceAdd * cLocalLightControl.y, kAddCeiling) * headroom;
+    float3 gain = min(1.0 + amount * kDiffuseScale * cLocalLightControl.y * headroom, kDiffuseCeiling);
     float3 lit = decoded * gain + added;
     if (cLocalLightControl.w > 0.5)
         return float4(pow(max(lit, 0), 1.0 / 2.2), 1);

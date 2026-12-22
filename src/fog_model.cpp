@@ -391,6 +391,11 @@ PointLightUpload LocalLightUpload(const Config& cfg)
     return {ScattersInLinearLight(cfg), cfg.localLightIntensity};
 }
 
+PointLightUpload MapLightUpload(const Config& cfg)
+{
+    return {ScattersInLinearLight(cfg), cfg.mapLightIntensity};
+}
+
 bool AnyLayerNoise(const FogParams& fog)
 {
     for (const LayerNoise& noise : fog.noise)

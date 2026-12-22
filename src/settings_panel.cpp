@@ -202,13 +202,19 @@ bool DrawLight(Config& c)
                       "Off: gamma");
     changed |= Toggle("Local lights", c.localLights, "Scatter nearby point lights from the world into the fog");
     changed |= Toggle("Local light spill", c.localLightSpill,
-                      "Brighten nearby surfaces in their own colours, underneath the fog. Off: surfaces keep the "
-                      "client's lighting.");
+                      "Add a small warm light on dark surfaces underneath the fog. Off: surfaces keep the client's "
+                      "lighting.");
+    changed |= Slider("Spill strength", c.spillStrength, 0.0f, 2.0f, "%.2f",
+                      "Ground light when spill is on. 1 is the tuned touch. The ceiling stays put. This does not "
+                      "change the fog.");
     changed |= Toggle("Map lights", c.mapLights,
                       "Fill spare point-light slots from maplights.bin with authored lamps whose light reaches "
                       "the view. Off: only the lights the client is already running.");
+    changed |= Slider("Map light intensity", c.mapLightIntensity, 0.0f, 4.0f, "%.2f",
+                      "Brightness of file lamps in the fog and on the ground. 1 matches a client light of the same "
+                      "colour. It does not change reach or which lamp is chosen.");
     changed |= Slider("Local light intensity", c.localLightIntensity, 0.0f, 8.0f, "%.2f",
-                      "Brightness of nearby point lights in the fog");
+                      "Brightness of client and held point lights in the fog");
     changed |= Slider("Local light phase", c.localLightPhase, -0.9f, 0.9f, "%.2f",
                       "How every point light scatters in the fog: 0 evenly in all directions; toward 0.9 mostly in "
                       "the fog between you and the light; below 0 the fog behind the light, steeply brighter toward "

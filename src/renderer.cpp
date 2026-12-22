@@ -731,11 +731,11 @@ bool Renderer::EnsureLampSpill(IDirect3DDevice9* dev, UINT lowW, UINT lowH, UINT
 }
 
 bool Renderer::DrawLampSpill(IDirect3DDevice9* dev, IDirect3DTexture9* depthTexture, const float* localControl,
-                             bool linear, UINT lowW, UINT lowH, UINT fullW, UINT fullH)
+                             bool linear, float spillStrength, UINT lowW, UINT lowH, UINT fullW, UINT fullH)
 {
     if (!EnsureLampSpill(dev, lowW, lowH, fullW, fullH))
         return false;
-    const Float4 spillControl = {localControl[0], localControl[1], localControl[2], linear ? 1.0f : 0.0f};
+    const Float4 spillControl = {localControl[0], spillStrength, localControl[2], linear ? 1.0f : 0.0f};
     dev->SetPixelShaderConstantF(53, &spillControl.x, 1);
 
     BeginSpillDraw(dev, m_lampSpillTarget, lowW, lowH);
@@ -1573,7 +1573,8 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
 
     IDirect3DTexture9* sceneForComposite = m_sceneCopy;
     if (sceneBlend && pointLightCount > 0 && cfg.localLightSpill && cfg.debugView == 0 &&
-        DrawLampSpill(dev, depthTexture, &localControl.x, fog.linear, lowW, lowH, vp.Width, vp.Height))
+        DrawLampSpill(dev, depthTexture, &localControl.x, fog.linear, cfg.spillStrength, lowW, lowH, vp.Width,
+                      vp.Height))
         sceneForComposite = m_lampSpillScene;
 
     const RECT world = ViewportRect(vp);

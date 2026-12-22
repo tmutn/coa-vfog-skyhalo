@@ -540,7 +540,7 @@ WorldFogInputs ReadWorldFogInputs(const Config& cfg)
     WorldFogInputs world = {};
     world.valid = g_worldClient->frameInputs(world.in, cfg.localLights, LocalLightUpload(cfg));
     if (world.valid)
-        SelectSharedPointLights(world.in, cfg.localLights, cfg.mapLights, GlobalMapLights(), LocalLightUpload(cfg),
+        SelectSharedPointLights(world.in, cfg.localLights, cfg.mapLights, GlobalMapLights(), MapLightUpload(cfg),
                                 g_mapLightHold);
     if (g_stockFogPushed)
         UseClientFogRangeInsteadOfPushed(world.in);
