@@ -6,6 +6,7 @@
 #include "forever_look.h"
 #include "hooks.h"
 #include "log.h"
+#include "map_lights.h"
 #include "noise_volume.h"
 #include "overlay.h"
 #include "renderer.h"
@@ -36,6 +37,7 @@ void Attach(HMODULE module)
     const Config& cfg = GlobalConfig().Get();
     VF_LOG_INFO("CoAVolFog loaded from %s", dir.c_str());
     GlobalFogData().Load(dir + "fogdata.bin");
+    LoadMapLights(dir + "maplights.bin", GlobalMapLights());
 
     if (!engine::IsSupportedClient())
     {

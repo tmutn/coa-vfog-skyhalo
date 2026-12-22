@@ -1784,6 +1784,7 @@ void CheckSettingsWindowKeepsItsSize(Harness& h, const PanelRect& expected, cons
 #include "authored_fog_checks.h"
 #include "fog_integration_checks.h"
 #include "local_lights_checks.h"
+#include "map_lights_checks.h"
 #include "noise_variation_checks.h"
 #include "classic_phase_checks.h"
 #include "march_layer_checks.h"
@@ -1888,6 +1889,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     water_settings_checks::CheckWaterSettings(outDir, FullPath(iniPath));
     transparent_fog_checks::CheckTransparentFogSetting(outDir, FullPath(iniPath));
     CheckLocalLightSpill(outDir, FullPath(iniPath));
+    CheckMapLights(outDir, FullPath(iniPath));
 
     if (cpuOnly)
     {

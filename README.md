@@ -23,6 +23,9 @@ wave spectra and foam textures.
   Every light scatters with one shared phase (`LocalLightPhase`), and one brighter than 1 keeps its intensity.
   `LocalLightSpill` (off by default) brightens nearby surfaces in the colour already on the pixel, stronger
   where that pixel is dark. It is a second direct light: walls do not block it, and it is not a bounce.
+  `MapLights` (off by default) fills spare slots in that same sixteen from `maplights.bin`, the authored
+  point lights placed in the map archives. Torches in view keep their slots. Glow meshes and building lights
+  painted into vertices are not in the file.
 - **Interior transitions**: the camera's native WMO blend reduces outdoor layers and sunlight while preserving
   the interior's native fog colour and range.
 - **Authored noise**: drifting fog banks where the Classic layers carry the modern client's noise, mostly in
@@ -662,6 +665,7 @@ describe every key. In the game, `Ctrl+F7` opens the same settings in a window (
 | `LocalLights`, `LocalLightIntensity` | 1, 1 | Scatter up to sixteen nearby world point lights; intensity 0..8 |
 | `LocalLightPhase` | 0.3 | Henyey–Greenstein g of every point light in the fog, −0.9..0.9 (a calibration) |
 | `LocalLightSpill` | 0 | Brighten nearby surfaces in their own colours under the fog, stronger where the pixel is dark. Off: the client's lighting. Not a bounce; walls do not block it |
+| `MapLights` | 0 | Fill spare slots from maplights.bin with authored lamps in view. Off: only lights the client is running. A missing file leaves those lights alone |
 | `InteriorAware`, `InteriorDensity` | 1, 0.15 | Fade outdoor layers indoors, keeping this fraction of their density |
 | `InteriorFarFog` | 1.0 | Native distance-fog density retained indoors (0..1); lower values clear dungeon haze |
 | `GodRays` | 0 | Radial sky rays, 0 = off |

@@ -7,6 +7,7 @@
 #include "fog_model.h"
 #include "forever_look.h"
 #include "log.h"
+#include "map_lights.h"
 #include "transparent_fog.h"
 #include "water_classify.h"
 #include "water_renderer.h"
@@ -532,10 +533,15 @@ struct WorldFogInputs
     FrameInputs in;
 };
 
+MapLightHold g_mapLightHold;
+
 WorldFogInputs ReadWorldFogInputs(const Config& cfg)
 {
     WorldFogInputs world = {};
     world.valid = g_worldClient->frameInputs(world.in, cfg.localLights, LocalLightUpload(cfg));
+    if (world.valid)
+        SelectSharedPointLights(world.in, cfg.localLights, cfg.mapLights, GlobalMapLights(), LocalLightUpload(cfg),
+                                g_mapLightHold);
     if (g_stockFogPushed)
         UseClientFogRangeInsteadOfPushed(world.in);
     UseDeliveredGlow(world.in);

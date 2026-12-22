@@ -365,6 +365,17 @@ const char* ViewportOutsideTarget(const D3DVIEWPORT9& vp, const D3DSURFACE_DESC&
         return "world viewport outside the render target";
     return nullptr;
 }
+
+void LogMapLightSelection(const FrameInputs& in)
+{
+    if (in.localLights.mapLightCount == 0 && in.localLights.mapRecordCount == 0)
+        return;
+    const uint32_t live = in.localLights.pointLightCount >= in.localLights.mapLightCount
+                              ? in.localLights.pointLightCount - in.localLights.mapLightCount
+                              : 0u;
+    VF_LOG_INFO("map lights: %u live, %u from the file, map %d, %u records", live, in.localLights.mapLightCount,
+                in.mapId, in.localLights.mapRecordCount);
+}
 }
 
 void ForceFogParams(const FogParams* fog)
@@ -513,6 +524,7 @@ void Renderer::LogUploadedLocalLights(const FrameInputs& in, const Config& cfg, 
         char rejection[kCaptureRejectionText];
         DescribeCaptureRejection(in.localLights.capture, rejection, sizeof(rejection));
         VF_LOG_INFO("local lights: none uploaded%s%s", cfg.localLights ? "" : " (LocalLights=0)", rejection);
+        LogMapLightSelection(in);
         return;
     }
     const LocalPointLight* lights = in.localLights.pointLights;
@@ -527,6 +539,7 @@ void Renderer::LogUploadedLocalLights(const FrameInputs& in, const Config& cfg, 
     const float* colour = lights[brightest].uploadedColor;
     VF_LOG_INFO("local lights: %u uploaded, brightest %s (%.4g %.4g %.4g), nearest %.1f yd", uploaded,
                 LocalLightUpload(cfg).linear ? "linear" : "gamma", colour[0], colour[1], colour[2], nearest);
+    LogMapLightSelection(in);
     if (detailed)
         for (uint32_t i = 0; i < uploaded; ++i)
             LogUploadedLight(i, lights[i], in.camPos);

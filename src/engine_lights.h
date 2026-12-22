@@ -44,6 +44,8 @@ struct LocalLightInputs
 {
     LocalPointLight pointLights[kMaxLocalPointLights] = {};
     uint32_t pointLightCount = 0;
+    uint32_t mapLightCount = 0;
+    uint32_t mapRecordCount = 0;
     float interiorBlend = 0.0f;
     bool cameraInterior = false;
     LocalLightCapture capture = LocalLightCapture::Captured;
