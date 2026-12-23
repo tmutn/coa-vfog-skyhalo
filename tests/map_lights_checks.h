@@ -384,14 +384,16 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
         AddLiveTorch(signedCell, static_cast<float>(i - 7) * 3.0f, 0.0f, 20.0f, 15.0f,
                      static_cast<uintptr_t>(500 + i));
     MapLightSet signedLights;
-    signedLights.lights.push_back(MapLamp(0, 8.0f, 0.0f, -2.0f, 15.0f));
+    signedLights.lights.push_back(MapLamp(0, 0.8f, 0.0f, -0.4f, 15.0f));
     signedLights.lights.push_back(MapLamp(0, -15.0f, 0.0f, 40.0f, 12.0f));
     signedLights.lights.push_back(MapLamp(0, 15.0f, 0.0f, 40.0f, 12.0f));
+    signedLights.lights.push_back(MapLamp(0, 8.0f, 0.0f, -2.0f, 15.0f));
     MapLightHold signedHold;
     SelectMap(signedCell, true, signedLights, signedHold);
     Check(signedCell.localLights.mapLightCount == 2 && UploadedNative(signedCell, 0) &&
-              UploadedNative(signedCell, 2) && !UploadedNative(signedCell, 1),
-          "a light behind the near plane keeps the screen cell of x divided by its view depth");
+              UploadedNative(signedCell, 2) && !UploadedNative(signedCell, 1) && !UploadedNative(signedCell, 3),
+          "a bracket within a yard behind the near plane keeps the cell of x divided by its depth, and one "
+          "further back stays out");
 
     FrameInputs sticky = MapView(0, 1000.0f);
     for (int i = 0; i < 15; ++i)
