@@ -257,12 +257,41 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     reach.lights.push_back(MapLamp(0, 0.0f, 0.0f, -100.0f, 10.0f));
     reach.lights.push_back(MapLamp(0, 0.0f, 0.0f, 1020.0f, 10.0f));
     reach.lights.push_back(MapLamp(0, 0.0f, 0.0f, 1005.0f, 10.0f));
+    reach.lights.push_back(MapLamp(0, 0.0f, 0.0f, 999.0f, 10.0f));
     FrameInputs reachFrame = MapView(0, 1000.0f);
     MapLightHold reachHold;
     SelectMap(reachFrame, true, reach, reachHold);
     Check(reachFrame.localLights.mapLightCount == 2 && UploadedNative(reachFrame, 0) &&
-              !UploadedNative(reachFrame, 1) && !UploadedNative(reachFrame, 2) && UploadedNative(reachFrame, 3),
-          "a lamp 800 yards ahead and one crossing the far plane fill slots; one behind and one past the far plane do not");
+              !UploadedNative(reachFrame, 1) && !UploadedNative(reachFrame, 2) && !UploadedNative(reachFrame, 3) &&
+              UploadedNative(reachFrame, 4),
+          "a bracket inside the far plane fills a slot; one behind it and one past it stay out");
+
+    MapLightSet graze;
+    graze.lights.push_back(MapLamp(0, 30.0f, 0.0f, 10.0f, 40.0f));
+    graze.lights.push_back(MapLamp(0, 12.5f, 0.0f, 10.0f, 40.0f));
+    graze.lights.push_back(MapLamp(0, 11.0f, 0.0f, 10.0f, 40.0f));
+    graze.lights.push_back(MapLamp(0, 8.0f, 0.0f, 10.0f, 40.0f));
+    FrameInputs grazeFrame = MapView(0, 1000.0f);
+    MapLightHold grazeHold;
+    SelectMap(grazeFrame, true, graze, grazeHold);
+    Check(grazeFrame.localLights.mapLightCount == 2 && !UploadedNative(grazeFrame, 0) &&
+              !UploadedNative(grazeFrame, 1) && UploadedNative(grazeFrame, 2) && UploadedNative(grazeFrame, 3),
+          "a bracket within a yard of the view is kept, and a 40-yard ball outside it is not");
+
+    MapLightSet tunnel;
+    tunnel.lights.push_back(MapLamp(0, -4.0f, 0.0f, 12.0f, 40.0f));
+    tunnel.lights.push_back(MapLamp(0, 4.0f, 0.0f, 12.0f, 40.0f));
+    for (int i = 0; i < 20; ++i)
+        tunnel.lights.push_back(MapLamp(0, 40.0f, static_cast<float>(i), 10.0f, 40.0f));
+    FrameInputs tunnelFrame = MapView(0, 1000.0f);
+    MapLightHold tunnelHold;
+    SelectMap(tunnelFrame, true, tunnel, tunnelHold);
+    bool intruder = false;
+    for (int i = 2; i < 22; ++i)
+        intruder = intruder || UploadedNative(tunnelFrame, static_cast<uintptr_t>(i));
+    Check(tunnelFrame.localLights.mapLightCount == 2 && UploadedNative(tunnelFrame, 0) &&
+              UploadedNative(tunnelFrame, 1) && !intruder,
+          "both tunnel brackets upload, and twenty off-screen balls do not take their seats");
 
     MapLightSet spread;
     const float cell[4] = {-75.0f, -25.0f, 25.0f, 75.0f};

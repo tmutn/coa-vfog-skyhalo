@@ -412,7 +412,7 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
         const float radius = MapLightRuntimeRadius(source, upload);
         float view[3];
         ViewOffset(source.position, frame.camPos, frame.cameraRelativeView, view);
-        if (!SphereInView(view, radius, frame.glProjection, frame.farClip))
+        if (!SphereInView(view, kMapLightViewRadius, frame.glProjection, frame.farClip))
             continue;
         Candidate candidate;
         candidate.index = index;
