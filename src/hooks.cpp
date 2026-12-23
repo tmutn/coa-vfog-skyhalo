@@ -6,8 +6,10 @@
 #include "engine.h"
 #include "fog_model.h"
 #include "forever_look.h"
+#include "live_light_release.h"
 #include "log.h"
 #include "map_lights.h"
+#include "model_lights.h"
 #include "transparent_fog.h"
 #include "water_classify.h"
 #include "water_renderer.h"
@@ -538,10 +540,19 @@ MapLightHold g_mapLightHold;
 WorldFogInputs ReadWorldFogInputs(const Config& cfg)
 {
     WorldFogInputs world = {};
-    world.valid = g_worldClient->frameInputs(world.in, cfg.localLights, LocalLightUpload(cfg));
+    ReleaseHeldModelLights();
+    if (!cfg.localLights)
+        ResetLiveLightTracks();
+    const PointLightUpload upload = LocalLightUpload(cfg);
+    world.valid = g_worldClient->frameInputs(world.in, cfg.localLights, upload);
+    if (world.valid && cfg.localLights)
+        AdvanceLiveLightTracks(world.in.localLights, engine::LastLiveLightWalk(), world.in.mapId, upload,
+                               world.in.camPos, LiveLightClockSeconds());
     if (world.valid)
         SelectSharedPointLights(world.in, cfg.localLights, cfg.mapLights, GlobalMapLights(), MapLightUpload(cfg),
                                 g_mapLightHold);
+    PublishSeatedModelLights(world.in.localLights, world.in.camPos, cfg.modelLights, cfg.modelLightIntensity,
+                             cfg.modelLightRange);
     if (g_stockFogPushed)
         UseClientFogRangeInsteadOfPushed(world.in);
     UseDeliveredGlow(world.in);

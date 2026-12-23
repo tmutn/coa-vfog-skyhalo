@@ -7,6 +7,7 @@
 #include <vector>
 
 constexpr uint32_t kMaxMapLightRecords = 8192;
+constexpr uint32_t kMaxMapLightRooms = 65536;
 constexpr float kMapLightRadiusCap = 40.0f;
 constexpr float kMapLightViewRadius = 1.0f;
 constexpr float kMapLightAttenuation0 = 0.0f;
@@ -21,11 +22,20 @@ struct MapLight
     float color[3] = {};
     float attenuation[3] = {kMapLightAttenuation0, kMapLightAttenuation1, kMapLightAttenuation2};
     float radius = 0.0f;
+    bool interior = false;
+};
+
+struct MapLightRoomBox
+{
+    int32_t mapId = -1;
+    float minCorner[3] = {};
+    float maxCorner[3] = {};
 };
 
 struct MapLightSet
 {
     std::vector<MapLight> lights;
+    std::vector<MapLightRoomBox> rooms;
 };
 
 struct MapLightHold

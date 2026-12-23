@@ -21,6 +21,23 @@ struct MapDiskRecord
 
 static_assert(sizeof(MapDiskRecord) == 44, "map light record is 44 bytes");
 
+struct MapDiskLight
+{
+    MapDiskRecord body;
+    uint32_t flags;
+};
+
+struct MapDiskRoom
+{
+    int32_t mapId;
+    float minCorner[3];
+    float maxCorner[3];
+    uint32_t pad;
+};
+
+static_assert(sizeof(MapDiskLight) == 48, "version 2 map light record is 48 bytes");
+static_assert(sizeof(MapDiskRoom) == 32, "map light room box is 32 bytes");
+
 PointLightUpload MapUpload()
 {
     return {false, 1.0f};
@@ -92,6 +109,39 @@ bool MapFile(const std::string& path, const std::vector<MapDiskRecord>& records)
                        (count == 0 || std::fwrite(records.data(), sizeof(MapDiskRecord), count, file) == count);
     std::fclose(file);
     return wrote;
+}
+
+bool MapFileV2(const std::string& path, const std::vector<MapDiskLight>& lights, const std::vector<MapDiskRoom>& rooms)
+{
+    std::FILE* file = std::fopen(path.c_str(), "wb");
+    if (!file)
+        return false;
+    const char magic[4] = {'V', 'M', 'L', '1'};
+    const uint32_t version = 2;
+    const uint32_t lightCount = static_cast<uint32_t>(lights.size());
+    const uint32_t roomCount = static_cast<uint32_t>(rooms.size());
+    const bool header = std::fwrite(magic, 1, 4, file) == 4 && std::fwrite(&version, 4, 1, file) == 1 &&
+                        std::fwrite(&lightCount, 4, 1, file) == 1 && std::fwrite(&roomCount, 4, 1, file) == 1;
+    const bool lightsFit =
+        lightCount == 0 || std::fwrite(lights.data(), sizeof(MapDiskLight), lightCount, file) == lightCount;
+    const bool roomsFit =
+        roomCount == 0 || std::fwrite(rooms.data(), sizeof(MapDiskRoom), roomCount, file) == roomCount;
+    const bool wrote = header && lightsFit && roomsFit;
+    std::fclose(file);
+    return wrote;
+}
+
+MapLightRoomBox RoomBox(int mapId, float minX, float minY, float minZ, float maxX, float maxY, float maxZ)
+{
+    MapLightRoomBox box;
+    box.mapId = mapId;
+    box.minCorner[0] = minX;
+    box.minCorner[1] = minY;
+    box.minCorner[2] = minZ;
+    box.maxCorner[0] = maxX;
+    box.maxCorner[1] = maxY;
+    box.maxCorner[2] = maxZ;
+    return box;
 }
 
 MapDiskRecord MapDisk(int mapId, float x, float y, float z, float radius, float red, float atten0)
@@ -506,4 +556,147 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     Check(open.localLights.pointLightCount == 1 && open.localLights.mapLightCount == 0 && LiveNative(open, 6) &&
               openHold.count == 0,
           "an unusable projection keeps the live set and adds no map lights");
+
+    std::vector<MapDiskLight> versioned;
+    MapDiskLight interiorRow = {};
+    interiorRow.body = MapDisk(0, 1.0f, 2.0f, 3.0f, 10.0f, 0.5f, 0.0f);
+    interiorRow.flags = 1;
+    MapDiskLight outdoorRow = {};
+    outdoorRow.body = MapDisk(0, 4.0f, 5.0f, 6.0f, 12.0f, 1.0f, 0.0f);
+    outdoorRow.flags = 2;
+    versioned.push_back(interiorRow);
+    versioned.push_back(outdoorRow);
+    MapDiskRoom storedRoom = {};
+    storedRoom.mapId = 4;
+    storedRoom.minCorner[0] = 7.0f;
+    storedRoom.minCorner[1] = 8.0f;
+    storedRoom.minCorner[2] = 9.0f;
+    storedRoom.maxCorner[0] = 1.0f;
+    storedRoom.maxCorner[1] = 2.0f;
+    storedRoom.maxCorner[2] = 3.0f;
+    const std::string versionPath = NarrowPath(FullPath(outDir + L"\\versioned-maplights.bin"));
+    MapLightSet versionedSet;
+    versionedSet.lights.push_back(planted);
+    Check(MapFileV2(versionPath, versioned, {storedRoom}) && LoadMapLights(versionPath, versionedSet) &&
+              versionedSet.lights.size() == 2 && versionedSet.rooms.size() == 1 && versionedSet.lights[0].interior &&
+              !versionedSet.lights[1].interior && versionedSet.lights[0].radius == 10.0f &&
+              versionedSet.lights[1].radius == 12.0f && versionedSet.rooms[0].mapId == 4 &&
+              versionedSet.rooms[0].minCorner[0] == 1.0f && versionedSet.rooms[0].maxCorner[0] == 7.0f &&
+              versionedSet.rooms[0].minCorner[2] == 3.0f && versionedSet.rooms[0].maxCorner[2] == 9.0f,
+          "version 2 keeps the interior bit and orders the room corners");
+
+    const std::string countedPath = NarrowPath(FullPath(outDir + L"\\counted-maplights.bin"));
+    std::FILE* counted = std::fopen(countedPath.c_str(), "wb");
+    const char magic[4] = {'V', 'M', 'L', '1'};
+    const uint32_t version = 2;
+    const uint32_t noLights = 0;
+    const uint32_t tooManyRooms = 70000;
+    Check(counted != nullptr && std::fwrite(magic, 1, 4, counted) == 4 && std::fwrite(&version, 4, 1, counted) == 1 &&
+              std::fwrite(&noLights, 4, 1, counted) == 1 && std::fwrite(&tooManyRooms, 4, 1, counted) == 1,
+          "oversized room count written");
+    if (counted)
+        std::fclose(counted);
+    MapLightSet countedSet;
+    countedSet.lights.push_back(planted);
+    countedSet.rooms.push_back(RoomBox(0, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f));
+    Check(!LoadMapLights(countedPath, countedSet) && countedSet.lights.empty() && countedSet.rooms.empty(),
+          "a room count above 65536 rejects the file");
+
+    uint32_t nanBits = 0x7fc00000u;
+    float nanValue = 0.0f;
+    std::memcpy(&nanValue, &nanBits, sizeof(nanValue));
+    MapDiskRoom brokenRoom = {};
+    brokenRoom.mapId = 0;
+    brokenRoom.minCorner[0] = nanValue;
+    brokenRoom.maxCorner[0] = 1.0f;
+    brokenRoom.maxCorner[1] = 1.0f;
+    brokenRoom.maxCorner[2] = 1.0f;
+    const std::string brokenPath = NarrowPath(FullPath(outDir + L"\\broken-maplights.bin"));
+    MapLightSet brokenSet;
+    brokenSet.lights.push_back(planted);
+    Check(MapFileV2(brokenPath, {outdoorRow}, {brokenRoom}) && !LoadMapLights(brokenPath, brokenSet) &&
+              brokenSet.lights.empty() && brokenSet.rooms.empty(),
+          "a non-finite room box rejects the file");
+
+    FrameInputs street = MapView(0, 1000.0f);
+    MapLightSet streetLights;
+    streetLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 40.0f, 10.0f));
+    streetLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 80.0f, 10.0f));
+    streetLights.lights[0].interior = true;
+    MapLightHold streetHold;
+    SelectMap(street, true, streetLights, streetHold);
+    Check(street.localLights.mapLightCount == 1 && UploadedNative(street, 1) && !UploadedNative(street, 0),
+          "outside, an interior file torch stays unseated and an outdoor lamp in view is seated");
+
+    FrameInputs streetLive = MapView(0, 1000.0f);
+    AddLiveTorch(streetLive, 0.0f, 0.0f, 30.0f, 15.0f, 11);
+    AddLiveTorch(streetLive, 0.0f, 0.0f, 80.0f, 15.0f, 12);
+    MapLightSet streetRooms;
+    streetRooms.rooms.push_back(RoomBox(0, -10.0f, -10.0f, 20.0f, 10.0f, 10.0f, 40.0f));
+    MapLightHold streetLiveHold;
+    SelectMap(streetLive, true, streetRooms, streetLiveHold);
+    Check(streetLive.localLights.pointLightCount == 1 && LiveNative(streetLive, 12) && !LiveNative(streetLive, 11),
+          "outside, a live torch inside a room box is absent and a live torch in the street remains");
+
+    FrameInputs tower = MapView(0, 1000.0f);
+    tower.localLights.cameraInterior = true;
+    for (int i = 0; i < 14; ++i)
+        AddLiveTorch(tower, static_cast<float>(i - 7) * 3.0f, 0.0f, 20.0f, 15.0f, static_cast<uintptr_t>(800 + i));
+    MapLightSet towerLights;
+    towerLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, -30.0f, 40.0f));
+    towerLights.lights.push_back(MapLamp(0, 0.0f, 2.0f, -30.0f, 40.0f));
+    towerLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 8.0f, 40.0f));
+    towerLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 200.0f, 40.0f));
+    towerLights.lights[0].interior = true;
+    towerLights.lights[1].interior = true;
+    towerLights.lights[3].interior = true;
+    towerLights.rooms.push_back(RoomBox(0, -50.0f, -50.0f, -50.0f, 50.0f, 50.0f, 50.0f));
+    towerLights.rooms.push_back(RoomBox(0, -10.0f, -10.0f, 180.0f, 10.0f, 10.0f, 220.0f));
+    MapLightHold towerHold;
+    SelectMap(tower, true, towerLights, towerHold);
+    Check(tower.localLights.pointLightCount == 16 && tower.localLights.mapLightCount == 2 &&
+              UploadedNative(tower, 0) && UploadedNative(tower, 1) && !UploadedNative(tower, 2) &&
+              !UploadedNative(tower, 3),
+          "inside, two room torches behind the camera and within half a radius take the spare seats ahead of a "
+          "closer outdoor lamp, and a torch in another room stays unseated");
+
+    FrameInputs nearest = MapView(0, 1000.0f);
+    nearest.localLights.cameraInterior = true;
+    for (int i = 0; i < 15; ++i)
+        AddLiveTorch(nearest, static_cast<float>(i - 7) * 3.0f, 0.0f, 20.0f, 15.0f, static_cast<uintptr_t>(900 + i));
+    MapLightSet nearestLights;
+    nearestLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, -5.0f, 40.0f));
+    nearestLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, -20.0f, 40.0f));
+    nearestLights.lights[0].interior = true;
+    nearestLights.lights[1].interior = true;
+    nearestLights.rooms.push_back(RoomBox(0, -40.0f, -40.0f, -40.0f, 40.0f, 40.0f, 40.0f));
+    MapLightHold nearestHold;
+    SelectMap(nearest, true, nearestLights, nearestHold);
+    Check(nearest.localLights.pointLightCount == 16 && nearest.localLights.mapLightCount == 1 &&
+              UploadedNative(nearest, 0) && !UploadedNative(nearest, 1),
+          "inside, with fifteen live lights seated, the nearest room torch takes the spare seat");
+
+    FrameInputs unmatched = MapView(0, 1000.0f);
+    unmatched.localLights.cameraInterior = true;
+    MapLightSet unmatchedLights;
+    unmatchedLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 40.0f, 10.0f));
+    unmatchedLights.lights[0].interior = true;
+    MapLightHold unmatchedHold;
+    SelectMap(unmatched, true, unmatchedLights, unmatchedHold);
+    Check(unmatched.localLights.mapLightCount == 1 && UploadedNative(unmatched, 0),
+          "inside, with no room box around the camera, an interior torch in view is seated");
+
+    FrameInputs stacked = MapView(0, 1000.0f);
+    stacked.localLights.cameraInterior = true;
+    MapLightSet stackedLights;
+    stackedLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 0.0f, 40.0f));
+    stackedLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 10.0f, 10.0f));
+    stackedLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 80.0f, 10.0f));
+    stackedLights.lights[0].interior = true;
+    stackedLights.rooms.push_back(RoomBox(0, -5.0f, -5.0f, -5.0f, 5.0f, 5.0f, 5.0f));
+    MapLightHold stackedHold;
+    SelectMap(stacked, true, stackedLights, stackedHold);
+    Check(stacked.localLights.mapLightCount == 2 && UploadedNative(stacked, 0) && UploadedNative(stacked, 2) &&
+              !UploadedNative(stacked, 1),
+          "an outdoor lamp stacked on a seated room torch stays unseated while another outdoor lamp is seated");
 }

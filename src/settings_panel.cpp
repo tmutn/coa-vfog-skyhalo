@@ -208,11 +208,21 @@ bool DrawLight(Config& c)
                       "Ground light when spill is on. 1 is the tuned touch. The ceiling stays put. This does not "
                       "change the fog.");
     changed |= Toggle("Map lights", c.mapLights,
-                      "Fill spare point-light slots from maplights.bin with authored lamps whose light reaches "
-                      "the view. Off: only the lights the client is already running.");
+                      "Fill spare point-light slots from maplights.bin. Lamps in the room you are in take seats "
+                      "first. Indoor lamps stay unseated while you are outside. Off: only the lights the client "
+                      "is already running.");
     changed |= Slider("Map light intensity", c.mapLightIntensity, 0.0f, 4.0f, "%.2f",
                       "Brightness of file lamps in the fog and on the ground. 1 matches a client light of the same "
                       "colour. It does not change reach or which lamp is chosen.");
+    changed |= Toggle("Model lights", c.modelLights,
+                      "Light nearby models from the lamps in the file, the way a torch lights you from its side. "
+                      "The ground keeps the client's colour.");
+    changed |= Slider("Model light intensity", c.modelLightIntensity, 0.0f, 4.0f, "%.2f",
+                      "Brightness of that model light. 1 uses the lamp colour stored in the file. Fog and ground "
+                      "light keep their own intensity.");
+    changed |= Slider("Model light range", c.modelLightRange, 1.0f, 40.0f, "%.0f yd",
+                      "How near the camera a seated lamp must be before it lights models. The lamp's own reach "
+                      "stays where it is.");
     changed |= Slider("Local light intensity", c.localLightIntensity, 0.0f, 8.0f, "%.2f",
                       "Brightness of client and held point lights in the fog");
     changed |= Slider("Local light phase", c.localLightPhase, -0.9f, 0.9f, "%.2f",

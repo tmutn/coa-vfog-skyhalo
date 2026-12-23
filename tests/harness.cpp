@@ -1785,7 +1785,9 @@ void CheckSettingsWindowKeepsItsSize(Harness& h, const PanelRect& expected, cons
 #include "authored_fog_checks.h"
 #include "fog_integration_checks.h"
 #include "local_lights_checks.h"
+#include "live_light_release_checks.h"
 #include "map_lights_checks.h"
+#include "model_lights_checks.h"
 #include "noise_variation_checks.h"
 #include "classic_phase_checks.h"
 #include "march_layer_checks.h"
@@ -1891,10 +1893,12 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     transparent_fog_checks::CheckTransparentFogSetting(outDir, FullPath(iniPath));
     CheckLocalLightSpill(outDir, FullPath(iniPath));
     CheckMapLights(outDir, FullPath(iniPath));
+    CheckModelLights(outDir, FullPath(iniPath));
 
     if (cpuOnly)
     {
         CheckLocalLightInputs();
+        CheckLiveLightRelease();
         CheckPointLightTableCapture();
         CheckHdrLocalLightColours();
         CheckInteriorFogInputs();
@@ -1975,6 +1979,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     h.CreateEngineObjects();
     CheckFogIntegration(h.dev);
     CheckLocalLightInputs();
+    CheckLiveLightRelease();
     CheckPointLightTableCapture();
     CheckHdrLocalLightColours();
     CheckInteriorFogInputs();

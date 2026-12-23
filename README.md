@@ -23,7 +23,13 @@ wave spectra and foam textures.
   Every light scatters with one shared phase (`LocalLightPhase`), and one brighter than 1 keeps its intensity.
   `LocalLightSpill` (off by default) brightens nearby surfaces in the colour already on the pixel, stronger
   where that pixel is dark. It is a second direct light: walls do not block it, and it is not a bounce.
-  `MapLights` (off by default) fills spare slots in that same sixteen from `maplights.bin`. The file holds
+  `MapLights` (off by default) fills spare slots in that same sixteen from `maplights.bin`. Indoor rows stay
+  unseated while the camera is outside. Inside, rows of the room boxes that contain the camera take the spare
+  seats first, and outdoor lamps use what remains. A seated light is still a sphere: walls do not block it.
+  `ModelLights` (off by default) publishes a seated file lamp into the client's own model lights when it
+  stands within `ModelLightRange` of the camera. Characters and creatures then take the lamp from its
+  direction, the way a held torch already lights them. The ground and the buildings keep the client's colour.
+  The file holds
   authored M2 point lights plus one light for each placed lamp, lantern, torch, candle, brazier, floodlight,
   and plague barrel that uses a GLOW32 card. Torches in view keep their slots. Building lights painted into
   vertices, and every other glow mesh, stay out of the file.
@@ -422,6 +428,10 @@ Engine notes behind the code:
   native spotlight cone has been established.
   Registration skips a disabled light (`0x834C79`, `83 7E 60 00`) and the enable setter `0x8356F0` re-registers or
   unlinks it (`0x835716`, `0x835720`–`0x835740`), so the table holds only enabled lights.
+  `ModelLights` calls that registration for each seated file lamp within `ModelLightRange`, then `0x834AB0`
+  unlinks the record before the next capture. The gather `0x81E400` offers the lamp to a model when the record's
+  frame stamp matches the scene. The offer `0x834F60` measures world position, and the model pass writes the
+  view position from it. A model keeps the four nearest offered lights, so a torch in hand keeps its slot.
 - Interiors. `0x795D40` stores the camera's WMO instance at `[0xCD87A4]`, its active group IDs at `[0xCDB0DC]`
   and their count at `[0xCDB0D8]`. The instance's root is at `+0xF4`; the root's loaded flag is `+0x1E0`, its
   group count `+0x1F4` (set at `0x7D7F18`, bounded at `0x7AE467`) and inline group pointers start at `+0x1F8`;
@@ -666,7 +676,10 @@ describe every key. In the game, `Ctrl+F7` opens the same settings in a window (
 | `LocalLights`, `LocalLightIntensity` | 1, 1 | Scatter up to sixteen nearby world point lights; intensity 0..8 |
 | `LocalLightPhase` | 0.3 | Henyey–Greenstein g of every point light in the fog, −0.9..0.9 (a calibration) |
 | `LocalLightSpill` | 0 | Brighten nearby surfaces in their own colours under the fog, stronger where the pixel is dark. Off: the client's lighting. Not a bounce; walls do not block it |
-| `MapLights` | 0 | Fill spare slots from maplights.bin with authored lamps in view. Off: only lights the client is running. A missing file leaves those lights alone |
+| `MapLights` | 0 | Fill spare slots from maplights.bin. The current room is seated first. Indoor rows stay unseated outside. Off: only lights the client is running. A missing file leaves those lights alone |
+| `ModelLights` | 0 | Publish seated file lamps into the client's model lights, within ModelLightRange of the camera, so a character takes the lamp from its side. The ground keeps the client's colour. Off: models keep the client's own lights |
+| `ModelLightIntensity` | 1 | Brightness of that model light, 0..4. 0 publishes nothing. Fog and ground light keep MapLightIntensity |
+| `ModelLightRange` | 12 | Yards from the camera at which a seated lamp is admitted to model lights, 1..40. The client's light range stays |
 | `InteriorAware`, `InteriorDensity` | 1, 0.15 | Fade outdoor layers indoors, keeping this fraction of their density |
 | `InteriorFarFog` | 1.0 | Native distance-fog density retained indoors (0..1); lower values clear dungeon haze |
 | `GodRays` | 0 | Radial sky rays, 0 = off |

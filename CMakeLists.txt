@@ -132,6 +132,7 @@ add_library(CoAVolFog SHARED
     src/engine.cpp
     src/engine_actors.cpp
     src/engine_lights.cpp
+    src/live_light_release.cpp
     src/fog_data.cpp
     src/fog_model.cpp
     src/forever_look.cpp
@@ -140,6 +141,7 @@ add_library(CoAVolFog SHARED
     src/hooks.cpp
     src/log.cpp
     src/map_lights.cpp
+    src/model_lights.cpp
     src/msaa_depth.cpp
     src/noise_volume.cpp
     src/overlay.cpp
@@ -165,7 +167,7 @@ target_link_libraries(version PRIVATE CoAVolFog)
 target_compile_definitions(version PRIVATE WIN32_LEAN_AND_MEAN)
 
 add_executable(vfog_harness tests/harness.cpp src/client_ripple_sprites.cpp src/config.cpp src/engine_actors.cpp
-               src/engine_lights.cpp src/map_lights.cpp
+               src/engine_lights.cpp src/live_light_release.cpp src/map_lights.cpp src/model_lights.cpp
                src/fog_data.cpp src/fog_model.cpp src/gpu_timing.cpp src/log.cpp src/noise_volume.cpp
                src/transparent_fog.cpp src/water_contacts.cpp src/water_data.cpp src/water_spectrum.cpp
                src/water_fft.cpp src/water_ripples.cpp src/status_log.cpp)

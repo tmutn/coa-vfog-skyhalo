@@ -44,9 +44,12 @@ struct Config
     bool localLights = true;
     bool localLightSpill = false;
     bool mapLights = false;
+    bool modelLights = false;
     float localLightIntensity = 1.0f;
     float localLightPhase = 0.3f;
     float mapLightIntensity = 1.0f;
+    float modelLightIntensity = 1.0f;
+    float modelLightRange = 12.0f;
     float spillStrength = 1.0f;
     bool interiorAware = true;
     float interiorDensity = 0.15f;

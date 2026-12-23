@@ -12,6 +12,8 @@ namespace
 {
 constexpr char kMagic[4] = {'V', 'M', 'L', '1'};
 constexpr uint32_t kVersion = 1;
+constexpr uint32_t kVersionWithRooms = 2;
+constexpr uint32_t kMapLightInteriorFlag = 1u;
 
 struct DiskRecord
 {
@@ -22,7 +24,23 @@ struct DiskRecord
     float radius;
 };
 
+struct DiskLight
+{
+    DiskRecord body;
+    uint32_t flags;
+};
+
+struct DiskRoom
+{
+    int32_t mapId;
+    float minCorner[3];
+    float maxCorner[3];
+    uint32_t pad;
+};
+
 static_assert(sizeof(DiskRecord) == 44, "map light record is 44 bytes");
+static_assert(sizeof(DiskLight) == 48, "version 2 map light record is 48 bytes");
+static_assert(sizeof(DiskRoom) == 32, "map light room box is 32 bytes");
 
 bool Finite3(const float* v)
 {
@@ -191,19 +209,29 @@ void PublishChosen(LocalLightInputs& lights, const std::vector<Candidate>& chose
 }
 
 void ChooseMapLights(LocalLightInputs& lights, const std::vector<Candidate>& candidates, uint32_t spare,
-                     const MapLightSet& file, const PointLightUpload& upload, const float* proj, MapLightHold& hold)
+                     const MapLightSet& file, const PointLightUpload& upload, const float* proj, MapLightHold& hold,
+                     const std::vector<Candidate>& occupied)
 {
-    if (candidates.size() <= spare)
+    std::vector<Candidate> open;
+    if (!occupied.empty())
     {
-        PublishChosen(lights, candidates, file, upload, hold);
+        open.reserve(candidates.size());
+        for (const Candidate& candidate : candidates)
+            if (!StackedAgainst(candidate, occupied, -1))
+                open.push_back(candidate);
+    }
+    const std::vector<Candidate>& listed = occupied.empty() ? candidates : open;
+    if (listed.size() <= spare)
+    {
+        PublishChosen(lights, listed, file, upload, hold);
         return;
     }
 
     std::vector<Candidate> incumbents;
     std::vector<Candidate> newcomers;
-    incumbents.reserve(candidates.size());
-    newcomers.reserve(candidates.size());
-    for (const Candidate& candidate : candidates)
+    incumbents.reserve(listed.size());
+    newcomers.reserve(listed.size());
+    for (const Candidate& candidate : listed)
         (candidate.incumbent ? incumbents : newcomers).push_back(candidate);
     std::sort(incumbents.begin(), incumbents.end(), BetterScore);
     std::sort(newcomers.begin(), newcomers.end(), BetterScore);
@@ -291,11 +319,103 @@ void ChooseMapLights(LocalLightInputs& lights, const std::vector<Candidate>& can
 
     PublishChosen(lights, chosen, file, upload, hold);
 }
+
+bool BoxHolds(const MapLightRoomBox& box, const float* point)
+{
+    return point[0] >= box.minCorner[0] && point[0] <= box.maxCorner[0] &&
+           point[1] >= box.minCorner[1] && point[1] <= box.maxCorner[1] &&
+           point[2] >= box.minCorner[2] && point[2] <= box.maxCorner[2];
+}
+
+bool InsideListedRoom(const std::vector<MapLightRoomBox>& rooms, const float* point)
+{
+    for (const MapLightRoomBox& box : rooms)
+        if (BoxHolds(box, point))
+            return true;
+    return false;
+}
+
+void RoomsAroundCamera(const MapLightSet& lights, int mapId, const float* camera,
+                       std::vector<MapLightRoomBox>& out)
+{
+    out.clear();
+    for (const MapLightRoomBox& box : lights.rooms)
+        if (box.mapId == mapId && BoxHolds(box, camera))
+            out.push_back(box);
+}
+
+void DropLiveLightsInsideRooms(LocalLightInputs& lights, int mapId, const MapLightSet& file)
+{
+    uint32_t kept = 0;
+    for (uint32_t i = 0; i < lights.pointLightCount && i < kMaxLocalPointLights; ++i)
+    {
+        bool inside = false;
+        for (const MapLightRoomBox& box : file.rooms)
+            inside = inside || (box.mapId == mapId && BoxHolds(box, lights.pointLights[i].position));
+        if (inside)
+            continue;
+        lights.pointLights[kept++] = lights.pointLights[i];
+    }
+    lights.pointLightCount = kept;
+}
+
+float DistanceSquared(const float* a, const float* b)
+{
+    const float dx = a[0] - b[0];
+    const float dy = a[1] - b[1];
+    const float dz = a[2] - b[2];
+    return dx * dx + dy * dy + dz * dz;
+}
+
+void PublishRoomLights(LocalLightInputs& lights, std::vector<Candidate>& room, const MapLightSet& file,
+                       const PointLightUpload& upload, std::vector<Candidate>& occupied)
+{
+    std::sort(room.begin(), room.end(), BetterScore);
+    occupied.clear();
+    for (const Candidate& candidate : room)
+    {
+        if (lights.pointLightCount >= kMaxLocalPointLights)
+            break;
+        occupied.push_back(candidate);
+        AppendMapLight(lights, file.lights[candidate.index], candidate.index, candidate.radius, upload);
+    }
+}
+}
+
+namespace
+{
+bool RejectMapLights(std::FILE* file, MapLightSet& out, const char* path)
+{
+    out.lights.clear();
+    out.rooms.clear();
+    if (file)
+        std::fclose(file);
+    VF_LOG_ERROR("map lights %s rejected", path);
+    return false;
+}
+
+void KeepDiskLight(const DiskRecord& disk, uint32_t flags, MapLightSet& out)
+{
+    if (!Finite3(disk.position) || !Finite3(disk.color) || !Finite3(disk.attenuation) ||
+        !std::isfinite(disk.radius) || !(disk.radius > 0.0f))
+        return;
+    if (disk.attenuation[0] == 0.0f && disk.attenuation[1] == 0.0f && disk.attenuation[2] == 0.0f)
+        return;
+    MapLight light;
+    light.mapId = disk.mapId;
+    std::memcpy(light.position, disk.position, sizeof(light.position));
+    std::memcpy(light.color, disk.color, sizeof(light.color));
+    std::memcpy(light.attenuation, disk.attenuation, sizeof(light.attenuation));
+    light.radius = std::min(disk.radius, kMapLightRadiusCap);
+    light.interior = (flags & kMapLightInteriorFlag) != 0;
+    out.lights.push_back(light);
+}
 }
 
 bool LoadMapLights(const std::string& path, MapLightSet& out)
 {
     out.lights.clear();
+    out.rooms.clear();
     std::FILE* file = std::fopen(path.c_str(), "rb");
     if (!file)
     {
@@ -307,38 +427,56 @@ bool LoadMapLights(const std::string& path, MapLightSet& out)
     uint32_t count = 0;
     const bool header = std::fread(magic, 1, 4, file) == 4 && std::fread(&version, 4, 1, file) == 1 &&
                         std::fread(&count, 4, 1, file) == 1;
-    if (!header || std::memcmp(magic, kMagic, 4) != 0 || version != kVersion || count > kMaxMapLightRecords)
-    {
-        std::fclose(file);
-        VF_LOG_ERROR("map lights %s rejected", path.c_str());
-        return false;
-    }
+    if (!header || std::memcmp(magic, kMagic, 4) != 0 || (version != kVersion && version != kVersionWithRooms))
+        return RejectMapLights(file, out, path.c_str());
+    uint32_t boxCount = 0;
+    if (version == kVersionWithRooms && std::fread(&boxCount, 4, 1, file) != 1)
+        return RejectMapLights(file, out, path.c_str());
+    if (count > kMaxMapLightRecords || boxCount > kMaxMapLightRooms)
+        return RejectMapLights(file, out, path.c_str());
     out.lights.reserve(count);
     for (uint32_t i = 0; i < count; ++i)
     {
         DiskRecord disk = {};
-        if (std::fread(&disk, sizeof(disk), 1, file) != 1)
+        uint32_t flags = 0;
+        if (version == kVersionWithRooms)
         {
-            out.lights.clear();
-            std::fclose(file);
-            VF_LOG_ERROR("map lights %s truncated", path.c_str());
-            return false;
+            DiskLight packed = {};
+            if (std::fread(&packed, sizeof(packed), 1, file) != 1)
+                return RejectMapLights(file, out, path.c_str());
+            disk = packed.body;
+            flags = packed.flags;
         }
-        if (!Finite3(disk.position) || !Finite3(disk.color) || !Finite3(disk.attenuation) ||
-            !std::isfinite(disk.radius) || !(disk.radius > 0.0f))
-            continue;
-        if (disk.attenuation[0] == 0.0f && disk.attenuation[1] == 0.0f && disk.attenuation[2] == 0.0f)
-            continue;
-        MapLight light;
-        light.mapId = disk.mapId;
-        std::memcpy(light.position, disk.position, sizeof(light.position));
-        std::memcpy(light.color, disk.color, sizeof(light.color));
-        std::memcpy(light.attenuation, disk.attenuation, sizeof(light.attenuation));
-        light.radius = std::min(disk.radius, kMapLightRadiusCap);
-        out.lights.push_back(light);
+        else if (std::fread(&disk, sizeof(disk), 1, file) != 1)
+            return RejectMapLights(file, out, path.c_str());
+        KeepDiskLight(disk, flags, out);
+    }
+    out.rooms.reserve(boxCount);
+    for (uint32_t i = 0; i < boxCount; ++i)
+    {
+        DiskRoom disk = {};
+        if (std::fread(&disk, sizeof(disk), 1, file) != 1)
+            return RejectMapLights(file, out, path.c_str());
+        if (!Finite3(disk.minCorner) || !Finite3(disk.maxCorner))
+            return RejectMapLights(file, out, path.c_str());
+        MapLightRoomBox box;
+        box.mapId = disk.mapId;
+        std::memcpy(box.minCorner, disk.minCorner, sizeof(box.minCorner));
+        std::memcpy(box.maxCorner, disk.maxCorner, sizeof(box.maxCorner));
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            if (box.minCorner[axis] > box.maxCorner[axis])
+            {
+                const float swap = box.minCorner[axis];
+                box.minCorner[axis] = box.maxCorner[axis];
+                box.maxCorner[axis] = swap;
+            }
+        }
+        out.rooms.push_back(box);
     }
     std::fclose(file);
-    VF_LOG_INFO("map lights: %u records from %s", static_cast<unsigned>(out.lights.size()), path.c_str());
+    VF_LOG_INFO("map lights: %u records, %u rooms from %s", static_cast<unsigned>(out.lights.size()),
+                static_cast<unsigned>(out.rooms.size()), path.c_str());
     return true;
 }
 
@@ -390,19 +528,27 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
             continue;
         ++frame.localLights.mapRecordCount;
     }
+    std::vector<MapLightRoomBox> around;
+    if (frame.localLights.cameraInterior)
+        RoomsAroundCamera(lights, frame.mapId, frame.camPos, around);
+    else
+        DropLiveLightsInsideRooms(frame.localLights, frame.mapId, lights);
     if (!mapLights || frame.localLights.pointLightCount >= kMaxLocalPointLights)
     {
         hold.count = 0;
         return;
     }
 
+    const bool split = frame.localLights.cameraInterior && !around.empty();
     const float nearPlane = ViewNear(frame.glProjection);
     std::vector<uint8_t> incumbent(lights.lights.size(), 0);
     for (uint32_t i = 0; i < hold.count; ++i)
         if (hold.index[i] < lights.lights.size())
             incumbent[hold.index[i]] = 1;
 
+    std::vector<Candidate> room;
     std::vector<Candidate> candidates;
+    room.reserve(lights.lights.size());
     candidates.reserve(lights.lights.size());
     for (uint32_t index = 0; index < lights.lights.size(); ++index)
     {
@@ -410,6 +556,21 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
         if (source.mapId < 0 || source.mapId != frame.mapId)
             continue;
         const float radius = MapLightRuntimeRadius(source, upload);
+        if (!(radius > 0.0f))
+            continue;
+        const bool inRoom = split && source.interior && InsideListedRoom(around, source.position);
+        if (inRoom)
+        {
+            Candidate candidate;
+            candidate.index = index;
+            candidate.score = -DistanceSquared(source.position, frame.camPos);
+            candidate.radius = radius;
+            std::memcpy(candidate.position, source.position, sizeof(candidate.position));
+            room.push_back(candidate);
+            continue;
+        }
+        if (source.interior && (split || !frame.localLights.cameraInterior))
+            continue;
         float view[3];
         ViewOffset(source.position, frame.camPos, frame.cameraRelativeView, view);
         if (!SphereInView(view, kMapLightViewRadius, frame.glProjection, frame.farClip))
@@ -423,6 +584,9 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
         candidate.incumbent = incumbent[index] != 0;
         candidates.push_back(candidate);
     }
+    std::vector<Candidate> occupied;
+    if (split)
+        PublishRoomLights(frame.localLights, room, lights, upload, occupied);
     const uint32_t spare = kMaxLocalPointLights - frame.localLights.pointLightCount;
-    ChooseMapLights(frame.localLights, candidates, spare, lights, upload, frame.glProjection, hold);
+    ChooseMapLights(frame.localLights, candidates, spare, lights, upload, frame.glProjection, hold, occupied);
 }

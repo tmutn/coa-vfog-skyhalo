@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
 constexpr uint32_t kMaxLocalPointLights = 16;
 constexpr uint32_t kLocalLightTextureWidth = 64;
@@ -25,6 +26,29 @@ struct LocalPointLight
     float cutoff = 0.0f;
     uint32_t enabled = 1;
     uintptr_t nativeId = 0;
+    float priorityScale = 1.0f;
+};
+
+enum class LiveLightWalk : uint32_t
+{
+    Clean,
+    Missing,
+    Dirty,
+};
+
+struct SeenPointLight
+{
+    float position[3] = {};
+    float color[3] = {};
+    float attenuation[3] = {};
+    uintptr_t nativeId = 0;
+};
+
+struct LiveLightWalkResult
+{
+    std::vector<SeenPointLight> seen;
+    LiveLightWalk walk = LiveLightWalk::Dirty;
+    uintptr_t scene = 0;
 };
 
 enum class LocalLightCapture : uint32_t
@@ -62,4 +86,5 @@ LocalLightCapture CapturePointLightTable(uintptr_t sceneSlot, const float camera
                                          const PointLightUpload& upload, LocalLightInputs& out);
 bool CaptureLocalLightInputs(const float cameraPosition[3], bool withPointLights, const PointLightUpload& upload,
                              LocalLightInputs& out);
+const LiveLightWalkResult& LastLiveLightWalk();
 }
