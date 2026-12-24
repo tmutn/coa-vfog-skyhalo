@@ -331,14 +331,20 @@ void TorchedFileShading(const float sourceColor[3], const float sourceAttenuatio
     }
 }
 
+static bool InsideClientLampBox(float x, float y, float minX, float maxX, float minY, float maxY)
+{
+    return x >= minX && x <= maxX && y >= minY && y <= maxY;
+}
+
 bool DuskwoodClientLamp(const MapLight& light, int mapId, const float camera[3])
 {
     if (light.mapId < 0 || mapId < 0 || light.mapId != mapId || !Finite3(light.position) || !Finite3(camera))
         return false;
-    if (light.position[0] < kDuskwoodMinX || light.position[0] > kDuskwoodMaxX ||
-        light.position[1] < kDuskwoodMinY || light.position[1] > kDuskwoodMaxY)
-        return false;
-    return true;
+    const float x = light.position[0];
+    const float y = light.position[1];
+    return InsideClientLampBox(x, y, kDuskwoodMinX, kDuskwoodMaxX, kDuskwoodMinY, kDuskwoodMaxY) ||
+           InsideClientLampBox(x, y, kElwynnMinX, kElwynnMaxX, kElwynnMinY, kElwynnMaxY) ||
+           InsideClientLampBox(x, y, kStormwindMinX, kStormwindMaxX, kStormwindMinY, kStormwindMaxY);
 }
 
 void SetClientLightClaims(const uint8_t* claimed, uint32_t count)

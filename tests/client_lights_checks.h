@@ -67,18 +67,32 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     Check(DuskwoodClientLamp(post, 0, darkshire), "a Duskwood outdoor lamp joins the client list");
     const MapLight storm = DuskLamp(0, -8800.0f, 800.0f, 50.0f, false);
     const MapLight goldshire = DuskLamp(0, -9460.0f, 60.0f, 50.0f, false);
+    const MapLight harbor = DuskLamp(0, -8050.0f, 1418.0f, 5.0f, false);
+    const MapLight northHarbor = DuskLamp(0, -8500.0f, 1600.0f, 5.0f, false);
     const MapLight sentinel = DuskLamp(0, -10630.0f, 1040.0f, 50.0f, false);
-    Check(!DuskwoodClientLamp(storm, 0, darkshire) && !DuskwoodClientLamp(goldshire, 0, darkshire) &&
-              !DuskwoodClientLamp(sentinel, 0, darkshire),
-          "Stormwind, Goldshire, and Sentinel Hill stay off the client list");
+    const MapLight lakeshire = DuskLamp(0, -9194.0f, -2313.0f, 50.0f, false);
+    Check(DuskwoodClientLamp(storm, 0, darkshire) && DuskwoodClientLamp(goldshire, 0, darkshire) &&
+              DuskwoodClientLamp(harbor, 0, darkshire) && DuskwoodClientLamp(northHarbor, 0, darkshire),
+          "Stormwind, its harbor, and Goldshire join the client list");
+    Check(!DuskwoodClientLamp(sentinel, 0, darkshire) && !DuskwoodClientLamp(lakeshire, 0, darkshire),
+          "Sentinel Hill and Lakeshire stay off the client list");
     MapLight copy = post;
     copy.mapId = 4418;
     Check(!DuskwoodClientLamp(copy, 0, darkshire) && !DuskwoodClientLamp(post, 1, darkshire),
           "the other Azeroth copy and another map stay off the client list");
     const MapLight edge = DuskLamp(0, kDuskwoodMinX, kDuskwoodMaxY, 0.0f, false);
-    const MapLight past = DuskLamp(0, kDuskwoodMaxX, kDuskwoodMaxY + 1.0f, 0.0f, false);
+    const MapLight past = DuskLamp(0, -11000.0f, kDuskwoodMinY - 1.0f, 0.0f, false);
     Check(DuskwoodClientLamp(edge, 0, edge.position) && !DuskwoodClientLamp(past, 0, past.position),
           "the Duskwood box includes its far edges and excludes the next yard");
+    const MapLight elwynnEdge = DuskLamp(0, kElwynnMinX, kElwynnMaxY, 0.0f, false);
+    const MapLight pastElwynn = DuskLamp(0, kElwynnMinX - 1.0f, kElwynnMaxY, 0.0f, false);
+    Check(DuskwoodClientLamp(elwynnEdge, 0, elwynnEdge.position) &&
+              !DuskwoodClientLamp(pastElwynn, 0, pastElwynn.position),
+          "the Elwynn box includes its far edge and excludes the next yard");
+    const MapLight stormEdge = DuskLamp(0, kStormwindMinX, kStormwindMaxY, 0.0f, false);
+    const MapLight pastStorm = DuskLamp(0, kStormwindMinX, kStormwindMaxY + 1.0f, 0.0f, false);
+    Check(DuskwoodClientLamp(stormEdge, 0, stormEdge.position) && !DuskwoodClientLamp(pastStorm, 0, pastStorm.position),
+          "the Stormwind box includes its far edge and excludes the next yard");
 
     const MapLight indoor = DuskLamp(0, darkshire[0], darkshire[1], darkshire[2], true);
     Check(DuskwoodClientLamp(indoor, 0, darkshire) && DuskwoodClientLamp(post, 0, darkshire),

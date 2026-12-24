@@ -214,9 +214,10 @@ bool DrawLight(Config& c)
                       "in the sixteen. A torched file light on the client list leaves these seats. Off: only the "
                       "lights the client is already running.");
     changed |= Toggle("Torched file lights", c.torchedFileLights,
-                      "Duskwood file lamps join the client's point-light list, so characters, creatures, and the fog "
-                      "treat them as torches. Each model keeps the client's four nearest lights. Stormwind stays on "
-                      "the file seats and the light grid. Off: those lamps stay on the file seats only.");
+                      "File lamps in Duskwood, Elwynn Forest, and Stormwind City join the client's point-light list, "
+                      "so characters, creatures, and the fog treat them as torches. Stormwind includes the harbor "
+                      "and every district. Each model keeps the client's four nearest lights. Off: those lamps "
+                      "stay on the file seats only.");
     changed |= Slider("Torched file intensity", c.torchedFileIntensity, 0.0f, 4.0f, "%.2f",
                       "Brightness of torched file lights. 1 keeps the file colour. This lights characters and "
                       "creatures, and it scales the fog those lamps add. Local light intensity scales that fog "

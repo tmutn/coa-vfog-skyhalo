@@ -8,6 +8,14 @@ constexpr float kDuskwoodMinX = -12800.0f;
 constexpr float kDuskwoodMaxX = -10000.0f;
 constexpr float kDuskwoodMinY = -2600.0f;
 constexpr float kDuskwoodMaxY = 400.0f;
+constexpr float kElwynnMinX = -10254.0f;
+constexpr float kElwynnMaxX = -7939.0f;
+constexpr float kElwynnMinY = -1935.0f;
+constexpr float kElwynnMaxY = 1535.0f;
+constexpr float kStormwindMinX = -9154.0f;
+constexpr float kStormwindMaxX = -7995.0f;
+constexpr float kStormwindMinY = -14.0f;
+constexpr float kStormwindMaxY = 1722.0f;
 
 constexpr uintptr_t kClientLightRegister = 0x00834C70;
 constexpr uintptr_t kClientLightRemove = 0x00834AB0;
