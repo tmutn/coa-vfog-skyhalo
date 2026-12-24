@@ -106,10 +106,17 @@ void CheckGroundTint(const std::wstring& outDir, const std::wstring& shippedIni)
     const MapLight noReach = GroundLamp(0, 2.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 0.0f, false);
     MapLight broken = GroundLamp(0, 2.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 40.0f, false);
     broken.position[0] = std::numeric_limits<float>::quiet_NaN();
-    const MapLight rejected[] = {indoors, otherMap, unlit, noReach, broken};
-    TerrainSlotFill skipped = FillTerrainPointSlots(slots, origin, 10.0f, camera, 0, 1.0f, rejected, 5);
+    ClearTerrainSlots(slots);
+    TerrainSlotFill indoorSlot = FillTerrainPointSlots(slots, origin, 10.0f, camera, 0, 1.0f, &indoors, 1);
+    Check(indoorSlot.wrote &&
+              SlotHolds(slots[0], 1.0f, -1.0f, -1.0f, kGroundTintCeiling, kGroundTintCeiling, kGroundTintCeiling),
+          "an indoor lamp fills an empty terrain slot the same way an outdoor lamp does");
+
+    ClearTerrainSlots(slots);
+    const MapLight rejected[] = {otherMap, unlit, noReach, broken};
+    TerrainSlotFill skipped = FillTerrainPointSlots(slots, origin, 10.0f, camera, 0, 1.0f, rejected, 4);
     Check(!skipped.wrote && slots[0].position[3] == 0.0f,
-          "indoor lamps, other maps, dark lamps, zero reach, and a broken position stay out of the terrain slots");
+          "other maps, dark lamps, zero reach, and a broken position stay out of the terrain slots");
 
     ClearTerrainSlots(slots);
     const MapLight distant = GroundLamp(0, 100.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 40.0f, false);
@@ -168,9 +175,10 @@ void CheckGroundTint(const std::wstring& outDir, const std::wstring& shippedIni)
     const float stand[3] = {0.0f, 0.0f, 0.0f};
     GroundTintLamp surface[kGroundTintSurfaceLamps];
     Check(SelectGroundTintLamps(nullptr, 4, stand, 0, &indoors, 1) == 0 &&
-              SelectGroundTintLamps(surface, 0, stand, 0, &indoors, 1) == 0 &&
-              SelectGroundTintLamps(surface, 4, stand, 0, &indoors, 1) == 0,
-          "a missing output, no room, or an indoor lamp adds nothing to the surface tint");
+              SelectGroundTintLamps(surface, 0, stand, 0, &indoors, 1) == 0,
+          "a missing output or no room adds nothing to the surface tint");
+    Check(SelectGroundTintLamps(surface, 4, stand, 0, &indoors, 1) == 1 && surface[0].position[0] == 2.0f,
+          "an indoor lamp is kept when its reach meets the camera");
     const MapLight street[] = {
         GroundLamp(0, 30.0f, 0.0f, 0.0f, 0.9f, 0.7f, 0.3f, 40.0f, false),
         GroundLamp(1, 2.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 40.0f, false),
@@ -241,41 +249,31 @@ void CheckGroundTint(const std::wstring& outDir, const std::wstring& shippedIni)
     LightGridSample gathered[4];
     const PointLightUpload brightUpload = {false, 4.0f};
     const PointLightUpload unitUpload = {false, 1.0f};
-    const int outsideCount = CollectLightGridSamples(gathered, 4, gatherAt, 0, false, nullptr, 0, both, 2, nullptr,
-                                                     0, true, 80.0f, brightUpload);
-    LightGridSample outsideSample = {};
-    if (outsideCount == 1)
-        outsideSample = gathered[0];
-    const int unitCount = CollectLightGridSamples(gathered, 4, gatherAt, 0, false, nullptr, 0, &outdoor, 1, nullptr,
-                                                  0, true, 80.0f, unitUpload);
+    const int outsideCount = CollectLightGridSamples(gathered, 4, gatherAt, 0, both, 2, nullptr, 0, true, 80.0f,
+                                                     brightUpload);
+    Check(outsideCount == 2 && gathered[0].position[0] == 2.0f && gathered[0].color[0] == 1.0f &&
+              gathered[1].position[0] == 4.0f && gathered[1].color[0] == 0.5f,
+          "an interior lamp and an outdoor lamp both enter the light grid, nearer first");
+    const int unitCount = CollectLightGridSamples(gathered, 4, gatherAt, 0, &outdoor, 1, nullptr, 0, true, 80.0f,
+                                                  unitUpload);
     LightGridSample unitSample = {};
     if (unitCount == 1)
         unitSample = gathered[0];
-    const int brightCount = CollectLightGridSamples(gathered, 4, gatherAt, 0, false, nullptr, 0, &outdoor, 1,
-                                                    nullptr, 0, true, 80.0f, brightUpload);
-    Check(outsideCount == 1 && outsideSample.position[0] == 4.0f && outsideSample.color[0] == 0.5f,
-          "outside, an interior lamp stays out of the light grid");
+    const int brightCount = CollectLightGridSamples(gathered, 4, gatherAt, 0, &outdoor, 1, nullptr, 0, true, 80.0f,
+                                                    brightUpload);
     Check(brightCount == 1 && unitCount == 1 && gathered[0].color[0] == unitSample.color[0] &&
               gathered[0].radius == unitSample.radius && gathered[0].radius == kMapLightRadiusCap,
           "MapLightIntensity does not change a grid cell's colour or reach");
-    MapLightRoomBox room = {};
-    room.mapId = 0;
-    room.minCorner[0] = room.minCorner[1] = room.minCorner[2] = -10.0f;
-    room.maxCorner[0] = room.maxCorner[1] = room.maxCorner[2] = 10.0f;
-    const int roomCount = CollectLightGridSamples(gathered, 4, gatherAt, 0, true, &room, 1, both, 2, nullptr, 0,
-                                                  true, 80.0f, unitUpload);
-    Check(roomCount == 1 && gathered[0].position[0] == 2.0f,
-          "inside a room, the grid keeps that room's lamp and leaves the outdoor lamp out");
     LocalPointLight live = {};
     live.position[0] = 6.0f;
     live.color[0] = 0.25f;
     live.color[1] = 0.125f;
     live.cutoff = 18.0f;
     live.enabled = 1;
-    const int withoutLive = CollectLightGridSamples(gathered, 4, gatherAt, 0, false, nullptr, 0, &outdoor, 1, &live,
-                                                    1, false, 80.0f, unitUpload);
-    const int withLive = CollectLightGridSamples(gathered, 4, gatherAt, 0, false, nullptr, 0, &outdoor, 1, &live, 1,
-                                                 true, 80.0f, unitUpload);
+    const int withoutLive = CollectLightGridSamples(gathered, 4, gatherAt, 0, &outdoor, 1, &live, 1, false, 80.0f,
+                                                    unitUpload);
+    const int withLive = CollectLightGridSamples(gathered, 4, gatherAt, 0, &outdoor, 1, &live, 1, true, 80.0f,
+                                                 unitUpload);
     bool sawLive = false;
     bool sawFile = false;
     for (int i = 0; i < withLive; ++i)

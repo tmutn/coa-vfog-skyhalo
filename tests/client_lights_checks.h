@@ -26,19 +26,6 @@ MapLight DuskLamp(int mapId, float x, float y, float z, bool interior)
     return light;
 }
 
-MapLightRoomBox DuskRoom(int mapId, float minX, float minY, float minZ, float maxX, float maxY, float maxZ)
-{
-    MapLightRoomBox box = {};
-    box.mapId = mapId;
-    box.minCorner[0] = minX;
-    box.minCorner[1] = minY;
-    box.minCorner[2] = minZ;
-    box.maxCorner[0] = maxX;
-    box.maxCorner[1] = maxY;
-    box.maxCorner[2] = maxZ;
-    return box;
-}
-
 FrameInputs DuskView(int mapId)
 {
     FrameInputs frame = {};
@@ -77,40 +64,28 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     ClearDuskwoodClientState();
     const float darkshire[3] = {-10560.0f, -1200.0f, 50.0f};
     const MapLight post = DuskLamp(0, darkshire[0], darkshire[1], darkshire[2], false);
-    Check(DuskwoodClientLamp(post, 0, darkshire, false, nullptr, 0),
-          "a Duskwood outdoor lamp joins the client list");
+    Check(DuskwoodClientLamp(post, 0, darkshire), "a Duskwood outdoor lamp joins the client list");
     const MapLight storm = DuskLamp(0, -8800.0f, 800.0f, 50.0f, false);
     const MapLight goldshire = DuskLamp(0, -9460.0f, 60.0f, 50.0f, false);
     const MapLight sentinel = DuskLamp(0, -10630.0f, 1040.0f, 50.0f, false);
-    Check(!DuskwoodClientLamp(storm, 0, darkshire, false, nullptr, 0) &&
-              !DuskwoodClientLamp(goldshire, 0, darkshire, false, nullptr, 0) &&
-              !DuskwoodClientLamp(sentinel, 0, darkshire, false, nullptr, 0),
+    Check(!DuskwoodClientLamp(storm, 0, darkshire) && !DuskwoodClientLamp(goldshire, 0, darkshire) &&
+              !DuskwoodClientLamp(sentinel, 0, darkshire),
           "Stormwind, Goldshire, and Sentinel Hill stay off the client list");
     MapLight copy = post;
     copy.mapId = 4418;
-    Check(!DuskwoodClientLamp(copy, 0, darkshire, false, nullptr, 0) &&
-              !DuskwoodClientLamp(post, 1, darkshire, false, nullptr, 0),
+    Check(!DuskwoodClientLamp(copy, 0, darkshire) && !DuskwoodClientLamp(post, 1, darkshire),
           "the other Azeroth copy and another map stay off the client list");
     const MapLight edge = DuskLamp(0, kDuskwoodMinX, kDuskwoodMaxY, 0.0f, false);
     const MapLight past = DuskLamp(0, kDuskwoodMaxX, kDuskwoodMaxY + 1.0f, 0.0f, false);
-    Check(DuskwoodClientLamp(edge, 0, edge.position, false, nullptr, 0) &&
-              !DuskwoodClientLamp(past, 0, past.position, false, nullptr, 0),
+    Check(DuskwoodClientLamp(edge, 0, edge.position) && !DuskwoodClientLamp(past, 0, past.position),
           "the Duskwood box includes its far edges and excludes the next yard");
 
     const MapLight indoor = DuskLamp(0, darkshire[0], darkshire[1], darkshire[2], true);
-    Check(!DuskwoodClientLamp(indoor, 0, darkshire, false, nullptr, 0),
-          "outside, an interior Duskwood lamp stays off the client list");
-    const MapLightRoomBox room = DuskRoom(0, -10600.0f, -1300.0f, 0.0f, -10500.0f, -1100.0f, 100.0f);
-    Check(DuskwoodClientLamp(indoor, 0, darkshire, true, &room, 1) &&
-              !DuskwoodClientLamp(post, 0, darkshire, true, &room, 1),
-          "inside its room, only that room's Duskwood lamp joins the client list");
-    Check(DuskwoodClientLamp(indoor, 0, darkshire, true, nullptr, 0) &&
-              DuskwoodClientLamp(post, 0, darkshire, true, nullptr, 0),
-          "inside, with no room box, interior and outdoor Duskwood lamps both join");
-    const MapLightRoomBox stormRoom = DuskRoom(0, -8900.0f, 700.0f, 0.0f, -8700.0f, 900.0f, 100.0f);
+    Check(DuskwoodClientLamp(indoor, 0, darkshire) && DuskwoodClientLamp(post, 0, darkshire),
+          "an interior Duskwood lamp joins the client list with the outdoor lamps");
     const float stormCamera[3] = {-8800.0f, 800.0f, 20.0f};
-    Check(!DuskwoodClientLamp(post, 0, stormCamera, true, &stormRoom, 1),
-          "inside another room, a Duskwood outdoor lamp leaves the client list");
+    Check(DuskwoodClientLamp(post, 0, stormCamera),
+          "a Duskwood lamp stays on the client list while the camera is in Stormwind");
 
     MapLightSet set;
     set.lights.push_back(DuskLamp(0, 0.0f, 0.0f, 0.0f, false));
@@ -154,8 +129,7 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     const uint8_t fileClaim[] = {1};
     SetClientLightClaims(fileClaim, 1);
     SetClientLightNodes(&ours.nativeId, 1);
-    const int kept = CollectLightGridSamples(gathered, 4, gridCamera, 0, false, nullptr, 0, &file, 1, live, 2, true,
-                                             80.0f, {});
+    const int kept = CollectLightGridSamples(gathered, 4, gridCamera, 0, &file, 1, live, 2, true, 80.0f, {});
     bool sawFile = false;
     bool sawOurs = false;
     bool sawTorch = false;
@@ -166,8 +140,7 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
         sawTorch = sawTorch || (gathered[i].position[0] == 8.0f && gathered[i].color[0] == 0.5f);
     }
     ClearDuskwoodClientState();
-    const int all = CollectLightGridSamples(gathered, 4, gridCamera, 0, false, nullptr, 0, &file, 1, live, 2, true,
-                                            80.0f, {});
+    const int all = CollectLightGridSamples(gathered, 4, gridCamera, 0, &file, 1, live, 2, true, 80.0f, {});
     Check(kept == 2 && sawFile && !sawOurs && sawTorch && all == 3,
           "the grid keeps the file lamp and a real torch, and drops the linked client node");
 

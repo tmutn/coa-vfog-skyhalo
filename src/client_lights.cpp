@@ -1,7 +1,6 @@
 #include "client_lights.h"
 
 #include "config.h"
-#include "engine_lights.h"
 #include "log.h"
 
 #include <windows.h>
@@ -59,7 +58,6 @@ uintptr_t g_scene = 0;
 bool g_publishReady = false;
 bool g_stopped = false;
 uint32_t g_loggedLinked = 0;
-bool g_lastInterior = false;
 
 using LightFn = void(__thiscall*)(NativePointLight* light);
 
@@ -79,18 +77,6 @@ bool Finite3(const float value[3])
 bool UsablePointer(uintptr_t address)
 {
     return address >= 0x10000 && (address & 3) == 0 && address < 0xFFF00000;
-}
-
-bool BoxHolds(const MapLightRoomBox& box, const float* point)
-{
-    return point[0] >= box.minCorner[0] && point[0] <= box.maxCorner[0] &&
-           point[1] >= box.minCorner[1] && point[1] <= box.maxCorner[1] &&
-           point[2] >= box.minCorner[2] && point[2] <= box.maxCorner[2];
-}
-
-bool RoomAroundCamera(const MapLightRoomBox& box, int mapId, const float camera[3])
-{
-    return box.mapId == mapId && BoxHolds(box, camera);
 }
 
 void LinkClientLight(NativePointLight* light)
@@ -229,27 +215,10 @@ void PublishUnsafe()
     if (!Finite3(camera))
         return;
     const int mapId = ReadValue<int>(kCurrentMap);
-    bool interior = g_lastInterior;
-    LocalLightInputs probe;
-    if (engine::CaptureLocalLightInputs(camera, false, {}, probe))
-    {
-        interior = probe.cameraInterior;
-        g_lastInterior = interior;
-    }
-
     const MapLightSet& lights = GlobalMapLights();
-    std::vector<MapLightRoomBox> around;
-    if (interior)
-    {
-        for (const MapLightRoomBox& box : lights.rooms)
-            if (RoomAroundCamera(box, mapId, camera))
-                around.push_back(box);
-    }
-    const MapLightRoomBox* roomData = around.empty() ? nullptr : around.data();
-    const auto roomCount = static_cast<uint32_t>(around.size());
     std::vector<uint8_t> wanted(lights.lights.size(), 0);
     for (uint32_t index = 0; index < lights.lights.size(); ++index)
-        if (DuskwoodClientLamp(lights.lights[index], mapId, camera, interior, roomData, roomCount))
+        if (DuskwoodClientLamp(lights.lights[index], mapId, camera))
             wanted[index] = 1;
 
     std::vector<char> drop(g_held.size(), 1);
@@ -337,30 +306,13 @@ void ReleaseUnsafe(uintptr_t scene)
 }
 }
 
-bool DuskwoodClientLamp(const MapLight& light, int mapId, const float camera[3], bool cameraInterior,
-                        const MapLightRoomBox* rooms, uint32_t roomCount)
+bool DuskwoodClientLamp(const MapLight& light, int mapId, const float camera[3])
 {
     if (light.mapId < 0 || mapId < 0 || light.mapId != mapId || !Finite3(light.position) || !Finite3(camera))
         return false;
     if (light.position[0] < kDuskwoodMinX || light.position[0] > kDuskwoodMaxX ||
         light.position[1] < kDuskwoodMinY || light.position[1] > kDuskwoodMaxY)
         return false;
-    const uint32_t listed = rooms == nullptr ? 0 : roomCount;
-    bool around = false;
-    for (uint32_t i = 0; i < listed; ++i)
-        around = around || RoomAroundCamera(rooms[i], mapId, camera);
-    const bool split = cameraInterior && around;
-    if (split)
-    {
-        if (!light.interior)
-            return false;
-        for (uint32_t i = 0; i < listed; ++i)
-            if (RoomAroundCamera(rooms[i], mapId, camera) && BoxHolds(rooms[i], light.position))
-                return true;
-        return false;
-    }
-    if (!cameraInterior)
-        return !light.interior;
     return true;
 }
 

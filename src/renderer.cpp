@@ -855,8 +855,7 @@ IDirect3DTexture9* Renderer::ApplyGroundTint(IDirect3DDevice9* dev, IDirect3DTex
                                    : 0;
     LightGridSample samples[kLightGridSampleCap];
     const int gathered = CollectLightGridSamples(
-        samples, kLightGridSampleCap, in.camPos, in.mapId, in.localLights.cameraInterior,
-        set.rooms.empty() ? nullptr : set.rooms.data(), static_cast<uint32_t>(set.rooms.size()),
+        samples, kLightGridSampleCap, in.camPos, in.mapId,
         set.lights.empty() ? nullptr : set.lights.data(), static_cast<uint32_t>(set.lights.size()),
         in.localLights.pointLights, liveCount, cfg.groundLive, cfg.groundExtent, MapLightUpload(cfg));
     static std::vector<float> volume;

@@ -642,8 +642,8 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     streetLights.lights[0].interior = true;
     MapLightHold streetHold;
     SelectMap(street, true, streetLights, streetHold);
-    Check(street.localLights.mapLightCount == 1 && UploadedNative(street, 1) && !UploadedNative(street, 0),
-          "outside, an interior file torch stays unseated and an outdoor lamp in view is seated");
+    Check(street.localLights.mapLightCount == 2 && UploadedNative(street, 1) && UploadedNative(street, 0),
+          "an interior file lamp in view is seated with the outdoor lamp");
 
     FrameInputs streetLive = MapView(0, 1000.0f);
     AddLiveTorch(streetLive, 0.0f, 0.0f, 30.0f, 15.0f, 11);
@@ -652,8 +652,8 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     streetRooms.rooms.push_back(RoomBox(0, -10.0f, -10.0f, 20.0f, 10.0f, 10.0f, 40.0f));
     MapLightHold streetLiveHold;
     SelectMap(streetLive, true, streetRooms, streetLiveHold);
-    Check(streetLive.localLights.pointLightCount == 1 && LiveNative(streetLive, 12) && !LiveNative(streetLive, 11),
-          "outside, a live torch inside a room box is absent and a live torch in the street remains");
+    Check(streetLive.localLights.pointLightCount == 2 && LiveNative(streetLive, 12) && LiveNative(streetLive, 11),
+          "a live torch inside a room box stays with the torch in the street");
 
     FrameInputs tower = MapView(0, 1000.0f);
     tower.localLights.cameraInterior = true;
@@ -672,10 +672,10 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     MapLightHold towerHold;
     SelectMap(tower, true, towerLights, towerHold);
     Check(tower.localLights.pointLightCount == 16 && tower.localLights.mapLightCount == 2 &&
-              UploadedNative(tower, 0) && UploadedNative(tower, 1) && !UploadedNative(tower, 2) &&
+              UploadedNative(tower, 0) && UploadedNative(tower, 2) && !UploadedNative(tower, 1) &&
               !UploadedNative(tower, 3),
-          "inside, two room torches behind the camera take the spare seats ahead of a closer outdoor lamp, and a "
-          "torch in another room stays unseated");
+          "a lamp behind the camera whose ball meets the view shares the spare seats with the nearer lamp in "
+          "front, and the farther lamps wait");
 
     FrameInputs nearest = MapView(0, 1000.0f);
     nearest.localLights.cameraInterior = true;
@@ -691,7 +691,7 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     SelectMap(nearest, true, nearestLights, nearestHold);
     Check(nearest.localLights.pointLightCount == 16 && nearest.localLights.mapLightCount == 1 &&
               UploadedNative(nearest, 0) && !UploadedNative(nearest, 1),
-          "inside, with fifteen live lights seated, the nearest room torch takes the spare seat");
+          "with fifteen live lights seated, the nearer lamp whose ball meets the view takes the spare seat");
 
     FrameInputs unmatched = MapView(0, 1000.0f);
     unmatched.localLights.cameraInterior = true;
@@ -715,7 +715,7 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     SelectMap(stacked, true, stackedLights, stackedHold);
     Check(stacked.localLights.mapLightCount == 3 && UploadedNative(stacked, 0) && UploadedNative(stacked, 1) &&
               UploadedNative(stacked, 2),
-          "a room torch keeps its seat and the outdoor lamps in view are seated with it");
+          "an interior lamp whose ball meets the view is seated with the outdoor lamps in view");
 
     FrameInputs posts = MapView(0, 1000.0f);
     MapLightSet postLights;
@@ -764,9 +764,9 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     indoorPosts.lights.push_back(MapLamp(0, 5.0f, 0.0f, 0.0f, 40.0f));
     MapLightHold outsideHold;
     SelectNear(outside, true, indoorPosts, outsideHold, 8);
-    Check(outside.localLights.mapLightCount == 1 && UploadedNative(outside, 1) && !UploadedNative(outside, 0) &&
+    Check(outside.localLights.mapLightCount == 2 && UploadedNative(outside, 1) && UploadedNative(outside, 0) &&
               outsideHold.count == 0,
-          "outside, an interior lamp stays out of the radius seats");
+          "an interior lamp whose reach covers the camera takes a radius seat with the outdoor lamp");
 
     FrameInputs inside = MapView(0, 1000.0f);
     inside.localLights.cameraInterior = true;
@@ -778,8 +778,8 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     MapLightHold insideHold;
     SelectNear(inside, true, roomPosts, insideHold, 8);
     Check(inside.localLights.mapLightCount == 2 && UploadedNative(inside, 0) && UploadedNative(inside, 1) &&
-              insideHold.count == 1 && insideHold.index[0] == 1,
-          "inside a room, the room lamp takes a radius seat and the outdoor lamp takes a regular seat");
+              insideHold.count == 0,
+          "inside a room, the indoor lamp and the outdoor lamp both take radius seats");
 
     FrameInputs bare = MapView(0, 1000.0f);
     bare.localLights.cameraInterior = true;

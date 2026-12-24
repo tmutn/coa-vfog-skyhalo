@@ -20,8 +20,7 @@ constexpr uintptr_t kClientLightGatherSites[] = {
 constexpr uint32_t kClientLightGatherSiteCount =
     sizeof(kClientLightGatherSites) / sizeof(kClientLightGatherSites[0]);
 
-bool DuskwoodClientLamp(const MapLight& light, int mapId, const float camera[3], bool cameraInterior,
-                        const MapLightRoomBox* rooms, uint32_t roomCount);
+bool DuskwoodClientLamp(const MapLight& light, int mapId, const float camera[3]);
 
 void SetClientLightClaims(const uint8_t* claimed, uint32_t count);
 bool ClientLightClaimed(uint32_t index);

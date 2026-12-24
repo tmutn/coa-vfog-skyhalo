@@ -262,7 +262,7 @@ TerrainSlotFill FillTerrainPointSlots(TerrainPointSlot slots[kTerrainPointLightS
     for (uint32_t index = 0; index < lightCount; ++index)
     {
         const MapLight& light = lights[index];
-        if (light.mapId != mapId || light.interior || !Finite3(light.position))
+        if (light.mapId != mapId || !Finite3(light.position))
             continue;
         const float reach = Reach(light);
         if (!(reach > 0.0f))
@@ -317,7 +317,7 @@ int SelectGroundTintLamps(GroundTintLamp* out, int capacity, const float camera[
     for (uint32_t index = 0; index < lightCount; ++index)
     {
         const MapLight& light = lights[index];
-        if (light.mapId != mapId || light.interior || !Finite3(light.position))
+        if (light.mapId != mapId || !Finite3(light.position))
             continue;
         const float reach = Reach(light);
         if (!(reach > 0.0f))
@@ -384,34 +384,6 @@ bool InstallGroundTintHooks()
 
 namespace
 {
-bool BoxHoldsPoint(const MapLightRoomBox& box, const float* point)
-{
-    return point[0] >= box.minCorner[0] && point[0] <= box.maxCorner[0] &&
-           point[1] >= box.minCorner[1] && point[1] <= box.maxCorner[1] &&
-           point[2] >= box.minCorner[2] && point[2] <= box.maxCorner[2];
-}
-
-bool InsideCameraRooms(const MapLightRoomBox* rooms, uint32_t roomCount, const float* point)
-{
-    if (rooms == nullptr)
-        return false;
-    for (uint32_t i = 0; i < roomCount; ++i)
-        if (BoxHoldsPoint(rooms[i], point))
-            return true;
-    return false;
-}
-
-bool GridLampAllowed(bool interior, bool cameraInterior, bool split, const std::vector<MapLightRoomBox>& around,
-                     const float* position)
-{
-    if (split)
-        return interior && InsideCameraRooms(around.empty() ? nullptr : around.data(),
-                                              static_cast<uint32_t>(around.size()), position);
-    if (!cameraInterior)
-        return !interior;
-    return true;
-}
-
 bool ColourContributes(const float* color)
 {
     return std::isfinite(color[0]) && std::isfinite(color[1]) && std::isfinite(color[2]) &&
@@ -463,7 +435,6 @@ void LightGridOrigin(const float camera[3], float cell, float origin[3])
 }
 
 int CollectLightGridSamples(LightGridSample* out, int capacity, const float camera[3], int mapId,
-                            bool cameraInterior, const MapLightRoomBox* rooms, uint32_t roomCount,
                             const MapLight* lights, uint32_t lightCount, const LocalPointLight* live,
                             uint32_t liveCount, bool groundLive, float extent, const PointLightUpload& upload)
 {
@@ -471,14 +442,6 @@ int CollectLightGridSamples(LightGridSample* out, int capacity, const float came
         return 0;
     const float gather = extent > 0.0f ? extent : 0.0f;
     const float gatherSq = gather * gather;
-    std::vector<MapLightRoomBox> around;
-    if (cameraInterior && rooms != nullptr)
-    {
-        for (uint32_t i = 0; i < roomCount; ++i)
-            if (rooms[i].mapId == mapId && BoxHoldsPoint(rooms[i], camera))
-                around.push_back(rooms[i]);
-    }
-    const bool split = cameraInterior && !around.empty();
     std::vector<GridPick> picks;
     uint32_t order = 0;
     auto consider = [&](const float* position, const float* color, float radius) {
@@ -506,8 +469,6 @@ int CollectLightGridSamples(LightGridSample* out, int capacity, const float came
         {
             const MapLight& light = lights[index];
             if (light.mapId != mapId)
-                continue;
-            if (!GridLampAllowed(light.interior, cameraInterior, split, around, light.position))
                 continue;
             consider(light.position, light.color, MapLightRuntimeRadius(light, upload));
         }

@@ -53,7 +53,6 @@ struct LightGridSample
 };
 
 int CollectLightGridSamples(LightGridSample* out, int capacity, const float camera[3], int mapId,
-                            bool cameraInterior, const MapLightRoomBox* rooms, uint32_t roomCount,
                             const MapLight* lights, uint32_t lightCount, const LocalPointLight* live,
                             uint32_t liveCount, bool groundLive, float extent, const PointLightUpload& upload);
 

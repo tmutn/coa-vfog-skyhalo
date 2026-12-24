@@ -210,8 +210,7 @@ bool DrawLight(Config& c)
     changed |= Toggle("Local lights", c.localLights, "Scatter nearby point lights from the world into the fog");
     changed |= Toggle("Map lights", c.mapLights,
                       "Eight file lamps whose reach covers you are seated first, then sixteen whose reach still "
-                      "meets the view. The nearest win, and turning does not reshuffle them. Lamps in the room you "
-                      "are in take seats first. Indoor lamps stay unseated while you are outside. Live lights stay "
+                      "meets the view. The nearest win, and turning does not reshuffle them. Live lights stay "
                       "in the sixteen. A Duskwood lamp on the client list leaves these seats. Off: only the lights "
                       "the client is already running.");
     changed |= Toggle("Duskwood lights", c.duskwoodLights,
@@ -228,8 +227,8 @@ bool DrawLight(Config& c)
     changed |= Slider("Ground tint", c.groundTint, 0.0f, 2.0f, "%.2f",
                       "Multiplies the scene by a light grid around you. 0 leaves surfaces as the client drew them. "
                       "Each cell sums nearby lamp colours, wide and nearly flat, and stops at the ceiling. Cobbles, "
-                      "walls, terrain, and characters already drawn are brightened. Indoor lamps stay out while you "
-                      "are outside. Map light intensity does not scale this.");
+                      "walls, terrain, and characters already drawn are brightened. Map light intensity does not "
+                      "scale this.");
     changed |= Slider("Grid cell", c.groundCell, 4.0f, 16.0f, "%.0f yd",
                       "Size of one light-grid cell in yards. The grid is 32 cells across and recentres on you. "
                       "Larger cells are softer.");

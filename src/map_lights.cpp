@@ -219,63 +219,12 @@ void ChooseMapLights(LocalLightInputs& lights, const std::vector<Candidate>& can
     PublishChosen(lights, chosen, file, upload, hold);
 }
 
-bool BoxHolds(const MapLightRoomBox& box, const float* point)
-{
-    return point[0] >= box.minCorner[0] && point[0] <= box.maxCorner[0] &&
-           point[1] >= box.minCorner[1] && point[1] <= box.maxCorner[1] &&
-           point[2] >= box.minCorner[2] && point[2] <= box.maxCorner[2];
-}
-
-bool InsideListedRoom(const std::vector<MapLightRoomBox>& rooms, const float* point)
-{
-    for (const MapLightRoomBox& box : rooms)
-        if (BoxHolds(box, point))
-            return true;
-    return false;
-}
-
-void RoomsAroundCamera(const MapLightSet& lights, int mapId, const float* camera,
-                       std::vector<MapLightRoomBox>& out)
-{
-    out.clear();
-    for (const MapLightRoomBox& box : lights.rooms)
-        if (box.mapId == mapId && BoxHolds(box, camera))
-            out.push_back(box);
-}
-
-void DropLiveLightsInsideRooms(LocalLightInputs& lights, int mapId, const MapLightSet& file)
-{
-    uint32_t kept = 0;
-    for (uint32_t i = 0; i < lights.pointLightCount && i < kMaxLocalPointLights; ++i)
-    {
-        bool inside = false;
-        for (const MapLightRoomBox& box : file.rooms)
-            inside = inside || (box.mapId == mapId && BoxHolds(box, lights.pointLights[i].position));
-        if (inside)
-            continue;
-        lights.pointLights[kept++] = lights.pointLights[i];
-    }
-    lights.pointLightCount = kept;
-}
-
 float DistanceSquared(const float* a, const float* b)
 {
     const float dx = a[0] - b[0];
     const float dy = a[1] - b[1];
     const float dz = a[2] - b[2];
     return dx * dx + dy * dy + dz * dz;
-}
-
-void PublishRoomLights(LocalLightInputs& lights, std::vector<Candidate>& room, const MapLightSet& file,
-                       const PointLightUpload& upload)
-{
-    std::sort(room.begin(), room.end(), BetterScore);
-    for (const Candidate& candidate : room)
-    {
-        if (lights.pointLightCount >= kMaxLivePointLights)
-            break;
-        AppendMapLight(lights, file.lights[candidate.index], candidate.index, candidate.radius, upload);
-    }
 }
 
 struct ProximityLamp
@@ -290,16 +239,6 @@ bool CloserLamp(const ProximityLamp& a, const ProximityLamp& b)
     if (a.distanceSq != b.distanceSq)
         return a.distanceSq < b.distanceSq;
     return a.index < b.index;
-}
-
-bool ProximityAllowed(const MapLight& source, bool split, bool cameraInterior,
-                      const std::vector<MapLightRoomBox>& around)
-{
-    if (split)
-        return source.interior && InsideListedRoom(around, source.position);
-    if (!cameraInterior)
-        return !source.interior;
-    return true;
 }
 }
 
@@ -449,18 +388,12 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
             continue;
         ++frame.localLights.mapRecordCount;
     }
-    std::vector<MapLightRoomBox> around;
-    if (frame.localLights.cameraInterior)
-        RoomsAroundCamera(lights, frame.mapId, frame.camPos, around);
-    else
-        DropLiveLightsInsideRooms(frame.localLights, frame.mapId, lights);
     if (!mapLights)
     {
         hold.count = 0;
         return;
     }
 
-    const bool split = frame.localLights.cameraInterior && !around.empty();
     const float nearPlane = ViewNear(frame.glProjection);
     int budget = proximityLights;
     if (budget < 0)
@@ -479,8 +412,6 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
             continue;
         const float radius = MapLightRuntimeRadius(source, upload);
         if (!(radius > 0.0f))
-            continue;
-        if (!ProximityAllowed(source, split, frame.localLights.cameraInterior, around))
             continue;
         const float distanceSq = DistanceSquared(source.position, frame.camPos);
         if (distanceSq > radius * radius)
@@ -504,9 +435,7 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
         if (hold.index[i] < lights.lights.size())
             incumbent[hold.index[i]] = 1;
 
-    std::vector<Candidate> room;
     std::vector<Candidate> candidates;
-    room.reserve(lights.lights.size());
     candidates.reserve(lights.lights.size());
     for (uint32_t index = 0; index < lights.lights.size(); ++index)
     {
@@ -520,18 +449,6 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
         const float radius = MapLightRuntimeRadius(source, upload);
         if (!(radius > 0.0f))
             continue;
-        const bool inRoom = split && source.interior && InsideListedRoom(around, source.position);
-        if (inRoom)
-        {
-            Candidate candidate;
-            candidate.index = index;
-            candidate.score = -DistanceSquared(source.position, frame.camPos);
-            candidate.radius = radius;
-            room.push_back(candidate);
-            continue;
-        }
-        if (source.interior && (split || !frame.localLights.cameraInterior))
-            continue;
         float view[3];
         ViewOffset(source.position, frame.camPos, frame.cameraRelativeView, view);
         if (!SphereInView(view, radius, frame.glProjection, frame.farClip))
@@ -544,8 +461,6 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
         candidate.incumbent = incumbent[index] != 0;
         candidates.push_back(candidate);
     }
-    if (split)
-        PublishRoomLights(frame.localLights, room, lights, upload);
     const uint32_t spare = frame.localLights.pointLightCount < kMaxLivePointLights
                                ? kMaxLivePointLights - frame.localLights.pointLightCount
                                : 0;
