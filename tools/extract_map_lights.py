@@ -73,6 +73,8 @@ GOLDSHIRE_TILES = frozenset((
     r"WORLD\MAPS\AZEROTH\AZEROTH_32_49.ADT",
 ))
 GOLDSHIRE_POST = (-9477.8, 51.9, 57.0)
+ELWYNN_BOX = (-10254.0, -7939.0, -1935.0, 1535.0)
+STORMWIND_BOX = (-9154.0, -7995.0, -14.0, 1722.0)
 SIBLING_TOKENS = ("GLOW", "FIRE", "FLAME", "SWIRL")
 
 
@@ -979,6 +981,102 @@ def place(placement, rotate):
     return (origin[0] + spun[0], origin[1] + spun[1], origin[2] + spun[2], cr, cg, cb, radius, model)
 
 
+def model_axes(rxd, ryd, rzd):
+    return ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+
+
+def mul33(a, b):
+    return tuple(tuple(sum(a[row][k] * b[k][col] for k in range(3)) for col in range(3)) for row in range(3))
+
+
+def axis_turn(axis, angle):
+    cosine, sine = math.cos(angle), math.sin(angle)
+    i_index = (2, 2, 1)[axis]
+    j_index = (1, 0, 0)[axis]
+    rows = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+    rows[j_index][j_index] = cosine
+    rows[j_index][i_index] = sine
+    rows[i_index][j_index] = -sine
+    rows[i_index][i_index] = cosine
+    return tuple(tuple(row) for row in rows)
+
+
+def client_card_matrix(rxd, ryd, rzd):
+    local = ((1.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, -1.0, 0.0))
+    yaw = axis_turn(1, math.radians(ryd - 90.0))
+    pitch = axis_turn(2, math.radians(rxd))
+    roll = axis_turn(0, math.radians(-rzd))
+    mixed = mul33(mul33(yaw, mul33(pitch, roll)), local)
+    return (
+        (-mixed[2][0], -mixed[2][1], -mixed[2][2]),
+        (-mixed[0][0], -mixed[0][1], -mixed[0][2]),
+        (mixed[1][0], mixed[1][1], mixed[1][2]),
+    )
+
+
+def inside_xy(x, y, box):
+    return box[0] <= x <= box[1] and box[2] <= y <= box[3]
+
+
+def pole_origin(placement):
+    return (MAP_HALF - placement[5], MAP_HALF - placement[3], placement[4])
+
+
+def eastern_kingdoms(placement, directories):
+    return any(map_id in (0, 4418) for map_id in directories.get(placement[0], ()))
+
+
+def zone_card(placement, directories):
+    origin = pole_origin(placement)
+    in_box = inside_xy(origin[0], origin[1], ELWYNN_BOX) or inside_xy(origin[0], origin[1], STORMWIND_BOX)
+    return in_box and eastern_kingdoms(placement, directories)
+
+
+def card_spin(placement, fallback, directories):
+    if zone_card(placement, directories):
+        return client_card_matrix
+    return fallback
+
+
+def turned_cards_sane(card_placements, directories):
+    posts = [item for item in card_placements if item[1] == ELWYNN_LAMP and zone_card(item, directories)]
+    if len(posts) < 10:
+        return "elwynn posts %d" % len(posts)
+    pair = None
+    for index, left in enumerate(posts):
+        for right in posts[index + 1:index + 40]:
+            delta = abs(((left[7] - right[7] + 180.0) % 360.0) - 180.0)
+            err = abs(delta - 180.0)
+            if pair is None or err < pair[0]:
+                pair = (err, left, right)
+    if pair is None or pair[0] > 1.0:
+        return "no opposite elwynn posts"
+
+    def horiz(item):
+        world = place(item, client_card_matrix)
+        origin = pole_origin(item)
+        return (world[0] - origin[0], world[1] - origin[1], world[2] - origin[2])
+
+    left, right = horiz(pair[1]), horiz(pair[2])
+    if left[0] * right[0] + left[1] * right[1] >= 0.0:
+        return "opposite posts face the same way"
+    for item, offset in ((pair[1], left), (pair[2], right)):
+        if abs(offset[2] - item[12] * item[9]) > 0.25:
+            return "arm height moved"
+    nearest = None
+    for item in posts:
+        dist = math.dist(pole_origin(item), GOLDSHIRE_POST)
+        if nearest is None or dist < nearest[0]:
+            nearest = (dist, item)
+    if nearest[0] > 1.0:
+        return "goldshire pole missing"
+    turned = place(nearest[1], client_card_matrix)
+    plain = place(nearest[1], model_axes)
+    if math.dist(turned[:3], plain[:3]) < 0.3:
+        return "goldshire arm did not turn"
+    return None
+
+
 def median(values):
     ordered = sorted(values)
     mid = len(ordered) // 2
@@ -1133,6 +1231,99 @@ def read_indexed(archives, index, key):
     return None
 
 
+def retarget_cards(cache_path, source_path, dest_path):
+    with open(cache_path, "rb") as handle:
+        cache = pickle.load(handle)
+    cards = cache["cards"]
+    directories = cache["directories"]
+    reason = turned_cards_sane(cards, directories)
+    if reason:
+        print("card spin failed: %s" % reason)
+        return 2
+    original = open(source_path, "rb").read()
+    if len(original) < 16:
+        print("short maplights")
+        return 2
+    magic, version, count, boxes = struct.unpack_from("<4sIII", original, 0)
+    body = 16 + count * 48
+    if magic != b"VML1" or version != 2 or body + boxes * 32 != len(original):
+        print("source is not a version 2 maplights.bin")
+        return 2
+    records = [struct.unpack_from("<i3f3f3ffI", original, 16 + index * 48) for index in range(count)]
+    cells = {}
+    for index, rec in enumerate(records):
+        key = (rec[0], int(math.floor(rec[1] / 4.0)), int(math.floor(rec[2] / 4.0)))
+        cells.setdefault(key, []).append(index)
+    claims = {}
+    per_map = {}
+    max_shift = 0.0
+    for placement in cards:
+        if not zone_card(placement, directories):
+            continue
+        plain = place(placement, model_axes)
+        turned = place(placement, client_card_matrix)
+        shift = math.dist(plain[:3], turned[:3])
+        max_shift = max(max_shift, shift)
+        if shift > 3.0 or abs(turned[2] - plain[2]) > 0.75:
+            print("shift %.2f height %.2f rejected" % (shift, turned[2] - plain[2]))
+            return 2
+        for map_id in directories.get(placement[0], []):
+            if map_id not in (0, 4418):
+                continue
+            found = None
+            base = (int(math.floor(plain[0] / 4.0)), int(math.floor(plain[1] / 4.0)))
+            for step_x in (-1, 0, 1):
+                for step_y in (-1, 0, 1):
+                    for index in cells.get((map_id, base[0] + step_x, base[1] + step_y), ()):
+                        dist = math.dist(plain[:3], records[index][1:4])
+                        if found is None or dist < found[0]:
+                            found = (dist, index)
+            nearest = -1.0 if found is None else found[0]
+            if found is None or found[0] > 0.05:
+                print("unmatched map %d %s nearest %.3f" % (map_id, placement[2], nearest))
+                return 2
+            rec = records[found[1]]
+            colour = max(abs(rec[4] - plain[3]), abs(rec[5] - plain[4]), abs(rec[6] - plain[5]))
+            if colour > 0.02 or abs(rec[10] - plain[6]) > 0.05:
+                print("record %d does not match the card" % found[1])
+                return 2
+            if found[1] in claims:
+                if math.dist(claims[found[1]][:3], turned[:3]) > 0.01:
+                    print("two cards claim record %d" % found[1])
+                    return 2
+                continue
+            claims[found[1]] = turned
+            per_map[map_id] = per_map.get(map_id, 0) + 1
+    if per_map.get(0, 0) < 110 or per_map.get(4418, 0) < 110:
+        print("moved %s" % ", ".join("%d=%d" % item for item in sorted(per_map.items())))
+        return 2
+    blob = bytearray(original)
+    for index, turned in claims.items():
+        struct.pack_into("<3f", blob, 16 + index * 48 + 4, turned[0], turned[1], turned[2])
+    for index in range(count):
+        start = 16 + index * 48
+        if index in claims:
+            head = blob[start:start + 4] != original[start:start + 4]
+            tail = blob[start + 16:start + 48] != original[start + 16:start + 48]
+            if head or tail:
+                print("record %d changed past its position" % index)
+                return 2
+        elif blob[start:start + 48] != original[start:start + 48]:
+            print("untargeted record %d changed" % index)
+            return 2
+    if blob[:16] != original[:16] or blob[body:] != original[body:]:
+        print("header or rooms changed")
+        return 2
+    temporary = dest_path + ".tmp"
+    with open(temporary, "wb") as handle:
+        handle.write(blob)
+    os.replace(temporary, dest_path)
+    print("zone cards moved: %s" % ", ".join("%d=%d" % item for item in sorted(per_map.items())))
+    print("max shift %.3f yards" % max_shift)
+    print("wrote %s" % dest_path)
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", default="/home/wotw/ProjectDescension/Data")
@@ -1140,8 +1331,11 @@ def main(argv=None):
     parser.add_argument("--output", default="")
     parser.add_argument("--report", default="/tmp/maplights-report.txt")
     parser.add_argument("--cache", default="/tmp/maplights-placements.pkl")
+    parser.add_argument("--retarget", default="")
     parser.add_argument("--smoke-only", action="store_true")
     args = parser.parse_args(argv)
+    if args.retarget:
+        return retarget_cards(args.cache, args.retarget, args.output or args.retarget)
     order = archive_order(args.data)
     archives = []
     opened = []
@@ -1341,8 +1535,9 @@ def main(argv=None):
             records = list(point_records)
             gold_hits = 0
             nearest = None
+            sane = turned_cards_sane(card_placements, directories)
             for placement in card_placements:
-                world = place(placement, chosen[3])
+                world = place(placement, card_spin(placement, chosen[3], directories))
                 for map_id in directories.get(placement[0], []):
                     records.append((map_id, world[0], world[1], world[2], world[3], world[4], world[5], world[6]))
                     if map_id == 0 and placement[1] == ELWYNN_LAMP:
@@ -1360,7 +1555,10 @@ def main(argv=None):
             lines.append("card records: %d" % (record_count - len(point_records)))
             lines.append("records: %d" % record_count)
             lines.append("goldshire map 0 lights within 4 yd: %d nearest %.2f" % (gold_hits, -1.0 if nearest is None else nearest))
-            if gold_hits < 1:
+            if sane:
+                lines.append("card spin failed; file not written")
+                lines.append("  %s" % sane)
+            elif gold_hits < 1:
                 lines.append("goldshire lamp missing; file not written")
             elif record_count > RECORD_CAP:
                 lines.append("over cap %d; file not written" % RECORD_CAP)
