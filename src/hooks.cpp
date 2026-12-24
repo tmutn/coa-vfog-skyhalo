@@ -1288,7 +1288,6 @@ __declspec(naked) static void LightGatherThunk()
 {
     __asm {
         push ecx
-        push ecx
         call vf_refresh_duskwood_lights
         pop ecx
         push dword ptr [esp + 4]
@@ -1300,7 +1299,6 @@ __declspec(naked) static void LightGatherThunk()
 __declspec(naked) static void SceneReleaseThunk()
 {
     __asm {
-        push ecx
         push ecx
         call vf_release_duskwood_lights
         pop ecx
