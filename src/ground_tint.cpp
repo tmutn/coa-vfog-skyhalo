@@ -1,5 +1,6 @@
 #include "ground_tint.h"
 
+#include "client_lights.h"
 #include "config.h"
 #include "log.h"
 
@@ -517,6 +518,8 @@ int CollectLightGridSamples(LightGridSample* out, int capacity, const float came
         {
             const LocalPointLight& light = live[index];
             if (!light.enabled)
+                continue;
+            if (ClientLightNode(light.nativeId))
                 continue;
             consider(light.position, light.color, light.cutoff);
         }

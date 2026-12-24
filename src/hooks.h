@@ -12,6 +12,7 @@ struct StockFog;
 }
 
 bool InstallEngineHooks();
+bool InstallDuskwoodClientLightHooks();
 void EnableForeverLookOnHookedClient();
 bool InstallTransparentFogHooks();
 

@@ -1,0 +1,464 @@
+#include "client_lights.h"
+
+#include "config.h"
+#include "engine_lights.h"
+#include "log.h"
+
+#include <windows.h>
+
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+namespace
+{
+constexpr uintptr_t kWorldM2Scene = 0x00CD754C;
+constexpr uintptr_t kCameraPosition = 0x00CD8F5C;
+constexpr uintptr_t kCurrentMap = 0x00AB63BC;
+constexpr uintptr_t kSceneFrameStamp = 0x14;
+constexpr uint32_t kPointLightType = 1;
+
+struct NativePointLight
+{
+    uintptr_t scene;
+    uint32_t frameStamp;
+    uint32_t type;
+    float position[3];
+    float viewPosition[3];
+    float direction[3];
+    float ambient[3];
+    float color[3];
+    float specular[3];
+    float attenuation[3];
+    uint32_t enabled;
+    uintptr_t previousLink;
+    uintptr_t next;
+};
+
+static_assert(sizeof(NativePointLight) == 0x6C, "client point light is 0x6C bytes");
+static_assert(offsetof(NativePointLight, position) == 0xC, "point position");
+static_assert(offsetof(NativePointLight, color) == 0x3C, "point colour");
+static_assert(offsetof(NativePointLight, attenuation) == 0x54, "point attenuation");
+static_assert(offsetof(NativePointLight, enabled) == 0x60, "point enabled");
+static_assert(offsetof(NativePointLight, previousLink) == 0x64, "point previous link");
+static_assert(offsetof(NativePointLight, next) == 0x68, "point next link");
+
+struct HeldClientLight
+{
+    uint32_t fileIndex = 0;
+    NativePointLight* node = nullptr;
+};
+
+std::vector<uint8_t> g_claims;
+std::vector<uintptr_t> g_nodes;
+std::vector<HeldClientLight> g_held;
+uintptr_t g_scene = 0;
+bool g_publishReady = false;
+bool g_stopped = false;
+uint32_t g_loggedLinked = 0;
+bool g_lastInterior = false;
+
+using LightFn = void(__thiscall*)(NativePointLight* light);
+
+template <typename T>
+T ReadValue(uintptr_t address)
+{
+    T value;
+    std::memcpy(&value, reinterpret_cast<const void*>(address), sizeof(value));
+    return value;
+}
+
+bool Finite3(const float value[3])
+{
+    return std::isfinite(value[0]) && std::isfinite(value[1]) && std::isfinite(value[2]);
+}
+
+bool UsablePointer(uintptr_t address)
+{
+    return address >= 0x10000 && (address & 3) == 0 && address < 0xFFF00000;
+}
+
+bool BoxHolds(const MapLightRoomBox& box, const float* point)
+{
+    return point[0] >= box.minCorner[0] && point[0] <= box.maxCorner[0] &&
+           point[1] >= box.minCorner[1] && point[1] <= box.maxCorner[1] &&
+           point[2] >= box.minCorner[2] && point[2] <= box.maxCorner[2];
+}
+
+bool RoomAroundCamera(const MapLightRoomBox& box, int mapId, const float camera[3])
+{
+    return box.mapId == mapId && BoxHolds(box, camera);
+}
+
+void LinkClientLight(NativePointLight* light)
+{
+    reinterpret_cast<LightFn>(kClientLightRegister)(light);
+}
+
+void UnlinkClientLight(NativePointLight* light)
+{
+    reinterpret_cast<LightFn>(kClientLightRemove)(light);
+}
+
+void RememberClaims()
+{
+    const auto count = static_cast<uint32_t>(GlobalMapLights().lights.size());
+    g_claims.assign(count, 0);
+    g_nodes.clear();
+    uint32_t linked = 0;
+    for (const HeldClientLight& held : g_held)
+    {
+        if (held.node == nullptr)
+            continue;
+        g_nodes.push_back(reinterpret_cast<uintptr_t>(held.node));
+        if (held.node->previousLink == 0 || held.fileIndex >= count)
+            continue;
+        g_claims[held.fileIndex] = 1;
+        ++linked;
+    }
+    if (linked == g_loggedLinked)
+        return;
+    g_loggedLinked = linked;
+    VF_LOG_INFO("duskwood client lights: %u linked", static_cast<unsigned>(linked));
+}
+
+void UnlinkStillLinked()
+{
+    for (HeldClientLight& held : g_held)
+    {
+        if (held.node != nullptr && g_scene != 0 && held.node->previousLink != 0)
+            UnlinkClientLight(held.node);
+    }
+}
+
+void FreeHeldNodes()
+{
+    for (HeldClientLight& held : g_held)
+    {
+        std::free(held.node);
+        held.node = nullptr;
+    }
+    g_held.clear();
+    g_scene = 0;
+    g_claims.clear();
+    g_nodes.clear();
+    g_loggedLinked = 0;
+}
+
+void RetireAll(uintptr_t scene)
+{
+    if (scene != 0 && scene == g_scene)
+        UnlinkStillLinked();
+    const uint32_t linked = g_loggedLinked;
+    FreeHeldNodes();
+    if (linked != 0)
+        VF_LOG_INFO("duskwood client lights: 0 linked");
+}
+
+void FillNode(NativePointLight* node, const MapLight& source, uintptr_t scene, uint32_t stamp)
+{
+    std::memset(node, 0, sizeof(*node));
+    node->scene = scene;
+    node->frameStamp = stamp;
+    node->type = kPointLightType;
+    std::memcpy(node->position, source.position, sizeof(node->position));
+    std::memcpy(node->color, source.color, sizeof(node->color));
+    std::memcpy(node->attenuation, source.attenuation, sizeof(node->attenuation));
+    node->enabled = 1;
+}
+
+bool SameRecord(const NativePointLight* node, const MapLight& source)
+{
+    return std::memcmp(node->position, source.position, sizeof(node->position)) == 0 &&
+           std::memcmp(node->color, source.color, sizeof(node->color)) == 0 &&
+           std::memcmp(node->attenuation, source.attenuation, sizeof(node->attenuation)) == 0;
+}
+
+void StopAfterFault()
+{
+    g_stopped = true;
+    __try
+    {
+        UnlinkStillLinked();
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+    }
+    FreeHeldNodes();
+    VF_LOG_ERROR("duskwood client lights stopped after an exception; those lamps stay on the file seats");
+}
+
+bool ClientLightCodeMatchesUnsafe()
+{
+    const unsigned char registerBytes[] = {
+        0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x0C, 0x56, 0x8B, 0xF1, 0x83, 0x7E, 0x60, 0x00};
+    const unsigned char removeBytes[] = {0x8B, 0x41, 0x64, 0x33, 0xD2};
+    const unsigned char gatherBytes[] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x20};
+    const unsigned char releaseBytes[] = {0x56, 0x8B, 0xF1, 0x83, 0x06, 0xFF};
+    return std::memcmp(reinterpret_cast<const void*>(kClientLightRegister), registerBytes, sizeof(registerBytes)) ==
+               0 &&
+           std::memcmp(reinterpret_cast<const void*>(kClientLightRemove), removeBytes, sizeof(removeBytes)) == 0 &&
+           std::memcmp(reinterpret_cast<const void*>(kClientLightGather), gatherBytes, sizeof(gatherBytes)) == 0 &&
+           std::memcmp(reinterpret_cast<const void*>(kClientSceneRelease), releaseBytes, sizeof(releaseBytes)) == 0;
+}
+
+void PublishUnsafe()
+{
+    const uintptr_t scene = ReadValue<uintptr_t>(kWorldM2Scene);
+    if (!UsablePointer(scene))
+    {
+        if (!g_held.empty())
+            RetireAll(0);
+        return;
+    }
+    const Config& cfg = GlobalConfig().Get();
+    if (!cfg.mapLights || !cfg.duskwoodLights)
+    {
+        if (!g_held.empty())
+            RetireAll(scene);
+        return;
+    }
+    if (g_scene != 0 && scene != g_scene)
+        RetireAll(0);
+
+    float camera[3];
+    std::memcpy(camera, reinterpret_cast<const void*>(kCameraPosition), sizeof(camera));
+    if (!Finite3(camera))
+        return;
+    const int mapId = ReadValue<int>(kCurrentMap);
+    bool interior = g_lastInterior;
+    LocalLightInputs probe;
+    if (engine::CaptureLocalLightInputs(camera, false, {}, probe))
+    {
+        interior = probe.cameraInterior;
+        g_lastInterior = interior;
+    }
+
+    const MapLightSet& lights = GlobalMapLights();
+    std::vector<MapLightRoomBox> around;
+    if (interior)
+    {
+        for (const MapLightRoomBox& box : lights.rooms)
+            if (RoomAroundCamera(box, mapId, camera))
+                around.push_back(box);
+    }
+    const MapLightRoomBox* roomData = around.empty() ? nullptr : around.data();
+    const auto roomCount = static_cast<uint32_t>(around.size());
+    std::vector<uint8_t> wanted(lights.lights.size(), 0);
+    for (uint32_t index = 0; index < lights.lights.size(); ++index)
+        if (DuskwoodClientLamp(lights.lights[index], mapId, camera, interior, roomData, roomCount))
+            wanted[index] = 1;
+
+    std::vector<char> drop(g_held.size(), 1);
+    for (uint32_t i = 0; i < g_held.size(); ++i)
+    {
+        HeldClientLight& held = g_held[i];
+        if (held.node == nullptr || held.fileIndex >= wanted.size() || wanted[held.fileIndex] != 1)
+            continue;
+        if (!SameRecord(held.node, lights.lights[held.fileIndex]))
+            continue;
+        drop[i] = 0;
+        wanted[held.fileIndex] = 2;
+    }
+    for (uint32_t i = 0; i < g_held.size(); ++i)
+    {
+        NativePointLight* node = g_held[i].node;
+        if (drop[i] && node != nullptr && node->previousLink != 0)
+            UnlinkClientLight(node);
+    }
+    std::vector<HeldClientLight> keep;
+    keep.reserve(g_held.size());
+    for (uint32_t i = 0; i < g_held.size(); ++i)
+    {
+        if (drop[i])
+        {
+            std::free(g_held[i].node);
+            g_held[i].node = nullptr;
+            continue;
+        }
+        keep.push_back(g_held[i]);
+    }
+    g_held.swap(keep);
+    g_scene = scene;
+
+    const uint32_t stamp = ReadValue<uint32_t>(scene + kSceneFrameStamp);
+    for (uint32_t index = 0; index < wanted.size(); ++index)
+    {
+        if (wanted[index] != 1)
+            continue;
+        auto* node = static_cast<NativePointLight*>(std::calloc(1, sizeof(NativePointLight)));
+        if (node == nullptr)
+            break;
+        FillNode(node, lights.lights[index], scene, stamp);
+        HeldClientLight held;
+        held.fileIndex = index;
+        held.node = node;
+        g_held.push_back(held);
+        LinkClientLight(node);
+        if (node->previousLink != 0)
+            continue;
+        std::free(node);
+        g_held.pop_back();
+    }
+    RememberClaims();
+}
+
+void RefreshUnsafe(uintptr_t scene)
+{
+    if (scene == 0 || scene != g_scene)
+        return;
+    const uint32_t stamp = ReadValue<uint32_t>(scene + kSceneFrameStamp);
+    for (HeldClientLight& held : g_held)
+    {
+        if (held.node == nullptr)
+            continue;
+        held.node->frameStamp = stamp;
+        held.node->scene = scene;
+        if (held.node->previousLink != 0)
+            continue;
+        held.node->enabled = 1;
+        held.node->type = kPointLightType;
+        LinkClientLight(held.node);
+    }
+    RememberClaims();
+}
+
+void ReleaseUnsafe(uintptr_t scene)
+{
+    if (g_held.empty() && g_scene == 0)
+        return;
+    if (scene != 0 && scene == g_scene)
+        RetireAll(scene);
+    else
+        RetireAll(0);
+}
+}
+
+bool DuskwoodClientLamp(const MapLight& light, int mapId, const float camera[3], bool cameraInterior,
+                        const MapLightRoomBox* rooms, uint32_t roomCount)
+{
+    if (light.mapId < 0 || mapId < 0 || light.mapId != mapId || !Finite3(light.position) || !Finite3(camera))
+        return false;
+    if (light.position[0] < kDuskwoodMinX || light.position[0] > kDuskwoodMaxX ||
+        light.position[1] < kDuskwoodMinY || light.position[1] > kDuskwoodMaxY)
+        return false;
+    const uint32_t listed = rooms == nullptr ? 0 : roomCount;
+    bool around = false;
+    for (uint32_t i = 0; i < listed; ++i)
+        around = around || RoomAroundCamera(rooms[i], mapId, camera);
+    const bool split = cameraInterior && around;
+    if (split)
+    {
+        if (!light.interior)
+            return false;
+        for (uint32_t i = 0; i < listed; ++i)
+            if (RoomAroundCamera(rooms[i], mapId, camera) && BoxHolds(rooms[i], light.position))
+                return true;
+        return false;
+    }
+    if (!cameraInterior)
+        return !light.interior;
+    return true;
+}
+
+void SetClientLightClaims(const uint8_t* claimed, uint32_t count)
+{
+    if (claimed == nullptr || count == 0)
+    {
+        g_claims.clear();
+        return;
+    }
+    g_claims.assign(claimed, claimed + count);
+}
+
+bool ClientLightClaimed(uint32_t index)
+{
+    return index < g_claims.size() && g_claims[index] != 0;
+}
+
+void SetClientLightNodes(const uintptr_t* nodes, uint32_t count)
+{
+    if (nodes == nullptr || count == 0)
+    {
+        g_nodes.clear();
+        return;
+    }
+    g_nodes.assign(nodes, nodes + count);
+}
+
+bool ClientLightNode(uintptr_t nativeId)
+{
+    if (nativeId == 0)
+        return false;
+    for (uintptr_t id : g_nodes)
+        if (id == nativeId)
+            return true;
+    return false;
+}
+
+bool ClientLightPublishReady()
+{
+    return g_publishReady;
+}
+
+void NoteClientLightPublishReady(bool ready)
+{
+    g_publishReady = ready;
+}
+
+bool ClientLightCodeMatches()
+{
+    __try
+    {
+        return ClientLightCodeMatchesUnsafe();
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return false;
+    }
+}
+
+void PublishDuskwoodClientLights()
+{
+    if (!g_publishReady || g_stopped)
+        return;
+    __try
+    {
+        PublishUnsafe();
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        StopAfterFault();
+    }
+}
+
+void RefreshDuskwoodClientLights(void* scene)
+{
+    if (!g_publishReady || g_stopped || scene == nullptr)
+        return;
+    __try
+    {
+        RefreshUnsafe(reinterpret_cast<uintptr_t>(scene));
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        StopAfterFault();
+    }
+}
+
+void ReleaseDuskwoodClientLights(void* scene)
+{
+    if (!g_publishReady || g_stopped || scene == nullptr)
+        return;
+    __try
+    {
+        ReleaseUnsafe(reinterpret_cast<uintptr_t>(scene));
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        StopAfterFault();
+    }
+}

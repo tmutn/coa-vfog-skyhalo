@@ -1,5 +1,6 @@
 #include "map_lights.h"
 
+#include "client_lights.h"
 #include "log.h"
 
 #include <algorithm>
@@ -474,6 +475,8 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
         const MapLight& source = lights.lights[index];
         if (source.mapId < 0 || source.mapId != frame.mapId)
             continue;
+        if (ClientLightClaimed(index))
+            continue;
         const float radius = MapLightRuntimeRadius(source, upload);
         if (!(radius > 0.0f))
             continue;
@@ -508,6 +511,8 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
     for (uint32_t index = 0; index < lights.lights.size(); ++index)
     {
         if (seated[index])
+            continue;
+        if (ClientLightClaimed(index))
             continue;
         const MapLight& source = lights.lights[index];
         if (source.mapId < 0 || source.mapId != frame.mapId)

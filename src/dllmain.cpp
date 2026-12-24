@@ -61,6 +61,7 @@ void Attach(HMODULE module)
         PrepareAuthoredNoise();
         InstallTransparentFogHooks();
         EnableForeverLookOnHookedClient();
+        InstallDuskwoodClientLightHooks();
     }
     if (engineHooks && InstallWaterHooks())
         GlobalWaterData().Load(dir + "waterdata.bin");

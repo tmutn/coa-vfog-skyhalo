@@ -101,7 +101,8 @@ const FloatSetting kWaterFloatSettings[] = {
 
 const BoolSetting kBoolSettings[] = {
     {"GlowCompensation", &Config::glowCompensation}, {"LocalLights", &Config::localLights},
-    {"MapLights", &Config::mapLights},               {"GroundLive", &Config::groundLive},
+    {"MapLights", &Config::mapLights},               {"DuskwoodLights", &Config::duskwoodLights},
+    {"GroundLive", &Config::groundLive},
     {"InteriorAware", &Config::interiorAware},
     {"Underwater", &Config::underwater},             {"LiquidDepth", &Config::liquidDepth},
     {"SunMarker", &Config::sunMarker},

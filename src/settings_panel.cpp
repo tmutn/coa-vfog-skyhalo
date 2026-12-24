@@ -212,13 +212,19 @@ bool DrawLight(Config& c)
                       "Eight file lamps whose reach covers you are seated first, then sixteen whose reach still "
                       "meets the view. The nearest win, and turning does not reshuffle them. Lamps in the room you "
                       "are in take seats first. Indoor lamps stay unseated while you are outside. Live lights stay "
-                      "in the sixteen. Off: only the lights the client is already running.");
+                      "in the sixteen. A Duskwood lamp on the client list leaves these seats. Off: only the lights "
+                      "the client is already running.");
+    changed |= Toggle("Duskwood lights", c.duskwoodLights,
+                      "Duskwood file lamps join the client's point-light list, so characters, creatures, and the fog "
+                      "treat them as torches. Each model keeps the client's four nearest lights. Stormwind stays on "
+                      "the file seats and the light grid. Off: those lamps stay on the file seats only.");
     changed |= SliderInt("Radius seats", c.proximityLights, 0, 8,
                          "How many file lamps that cover you are seated before the sixteen view seats. 0 leaves "
                          "that set empty.");
     changed |= Slider("Map light intensity", c.mapLightIntensity, 0.0f, 4.0f, "%.2f",
                       "Brightness of file lamps in the fog. 1 matches a client light of the same colour. It does "
-                      "not change reach, which lamp is chosen, or the light grid.");
+                      "not change reach, which lamp is chosen, or the light grid. Duskwood lamps on the client list "
+                      "use Local light intensity instead.");
     changed |= Slider("Ground tint", c.groundTint, 0.0f, 2.0f, "%.2f",
                       "Multiplies the scene by a light grid around you. 0 leaves surfaces as the client drew them. "
                       "Each cell sums nearby lamp colours, wide and nearly flat, and stops at the ceiling. Cobbles, "

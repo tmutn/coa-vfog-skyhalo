@@ -1,5 +1,6 @@
 #include "hooks.h"
 
+#include "client_lights.h"
 #include "client_ripple_sprites.h"
 #include "config.h"
 #include "d3d9_wrap.h"
@@ -46,6 +47,8 @@ constexpr double kPercent = 100.0;
 
 uintptr_t g_worldRenderTarget = engine::kWorldRenderTarget;
 uintptr_t g_opaqueM2PassTarget = engine::kOpaqueM2PassTarget;
+uintptr_t g_lightGatherTarget = kClientLightGather;
+uintptr_t g_sceneReleaseTarget = kClientSceneRelease;
 uintptr_t g_liquidSurfaceTarget = engine::kLiquidSurfaceTarget;
 FogDevice* g_liquidDepthWriteDevice = nullptr;
 uintptr_t g_screenEffectsTarget = engine::kScreenEffectsTarget;
@@ -1224,6 +1227,21 @@ extern "C" void __cdecl vf_on_opaque_done()
     }
 }
 
+extern "C" void __cdecl vf_publish_duskwood_lights()
+{
+    PublishDuskwoodClientLights();
+}
+
+extern "C" void __cdecl vf_refresh_duskwood_lights(void* scene)
+{
+    RefreshDuskwoodClientLights(scene);
+}
+
+extern "C" void __cdecl vf_release_duskwood_lights(void* scene)
+{
+    ReleaseDuskwoodClientLights(scene);
+}
+
 extern "C" void __cdecl vf_on_world_done()
 {
     ForeverLookAtWorldDone();
@@ -1254,12 +1272,40 @@ __declspec(naked) static void WorldRenderThunk()
 __declspec(naked) static void OpaqueM2PassThunk()
 {
     __asm {
+        push ecx
+        call vf_publish_duskwood_lights
+        pop ecx
         push dword ptr [esp + 4]
         call dword ptr [g_opaqueM2PassTarget]
         pushad
         call vf_on_opaque_done
         popad
         ret 4
+    }
+}
+
+__declspec(naked) static void LightGatherThunk()
+{
+    __asm {
+        push ecx
+        push ecx
+        call vf_refresh_duskwood_lights
+        pop ecx
+        push dword ptr [esp + 4]
+        call dword ptr [g_lightGatherTarget]
+        ret 4
+    }
+}
+
+__declspec(naked) static void SceneReleaseThunk()
+{
+    __asm {
+        push ecx
+        push ecx
+        call vf_release_duskwood_lights
+        pop ecx
+        call dword ptr [g_sceneReleaseTarget]
+        ret
     }
 }
 
@@ -1524,6 +1570,35 @@ bool InstallEngineHooks()
                 static_cast<unsigned>(engine::kWorldRenderSite), static_cast<unsigned>(engine::kOpaqueM2PassSite),
                 static_cast<unsigned>(engine::kLiquidSurfaceSite),
                 static_cast<unsigned>(engine::kScreenEffectsSite), static_cast<unsigned>(engine::kWorldTextDrawSite));
+    return true;
+}
+
+bool InstallDuskwoodClientLightHooks()
+{
+    if (!ClientLightCodeMatches())
+    {
+        VF_LOG_ERROR("duskwood client lights left on the file seats: the register or remove code differs from the "
+                     "12340 client");
+        return false;
+    }
+    CallSite sites[kClientLightGatherSiteCount + 1];
+    for (uint32_t i = 0; i < kClientLightGatherSiteCount; ++i)
+        sites[i] = {kClientLightGatherSites[i], kClientLightGather, &LightGatherThunk};
+    sites[kClientLightGatherSiteCount] = {kClientSceneReleaseSite, kClientSceneRelease, &SceneReleaseThunk};
+    for (const CallSite& site : sites)
+    {
+        if (!SiteMatches(site.site, site.originalTarget))
+        {
+            VF_LOG_ERROR("duskwood client lights left on the file seats: call site 0x%08X differs from the 12340 "
+                         "client",
+                         static_cast<unsigned>(site.site));
+            return false;
+        }
+    }
+    if (!PatchCallSites(sites))
+        return false;
+    NoteClientLightPublishReady(true);
+    VF_LOG_INFO("duskwood client lights armed at six gathers and the scene release");
     return true;
 }
 
