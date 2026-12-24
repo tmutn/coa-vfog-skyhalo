@@ -144,26 +144,72 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     Check(kept == 2 && sawFile && !sawOurs && sawTorch && all == 3,
           "the grid keeps the file lamp and a real torch, and drops the linked client node");
 
-    Check(Config().duskwoodLights, "Duskwood lights default on");
+    const MapLight authored = DuskLamp(0, 0.0f, 0.0f, 0.0f, false);
+    float shadedColor[3] = {};
+    float shadedAttenuation[3] = {};
+    TorchedFileShading(authored.color, authored.attenuation, 1.0f, 1.0f, shadedColor, shadedAttenuation);
+    Check(shadedColor[0] == 1.0f && shadedColor[1] == 1.0f && shadedColor[2] == 1.0f &&
+              shadedAttenuation[0] == kMapLightAttenuation0 && shadedAttenuation[1] == kMapLightAttenuation1 &&
+              shadedAttenuation[2] == kMapLightAttenuation2,
+          "intensity 1 and reach 1 keep the file colour and falloff");
+    TorchedFileShading(authored.color, authored.attenuation, 2.0f, 1.0f, shadedColor, shadedAttenuation);
+    Check(shadedColor[0] == 2.0f && shadedAttenuation[1] == kMapLightAttenuation1 &&
+              shadedAttenuation[2] == kMapLightAttenuation2,
+          "torched file intensity scales the colour and leaves the falloff");
+    TorchedFileShading(authored.color, authored.attenuation, 1.0f, 2.0f, shadedColor, shadedAttenuation);
+    Check(shadedColor[0] == 1.0f && shadedAttenuation[0] == kMapLightAttenuation0 &&
+              shadedAttenuation[1] == kMapLightAttenuation1 / 2.0f &&
+              shadedAttenuation[2] == kMapLightAttenuation2 / 4.0f,
+          "torched file reach 2 stretches the falloff to twice the distance");
+    TorchedFileShading(authored.color, authored.attenuation, 0.0f, 0.25f, shadedColor, shadedAttenuation);
+    Check(shadedColor[0] == 0.0f && shadedAttenuation[1] == kMapLightAttenuation1 / 0.25f &&
+              shadedAttenuation[2] == kMapLightAttenuation2 / (0.25f * 0.25f),
+          "intensity 0 blacks the colour and reach 0.25 shortens the falloff");
+
+    Check(Config().torchedFileLights && Config().torchedFileIntensity == 1.0f && Config().torchedFileReach == 1.0f,
+          "torched file lights default on at intensity 1 and reach 1");
     Config tuned;
-    tuned.duskwoodLights = false;
-    Check(!SameFogSettings(Config(), tuned) && SettingChanges(Config(), tuned) == "DuskwoodLights 1 -> 0",
-          "Duskwood lights default on, discard fog history, and log the change");
+    tuned.torchedFileLights = false;
+    Check(!SameFogSettings(Config(), tuned) && SettingChanges(Config(), tuned) == "TorchedFileLights 1 -> 0",
+          "torched file lights default on, discard fog history, and log the change");
+    tuned = Config();
+    tuned.torchedFileIntensity = 2.0f;
+    Check(SettingChanges(Config(), tuned) == "TorchedFileIntensity 1 -> 2",
+          "torched file intensity logs its change");
+    tuned = Config();
+    tuned.torchedFileReach = 0.5f;
+    Check(SettingChanges(Config(), tuned) == "TorchedFileReach 1 -> 0.5", "torched file reach logs its change");
     const std::wstring duskIni = FullPath(outDir + L"\\duskwood-lights.ini");
-    Check(CopyFileW(shippedIni.c_str(), duskIni.c_str(), FALSE) != FALSE, "shipped ini copied for Duskwood lights");
+    Check(CopyFileW(shippedIni.c_str(), duskIni.c_str(), FALSE) != FALSE, "shipped ini copied for torched file lights");
     const std::string shipped = ReadText(shippedIni);
-    Check(shipped.find("DuskwoodLights=1") != std::string::npos, "the shipped ini documents DuskwoodLights=1");
+    Check(shipped.find("TorchedFileLights=1") != std::string::npos &&
+              shipped.find("TorchedFileIntensity=1") != std::string::npos &&
+              shipped.find("TorchedFileReach=1") != std::string::npos,
+          "the shipped ini documents the torched file light settings");
     ConfigStore store;
     store.Load(NarrowPath(duskIni));
-    Check(store.Get().duskwoodLights, "DuskwoodLights=1 stays on");
-    WritePrivateProfileStringW(L"CoAVolFog", L"DuskwoodLights", nullptr, duskIni.c_str());
+    Check(store.Get().torchedFileLights && store.Get().torchedFileIntensity == 1.0f &&
+              store.Get().torchedFileReach == 1.0f,
+          "TorchedFileLights=1 stays on at intensity 1 and reach 1");
+    WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileLights", nullptr, duskIni.c_str());
+    WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileIntensity", nullptr, duskIni.c_str());
+    WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileReach", nullptr, duskIni.c_str());
     store.Load(NarrowPath(duskIni));
-    Check(store.Get().duskwoodLights, "an absent DuskwoodLights key stays on");
-    WritePrivateProfileStringW(L"CoAVolFog", L"DuskwoodLights", L"0", duskIni.c_str());
+    Check(store.Get().torchedFileLights && store.Get().torchedFileIntensity == 1.0f &&
+              store.Get().torchedFileReach == 1.0f,
+          "absent torched file light keys stay on at intensity 1 and reach 1");
+    WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileLights", L"0", duskIni.c_str());
     store.Load(NarrowPath(duskIni));
-    Check(!store.Get().duskwoodLights, "DuskwoodLights=0 turns the client list off");
-    WritePrivateProfileStringW(L"CoAVolFog", L"DuskwoodLights", L"2", duskIni.c_str());
+    Check(!store.Get().torchedFileLights, "TorchedFileLights=0 turns the client list off");
+    WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileLights", L"2", duskIni.c_str());
+    WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileIntensity", L"9", duskIni.c_str());
+    WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileReach", L"9", duskIni.c_str());
     store.Load(NarrowPath(duskIni));
-    Check(store.Get().duskwoodLights, "DuskwoodLights=2 clamps on");
+    Check(store.Get().torchedFileLights && store.Get().torchedFileIntensity == 4.0f &&
+              store.Get().torchedFileReach == 2.0f,
+          "TorchedFileLights=2 clamps on, intensity 9 clamps to 4, and reach 9 clamps to 2");
+    WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileReach", L"0", duskIni.c_str());
+    store.Load(NarrowPath(duskIni));
+    Check(store.Get().torchedFileReach == 0.25f, "TorchedFileReach=0 clamps to 0.25");
     ClearDuskwoodClientState();
 }

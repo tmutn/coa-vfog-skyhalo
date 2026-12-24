@@ -108,7 +108,7 @@ void RememberClaims()
     if (linked == g_loggedLinked)
         return;
     g_loggedLinked = linked;
-    VF_LOG_INFO("duskwood client lights: %u linked", static_cast<unsigned>(linked));
+    VF_LOG_INFO("torched file lights: %u linked", static_cast<unsigned>(linked));
 }
 
 void UnlinkStillLinked()
@@ -141,26 +141,24 @@ void RetireAll(uintptr_t scene)
     const uint32_t linked = g_loggedLinked;
     FreeHeldNodes();
     if (linked != 0)
-        VF_LOG_INFO("duskwood client lights: 0 linked");
+        VF_LOG_INFO("torched file lights: 0 linked");
 }
 
-void FillNode(NativePointLight* node, const MapLight& source, uintptr_t scene, uint32_t stamp)
+void FillNode(NativePointLight* node, const MapLight& source, uintptr_t scene, uint32_t stamp, float intensity,
+              float reach)
 {
     std::memset(node, 0, sizeof(*node));
     node->scene = scene;
     node->frameStamp = stamp;
     node->type = kPointLightType;
     std::memcpy(node->position, source.position, sizeof(node->position));
-    std::memcpy(node->color, source.color, sizeof(node->color));
-    std::memcpy(node->attenuation, source.attenuation, sizeof(node->attenuation));
+    TorchedFileShading(source.color, source.attenuation, intensity, reach, node->color, node->attenuation);
     node->enabled = 1;
 }
 
 bool SameRecord(const NativePointLight* node, const MapLight& source)
 {
-    return std::memcmp(node->position, source.position, sizeof(node->position)) == 0 &&
-           std::memcmp(node->color, source.color, sizeof(node->color)) == 0 &&
-           std::memcmp(node->attenuation, source.attenuation, sizeof(node->attenuation)) == 0;
+    return std::memcmp(node->position, source.position, sizeof(node->position)) == 0;
 }
 
 void StopAfterFault()
@@ -174,7 +172,7 @@ void StopAfterFault()
     {
     }
     FreeHeldNodes();
-    VF_LOG_ERROR("duskwood client lights stopped after an exception; those lamps stay on the file seats");
+    VF_LOG_ERROR("torched file lights stopped after an exception; those lamps stay on the file seats");
 }
 
 bool ClientLightCodeMatchesUnsafe()
@@ -201,7 +199,7 @@ void PublishUnsafe()
         return;
     }
     const Config& cfg = GlobalConfig().Get();
-    if (!cfg.mapLights || !cfg.duskwoodLights)
+    if (!cfg.mapLights || !cfg.torchedFileLights)
     {
         if (!g_held.empty())
             RetireAll(scene);
@@ -261,7 +259,7 @@ void PublishUnsafe()
         auto* node = static_cast<NativePointLight*>(std::calloc(1, sizeof(NativePointLight)));
         if (node == nullptr)
             break;
-        FillNode(node, lights.lights[index], scene, stamp);
+        FillNode(node, lights.lights[index], scene, stamp, cfg.torchedFileIntensity, cfg.torchedFileReach);
         HeldClientLight held;
         held.fileIndex = index;
         held.node = node;
@@ -271,6 +269,13 @@ void PublishUnsafe()
             continue;
         std::free(node);
         g_held.pop_back();
+    }
+    for (HeldClientLight& held : g_held)
+    {
+        if (held.node == nullptr || held.fileIndex >= lights.lights.size())
+            continue;
+        TorchedFileShading(lights.lights[held.fileIndex].color, lights.lights[held.fileIndex].attenuation,
+                           cfg.torchedFileIntensity, cfg.torchedFileReach, held.node->color, held.node->attenuation);
     }
     RememberClaims();
 }
@@ -304,6 +309,26 @@ void ReleaseUnsafe(uintptr_t scene)
     else
         RetireAll(0);
 }
+}
+
+void TorchedFileShading(const float sourceColor[3], const float sourceAttenuation[3], float intensity, float reach,
+                        float color[3], float attenuation[3])
+{
+    const float scale = std::isfinite(intensity) && intensity > 0.0f ? intensity : 0.0f;
+    const float span = std::isfinite(reach) && reach > 0.0f ? reach : 1.0f;
+    const float spanSquared = span * span;
+    for (int channel = 0; channel < 3; ++channel)
+    {
+        const float authored = std::isfinite(sourceColor[channel]) ? sourceColor[channel] : 0.0f;
+        color[channel] = authored * scale;
+        const float falloff = std::isfinite(sourceAttenuation[channel]) ? sourceAttenuation[channel] : 0.0f;
+        if (channel == 0)
+            attenuation[channel] = falloff;
+        else if (channel == 1)
+            attenuation[channel] = falloff / span;
+        else
+            attenuation[channel] = falloff / spanSquared;
+    }
 }
 
 bool DuskwoodClientLamp(const MapLight& light, int mapId, const float camera[3])

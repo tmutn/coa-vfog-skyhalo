@@ -1575,7 +1575,7 @@ bool InstallDuskwoodClientLightHooks()
 {
     if (!ClientLightCodeMatches())
     {
-        VF_LOG_ERROR("duskwood client lights left on the file seats: the register or remove code differs from the "
+        VF_LOG_ERROR("torched file lights left on the file seats: the register or remove code differs from the "
                      "12340 client");
         return false;
     }
@@ -1587,7 +1587,7 @@ bool InstallDuskwoodClientLightHooks()
     {
         if (!SiteMatches(site.site, site.originalTarget))
         {
-            VF_LOG_ERROR("duskwood client lights left on the file seats: call site 0x%08X differs from the 12340 "
+            VF_LOG_ERROR("torched file lights left on the file seats: call site 0x%08X differs from the 12340 "
                          "client",
                          static_cast<unsigned>(site.site));
             return false;
@@ -1596,7 +1596,7 @@ bool InstallDuskwoodClientLightHooks()
     if (!PatchCallSites(sites))
         return false;
     NoteClientLightPublishReady(true);
-    VF_LOG_INFO("duskwood client lights armed at six gathers and the scene release");
+    VF_LOG_INFO("torched file lights armed at six gathers and the scene release");
     return true;
 }
 

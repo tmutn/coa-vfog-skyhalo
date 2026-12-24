@@ -43,7 +43,9 @@ struct Config
     float classicExposure = 1.0f;
     bool localLights = true;
     bool mapLights = false;
-    bool duskwoodLights = true;
+    bool torchedFileLights = true;
+    float torchedFileIntensity = 1.0f;
+    float torchedFileReach = 1.0f;
     float localLightIntensity = 1.0f;
     float localLightPhase = 0.3f;
     float mapLightIntensity = 1.0f;

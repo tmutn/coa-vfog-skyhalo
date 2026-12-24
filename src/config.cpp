@@ -70,6 +70,8 @@ const FloatSetting kFloatSettings[] = {
     {"LocalLightIntensity", &Config::localLightIntensity, 0.0f, 8.0f},
     {"LocalLightPhase", &Config::localLightPhase, -0.9f, 0.9f},
     {"MapLightIntensity", &Config::mapLightIntensity, 0.0f, 4.0f},
+    {"TorchedFileIntensity", &Config::torchedFileIntensity, 0.0f, 4.0f},
+    {"TorchedFileReach", &Config::torchedFileReach, 0.25f, 2.0f},
     {"GroundTint", &Config::groundTint, 0.0f, 2.0f},
     {"GroundCell", &Config::groundCell, 4.0f, 16.0f},
     {"GroundPool", &Config::groundPool, 0.25f, 2.0f},
@@ -101,7 +103,7 @@ const FloatSetting kWaterFloatSettings[] = {
 
 const BoolSetting kBoolSettings[] = {
     {"GlowCompensation", &Config::glowCompensation}, {"LocalLights", &Config::localLights},
-    {"MapLights", &Config::mapLights},               {"DuskwoodLights", &Config::duskwoodLights},
+    {"MapLights", &Config::mapLights},               {"TorchedFileLights", &Config::torchedFileLights},
     {"GroundLive", &Config::groundLive},
     {"InteriorAware", &Config::interiorAware},
     {"Underwater", &Config::underwater},             {"LiquidDepth", &Config::liquidDepth},

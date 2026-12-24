@@ -211,19 +211,27 @@ bool DrawLight(Config& c)
     changed |= Toggle("Map lights", c.mapLights,
                       "Eight file lamps whose reach covers you are seated first, then sixteen whose reach still "
                       "meets the view. The nearest win, and turning does not reshuffle them. Live lights stay "
-                      "in the sixteen. A Duskwood lamp on the client list leaves these seats. Off: only the lights "
-                      "the client is already running.");
-    changed |= Toggle("Duskwood lights", c.duskwoodLights,
+                      "in the sixteen. A torched file light on the client list leaves these seats. Off: only the "
+                      "lights the client is already running.");
+    changed |= Toggle("Torched file lights", c.torchedFileLights,
                       "Duskwood file lamps join the client's point-light list, so characters, creatures, and the fog "
                       "treat them as torches. Each model keeps the client's four nearest lights. Stormwind stays on "
                       "the file seats and the light grid. Off: those lamps stay on the file seats only.");
+    changed |= Slider("Torched file intensity", c.torchedFileIntensity, 0.0f, 4.0f, "%.2f",
+                      "Brightness of torched file lights. 1 keeps the file colour. This lights characters and "
+                      "creatures, and it scales the fog those lamps add. Local light intensity scales that fog "
+                      "again. It does not change which four lights a character keeps, or the light grid.");
+    changed |= Slider("Torched file reach", c.torchedFileReach, 0.25f, 2.0f, "%.2f",
+                      "How far torched file lights fall off. 1 keeps the file falloff. 2 stretches it to about "
+                      "twice the distance, on characters and in the fog. It does not change which four lights a "
+                      "character keeps, or the light grid.");
     changed |= SliderInt("Radius seats", c.proximityLights, 0, 8,
                          "How many file lamps that cover you are seated before the sixteen view seats. 0 leaves "
                          "that set empty.");
     changed |= Slider("Map light intensity", c.mapLightIntensity, 0.0f, 4.0f, "%.2f",
                       "Brightness of file lamps in the fog. 1 matches a client light of the same colour. It does "
-                      "not change reach, which lamp is chosen, or the light grid. Duskwood lamps on the client list "
-                      "use Local light intensity instead.");
+                      "not change reach, which lamp is chosen, or the light grid. Torched file lights use Torched file "
+                      "intensity, then Local light intensity, for the fog.");
     changed |= Slider("Ground tint", c.groundTint, 0.0f, 2.0f, "%.2f",
                       "Multiplies the scene by a light grid around you. 0 leaves surfaces as the client drew them. "
                       "Each cell sums nearby lamp colours, wide and nearly flat, and stops at the ceiling. Cobbles, "

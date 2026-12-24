@@ -22,6 +22,9 @@ constexpr uint32_t kClientLightGatherSiteCount =
 
 bool DuskwoodClientLamp(const MapLight& light, int mapId, const float camera[3]);
 
+void TorchedFileShading(const float sourceColor[3], const float sourceAttenuation[3], float intensity, float reach,
+                        float color[3], float attenuation[3]);
+
 void SetClientLightClaims(const uint8_t* claimed, uint32_t count);
 bool ClientLightClaimed(uint32_t index);
 
