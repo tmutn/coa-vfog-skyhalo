@@ -739,21 +739,23 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
         once = once && UploadedNative(onlyEight, static_cast<uintptr_t>(i));
     Check(once, "eight covering lamps fill the radius seats and are not copied into the regular seats");
 
-    FrameInputs crowded = MapView(0, 1000.0f);
+    FrameInputs fullSeats = MapView(0, 1000.0f);
     for (int i = 0; i < 16; ++i)
-        AddLiveTorch(crowded, 30.0f, static_cast<float>(i), 10.0f, 20.0f, static_cast<uintptr_t>(100 + i));
-    MapLightSet crowdLights;
+        AddLiveTorch(fullSeats, 30.0f, static_cast<float>(i), 10.0f, 20.0f, static_cast<uintptr_t>(100 + i));
+    MapLightSet fullSeatLights;
     for (int i = 0; i < 9; ++i)
-        crowdLights.lights.push_back(MapLamp(0, 0.0f, static_cast<float>(i), 0.0f, 40.0f));
-    MapLightHold crowdHold;
-    SelectNear(crowded, true, crowdLights, crowdHold, 8);
-    bool liveFull = crowded.localLights.pointLightCount == kMaxLocalPointLights &&
-                    crowded.localLights.mapLightCount == 8 && crowdHold.count == 0 && !UploadedNative(crowded, 8);
+        fullSeatLights.lights.push_back(MapLamp(0, 0.0f, static_cast<float>(i), 0.0f, 40.0f));
+    MapLightHold fullSeatHold;
+    SelectNear(fullSeats, true, fullSeatLights, fullSeatHold, 8);
+    bool seatsKept = fullSeats.localLights.pointLightCount == kMaxLocalPointLights &&
+                     fullSeats.localLights.mapLightCount == 8 && fullSeatHold.count == 0 &&
+                     !UploadedNative(fullSeats, 8);
     for (int i = 0; i < 16; ++i)
-        liveFull = liveFull && LiveNative(crowded, static_cast<uintptr_t>(100 + i));
+        seatsKept = seatsKept && LiveNative(fullSeats, static_cast<uintptr_t>(100 + i));
     for (int i = 0; i < 8; ++i)
-        liveFull = liveFull && UploadedNative(crowded, static_cast<uintptr_t>(i));
-    Check(liveFull, "sixteen live lights keep the regular seats, eight radius lamps still upload, and the ninth waits");
+        seatsKept = seatsKept && UploadedNative(fullSeats, static_cast<uintptr_t>(i));
+    Check(seatsKept, "sixteen live lights keep the regular seats, eight radius lamps still upload, and the ninth "
+                     "waits");
 
     FrameInputs outside = MapView(0, 1000.0f);
     MapLightSet indoorPosts;
@@ -799,15 +801,15 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     Check(missed.localLights.mapLightCount == 0 && missedHold.count == 0,
           "a lamp whose ball ends before the camera is left out of both sets");
 
-    FrameInputs behind = MapView(0, 1000.0f);
+    FrameInputs rearView = MapView(0, 1000.0f);
     for (int i = 0; i < 16; ++i)
-        AddLiveTorch(behind, 0.0f, 0.0f, 20.0f, 15.0f, static_cast<uintptr_t>(200 + i));
+        AddLiveTorch(rearView, 0.0f, 0.0f, 20.0f, 15.0f, static_cast<uintptr_t>(200 + i));
     MapLightSet rear;
     rear.lights.push_back(MapLamp(0, 0.0f, 0.0f, -10.0f, 40.0f));
     MapLightHold rearHold;
-    SelectNear(behind, true, rear, rearHold, 8);
-    Check(behind.localLights.pointLightCount == 17 && behind.localLights.mapLightCount == 1 &&
-              UploadedNative(behind, 0) && rearHold.count == 0,
+    SelectNear(rearView, true, rear, rearHold, 8);
+    Check(rearView.localLights.pointLightCount == 17 && rearView.localLights.mapLightCount == 1 &&
+              UploadedNative(rearView, 0) && rearHold.count == 0,
           "a lamp behind the camera whose reach covers the camera keeps a radius seat when the regular seats are full");
 
     FrameInputs blocked = MapView(0, 1000.0f);
