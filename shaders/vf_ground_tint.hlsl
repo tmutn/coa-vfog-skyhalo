@@ -38,7 +38,7 @@ float4 main(float2 copyPixel : VPOS) : COLOR0
     float2 worldPixel = ViewportOrigin() + copyPixel + 0.5;
     float raw = SampleClampedDepth(worldPixel);
     int count = (int)cGroundTintControl.x;
-    bool linear = cGroundTintControl.w > 0.5;
+    bool linearLight = cGroundTintControl.w > 0.5;
     [branch]
     if (count <= 0 || count > kLampCap || IsSky(raw) || BeyondFarClip(raw))
         return float4(scene, 1);
@@ -84,14 +84,14 @@ float4 main(float2 copyPixel : VPOS) : COLOR0
     if (amount <= 0)
         return float4(scene, 1);
 
-    float3 decoded = linear ? pow(max(scene, 0), 2.2) : max(scene, 0);
+    float3 decoded = linearLight ? pow(max(scene, 0), 2.2) : max(scene, 0);
     float3 added = min(max(sum, 0), kAddCeiling);
     float peak = max(decoded.r, max(decoded.g, decoded.b));
     float headroom = saturate(1.0 - peak);
     float lift = saturate(kBrightFloor + (1.0 - kBrightFloor) * headroom);
     float gain = min(1.0 + amount * kGain * lift, kGainCeiling);
     float3 lit = decoded * gain + added * headroom;
-    if (linear)
+    if (linearLight)
         lit = pow(max(lit, 0), 1.0 / 2.2);
     return float4(lit, 1);
 }
