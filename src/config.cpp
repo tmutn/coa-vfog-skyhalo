@@ -69,9 +69,7 @@ const FloatSetting kFloatSettings[] = {
     {"LocalLightIntensity", &Config::localLightIntensity, 0.0f, 8.0f},
     {"LocalLightPhase", &Config::localLightPhase, -0.9f, 0.9f},
     {"MapLightIntensity", &Config::mapLightIntensity, 0.0f, 4.0f},
-    {"ModelLightIntensity", &Config::modelLightIntensity, 0.0f, 4.0f},
-    {"ModelLightRange", &Config::modelLightRange, 1.0f, 40.0f},
-    {"SpillStrength", &Config::spillStrength, 0.0f, 2.0f},
+    {"GroundTint", &Config::groundTint, 0.0f, 2.0f},
     {"InteriorDensity", &Config::interiorDensity, 0.0f, 1.0f},
     {"InteriorFarFog", &Config::interiorFarFog, 0.0f, 1.0f},
     {"NoiseAmount", &Config::noiseAmount, 0.0f, 1.0f},
@@ -96,8 +94,7 @@ const FloatSetting kWaterFloatSettings[] = {
 
 const BoolSetting kBoolSettings[] = {
     {"GlowCompensation", &Config::glowCompensation}, {"LocalLights", &Config::localLights},
-    {"LocalLightSpill", &Config::localLightSpill},   {"MapLights", &Config::mapLights},
-    {"ModelLights", &Config::modelLights},           {"InteriorAware", &Config::interiorAware},
+    {"MapLights", &Config::mapLights},               {"InteriorAware", &Config::interiorAware},
     {"Underwater", &Config::underwater},             {"LiquidDepth", &Config::liquidDepth},
     {"SunMarker", &Config::sunMarker},
     {"Water", &Config::water},                       {"Multisampling", &Config::multisampling},

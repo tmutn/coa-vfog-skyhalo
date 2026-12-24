@@ -73,9 +73,6 @@ private:
     bool EnsureShaders(IDirect3DDevice9* dev);
     bool EnsureSplitComposites(IDirect3DDevice9* dev);
     void ReleaseSplitComposites();
-    bool EnsureLampSpill(IDirect3DDevice9* dev, UINT lowW, UINT lowH, UINT fullW, UINT fullH);
-    bool DrawLampSpill(IDirect3DDevice9* dev, IDirect3DTexture9* depthTexture, const float* localControl, bool linear,
-                       float spillStrength, UINT lowW, UINT lowH, UINT fullW, UINT fullH);
     IDirect3DPixelShader9* CompositeShader(const CompositeChoice& choice, bool splitSamples) const;
     void MarkSilhouetteSamples(IDirect3DDevice9* dev, IDirect3DSurface9* sampleDepth, const D3DVIEWPORT9& vp);
     void DrawSamplesMarked(IDirect3DDevice9* dev, DWORD marker, IDirect3DPixelShader9* shader, const float* side);
@@ -124,9 +121,6 @@ private:
     IDirect3DPixelShader9* m_noisySplitComposite[3] = {};
     IDirect3DPixelShader9* m_litSplitComposite[3] = {};
     bool m_splitCompositesUnavailable = false;
-    IDirect3DPixelShader9* m_lampSpill = nullptr;
-    IDirect3DPixelShader9* m_lampSpillApply = nullptr;
-    bool m_lampSpillUnavailable = false;
     IDirect3DPixelShader9* m_drawnMarch = nullptr;
     IDirect3DPixelShader9* m_drawnComposite = nullptr;
     IDirect3DPixelShader9* m_drawnSplitComposite = nullptr;
@@ -143,8 +137,6 @@ private:
     IDirect3DTexture9* m_historyDepth = nullptr;
     IDirect3DTexture9* m_rays[2] = {};
     IDirect3DTexture9* m_sceneCopy = nullptr;
-    IDirect3DTexture9* m_lampSpillTarget = nullptr;
-    IDirect3DTexture9* m_lampSpillScene = nullptr;
     IDirect3DTexture9* m_localLightData = nullptr;
     IDirect3DVolumeTexture9* m_densityNoise = nullptr;
     IDirect3DVolumeTexture9* m_authoredNoise = nullptr;
@@ -163,10 +155,6 @@ private:
     UINT m_rayH = 0;
     UINT m_sceneCopyW = 0;
     UINT m_sceneCopyH = 0;
-    UINT m_lampSpillLowW = 0;
-    UINT m_lampSpillLowH = 0;
-    UINT m_lampSpillFullW = 0;
-    UINT m_lampSpillFullH = 0;
     bool m_sceneCopyFailed = false;
     bool m_probeFailed = false;
 

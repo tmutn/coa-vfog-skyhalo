@@ -403,54 +403,18 @@ void CheckInteriorFogInputs()
           "LocalLightPhase defaults to 0.3, clamps to -0.9..0.9, discards fog history and logs its changes");
 }
 
-float SpillFalloff(float a0, float a1, float a2, float d)
+float LampFalloff(float a0, float a1, float a2, float d)
 {
     return 1.0f / (std::max(a0, 1.0f) + a1 * d + a2 * d * d);
 }
 
-float SpillBoundary(float radius, float d)
+float LampBoundary(float radius, float d)
 {
     return std::clamp((radius - d) * 4.0f / std::max(radius, 1.0e-3f), 0.0f, 1.0f);
 }
 
-float SpillIrradiance(float colour, float atten)
-{
-    return 0.5f * colour * atten;
-}
-
-constexpr float kSurfaceAdd = 0.40f;
-constexpr float kAddCeiling = 0.22f;
-constexpr float kDiffuseScale = 0.50f;
-constexpr float kDiffuseCeiling = 1.35f;
-constexpr float kWarmth = 0.28f;
 constexpr float kLocalLightFogGain = 40.0f;
 constexpr float kLocalLightFogDensityCap = 0.002f;
-
-float SpillHeadroom(float peak)
-{
-    const float room = std::clamp(1.0f - peak, 0.0f, 1.0f);
-    return room * room;
-}
-
-float SpillMixed(float spillChannel, float amount)
-{
-    return (1.0f - kWarmth) * amount + kWarmth * spillChannel;
-}
-
-float SpillGain(float amount, float peak, float strength = 1.0f)
-{
-    return std::min(1.0f + amount * kDiffuseScale * strength * SpillHeadroom(peak), kDiffuseCeiling);
-}
-
-float SpillAdded(float spillChannel, float amount, float peak, float strength = 1.0f)
-{
-    return std::min(SpillMixed(spillChannel, amount) * kSurfaceAdd * strength, kAddCeiling) * SpillHeadroom(peak);
-}
-
-float SpillLit(float channel, float spillChannel, float amount, float peak, float strength = 1.0f)
-{
-    return channel * SpillGain(amount, peak, strength) + SpillAdded(spillChannel, amount, peak, strength);
-}
 
 float LampPhase(float cosAngle)
 {
@@ -473,17 +437,11 @@ float LampPassRed(float density, float yards)
     {
         const float t = start + static_cast<float>(i) * step;
         const float d = std::sqrt(t * t + yards * yards);
-        const float falloff = SpillFalloff(0.0f, 0.7f, 0.03f, d);
-        const float boundary = SpillBoundary(40.0f, d);
+        const float falloff = LampFalloff(0.0f, 0.7f, 0.03f, d);
+        const float boundary = LampBoundary(40.0f, d);
         red += colour * falloff * boundary * LampPhase(-t / d) * lampDensity * kLocalLightFogGain * step;
     }
     return red;
-}
-
-float MapTorchSpill(float fileChannel, float yards)
-{
-    const float falloff = SpillFalloff(0.0f, 0.7f, 0.03f, yards) * SpillBoundary(40.0f, yards);
-    return SpillIrradiance(std::pow(fileChannel, 2.2f), falloff);
 }
 
 std::wstring TreeBesideShippedIni(const std::wstring& shippedIni, const wchar_t* folder, const wchar_t* file)
@@ -508,124 +466,13 @@ std::wstring SourceBesideShippedIni(const std::wstring& shippedIni, const wchar_
     return TreeBesideShippedIni(shippedIni, L"src", file);
 }
 
-bool SpillShaderContains(const std::string& text, const char* needle)
+bool TextContains(const std::string& text, const char* needle)
 {
     return !text.empty() && text.find(needle) != std::string::npos;
 }
 
-bool SpillShaderOmits(const std::string& text, const char* needle)
+void CheckLocalLightFog(const std::wstring& shippedIni)
 {
-    return !text.empty() && text.find(needle) == std::string::npos;
-}
-
-void CheckLocalLightSpill(const std::wstring& outDir, const std::wstring& shippedIni)
-{
-    Check(!Config().localLightSpill && Config().spillStrength == 1.0f, "lamp spill defaults off at strength 1");
-    const std::string shippedText = ReadText(shippedIni);
-    Check(shippedText.find("LocalLightSpill=0") != std::string::npos &&
-              shippedText.find("SpillStrength=1") != std::string::npos &&
-              shippedText.find("LocalLightOcclusion") == std::string::npos,
-          "the shipped ini documents LocalLightSpill=0, SpillStrength=1, and has no occlusion key");
-
-    const std::wstring spillIni = FullPath(outDir + L"\\lamp-spill.ini");
-    Check(CopyFileW(shippedIni.c_str(), spillIni.c_str(), FALSE) != FALSE, "shipped CoAVolFog.ini copied for lamp spill");
-    ConfigStore documented;
-    documented.Load(NarrowPath(spillIni));
-    Check(!documented.Get().localLightSpill, "LocalLightSpill=0 stays off");
-    WritePrivateProfileStringW(L"CoAVolFog", L"LocalLightSpill", nullptr, spillIni.c_str());
-    documented.Load(NarrowPath(spillIni));
-    Check(!documented.Get().localLightSpill, "an absent LocalLightSpill key stays off");
-    WritePrivateProfileStringW(L"CoAVolFog", L"LocalLightSpill", L"2", spillIni.c_str());
-    documented.Load(NarrowPath(spillIni));
-    Check(documented.Get().localLightSpill, "LocalLightSpill=2 clamps on");
-    Check(documented.Get().spillStrength == 1.0f, "SpillStrength=1 stays 1");
-    WritePrivateProfileStringW(L"CoAVolFog", L"SpillStrength", nullptr, spillIni.c_str());
-    documented.Load(NarrowPath(spillIni));
-    Check(documented.Get().spillStrength == 1.0f, "an absent SpillStrength key stays 1");
-    WritePrivateProfileStringW(L"CoAVolFog", L"SpillStrength", L"9", spillIni.c_str());
-    documented.Load(NarrowPath(spillIni));
-    Check(documented.Get().spillStrength == 2.0f, "SpillStrength=9 clamps to 2");
-
-    const std::wstring occlusionIni = FullPath(outDir + L"\\lamp-occlusion.ini");
-    Check(CopyFileW(shippedIni.c_str(), occlusionIni.c_str(), FALSE) != FALSE,
-          "shipped CoAVolFog.ini copied for the removed occlusion key");
-    ConfigStore occlusion;
-    occlusion.Load(NarrowPath(occlusionIni));
-    const Config beforeOcclusion = occlusion.Get();
-    WritePrivateProfileStringW(L"CoAVolFog", L"LocalLightOcclusion", L"1", occlusionIni.c_str());
-    occlusion.Load(NarrowPath(occlusionIni));
-    Check(!occlusion.Get().localLightSpill && SettingChanges(beforeOcclusion, occlusion.Get()).empty(),
-          "LocalLightOcclusion does not enable lamp spill and is not a setting change");
-
-    Config off;
-    Config on = off;
-    on.localLightSpill = true;
-    Check(!SameFogSettings(off, on) && SettingChanges(off, on) == "LocalLightSpill 0 -> 1",
-          "lamp spill discards fog history and logs LocalLightSpill 0 -> 1");
-    Config stronger;
-    stronger.spillStrength = 1.5f;
-    Check(!SameFogSettings(Config(), stronger) && SettingChanges(Config(), stronger) == "SpillStrength 1 -> 1.5",
-          "SpillStrength defaults to 1, discards fog history and logs its change");
-
-    const float atOrigin = SpillFalloff(1.0f, 0.0f, 0.0f, 0.0f) * SpillBoundary(10.0f, 0.0f);
-    const float atCutoff = SpillFalloff(1.0f, 0.0f, 0.0f, 10.0f) * SpillBoundary(10.0f, 10.0f);
-    const float pastCutoff = SpillFalloff(1.0f, 0.0f, 0.0f, 11.0f) * SpillBoundary(10.0f, 11.0f);
-    const float insideEdge = SpillFalloff(1.0f, 0.0f, 0.0f, 9.0f) * SpillBoundary(10.0f, 9.0f);
-    const float quadratic = SpillFalloff(1.0f, 0.0f, 1.0f, 2.0f) * SpillBoundary(10.0f, 2.0f);
-    const float mapCore = SpillFalloff(0.0f, 0.7f, 0.03f, 0.0f);
-    const float mapTwoYards = SpillFalloff(0.0f, 0.7f, 0.03f, 2.0f);
-    Check(LocalNear(atOrigin, 1.0f) && atCutoff == 0.0f && pastCutoff == 0.0f && LocalNear(insideEdge, 0.4f) &&
-              LocalNear(quadratic, 0.2f),
-          "lamp spill attenuation is falloff times the cutoff boundary and is zero past the radius");
-    Check(LocalNear(mapCore, 1.0f) && LocalNear(mapTwoYards, 0.3968254f) && mapTwoYards < 0.5f,
-          "a map lamp falls off immediately and is under half strength at two yards");
-    const float storedRed = SpillIrradiance(1.0f, 1.0f);
-    const float storedGreen = SpillIrradiance(0.8f, 1.0f);
-    const float storedBlue = SpillIrradiance(0.2f, 1.0f);
-    Check(LocalNear(storedRed, 0.5f) && LocalNear(storedGreen, 0.4f) && LocalNear(storedBlue, 0.1f),
-          "stored spill for colour (1, 0.8, 0.2) at attenuation 1 is (0.5, 0.4, 0.1)");
-    const float spillRed = 0.50f;
-    const float spillGreen = 0.23f;
-    const float spillBlue = 0.05f;
-    const float spillAmount = 0.50f;
-    const float bardingRed = SpillLit(0.06f, spillRed, spillAmount, 0.10f);
-    const float bardingGreen = SpillLit(0.05f, spillGreen, spillAmount, 0.10f);
-    const float bardingBlue = SpillLit(0.10f, spillBlue, spillAmount, 0.10f);
-    const float strapRed = SpillLit(0.16f, spillRed, spillAmount, 0.18f);
-    const float strapGreen = SpillLit(0.13f, spillGreen, spillAmount, 0.18f);
-    const float strapBlue = SpillLit(0.18f, spillBlue, spillAmount, 0.18f);
-    const float cloakRed = SpillLit(0.35f, spillRed, spillAmount, 0.35f);
-    const float cloakGreen = SpillLit(0.08f, spillGreen, spillAmount, 0.35f);
-    const float cloakBlue = SpillLit(0.06f, spillBlue, spillAmount, 0.35f);
-    const float cobbleRed = SpillLit(0.34f, spillRed, spillAmount, 0.34f);
-    const float cobbleGreen = SpillLit(0.33f, spillGreen, spillAmount, 0.34f);
-    const float cobbleBlue = SpillLit(0.31f, spillBlue, spillAmount, 0.34f);
-    const float crushed = SpillLit(0.001f, spillRed, spillAmount, 0.001f);
-    const float brightCard = SpillLit(0.95f, spillGreen, spillAmount, 0.95f);
-    const float feetSpill = MapTorchSpill(0.876f, 0.3f);
-    const float fiveSpill = MapTorchSpill(0.876f, 5.0f);
-    const float feetLit = SpillLit(0.02f, feetSpill, feetSpill, 0.02f);
-    const float fiveLit = SpillLit(0.02f, fiveSpill, fiveSpill, 0.02f);
-    const float stackSpill = 4.0f * fiveSpill;
-    const float stackedCobble = SpillLit(0.34f, stackSpill, stackSpill, 0.34f);
-    Check(bardingBlue > bardingRed && bardingBlue > bardingGreen,
-          "dark blue barding stays blue under a strong lamp");
-    Check(strapRed > bardingRed && strapGreen > bardingGreen && strapBlue > bardingBlue,
-          "a brighter strap stays above the barding on every channel");
-    Check(cloakRed > cloakGreen && cloakRed > cloakBlue, "a red cloak stays red under a strong lamp");
-    Check(cobbleRed > cobbleGreen && cobbleGreen > cobbleBlue && cobbleRed < cobbleBlue * 1.4f && cobbleRed < 0.70f &&
-              cobbleGreen < 0.70f && cobbleBlue < 0.70f,
-          "a grey cobble stays grey, warms, and stays under 0.70");
-    Check(crushed > 0.05f && crushed < 0.25f, "a crushed-black pixel takes a little lamp light and stays under 0.25");
-    Check(brightCard > 0.95f && brightCard - 0.95f < 0.01f, "a bright glow card stays within 0.01 of itself");
-    Check(feetLit > 0.10f && feetLit < 0.20f && fiveLit > 0.04f && fiveLit < 0.08f,
-          "one map torch lights a night pixel at its post and only slightly at five yards");
-    Check(stackedCobble < 0.55f, "four map torches at five yards leave a grey cobble under 0.55");
-    Check(SpillLit(0.34f, spillRed, spillAmount, 0.34f, 0.0f) == 0.34f, "SpillStrength 0 leaves the texel alone");
-    Check(SpillAdded(spillRed, spillAmount, 0.0f, 4.0f) == kAddCeiling,
-          "a high SpillStrength still stops the add at the ceiling");
-    Check(SpillGain(4.0f, 0.0f) == kDiffuseCeiling, "surface gain caps at the diffuse ceiling");
-
     const float duskNear = LampPassRed(0.00380f, 1.0f);
     const float dusk = LampPassRed(0.00380f, 3.0f);
     const float stormwind = LampPassRed(0.00130f, 3.0f);
@@ -637,46 +484,13 @@ void CheckLocalLightSpill(const std::wstring& outDir, const std::wstring& shippe
     Check(std::fabs(midnight - dusk) < 1.0e-4f,
           "Darkshire midnight is thicker than the cap, so it matches the capped halo");
 
-    const std::wstring lightShaderPath = ShaderBesideShippedIni(shippedIni, L"vf_local_lights.hlsli");
-    const std::wstring fitPath = SourceBesideShippedIni(shippedIni, L"transparent_fog.cpp");
-    const std::string spillShader = ReadText(ShaderBesideShippedIni(shippedIni, L"vf_lamp_spill.hlsl"));
-    const std::string applyShader = ReadText(ShaderBesideShippedIni(shippedIni, L"vf_lamp_spill_apply.hlsl"));
-    const std::string lightShader = ReadText(lightShaderPath);
-    const std::string fitSource = ReadText(fitPath);
-    Check(SpillShaderContains(spillShader, "static const float kSpillScale = 0.5;") &&
-              SpillShaderContains(spillShader, "sum += colour * (falloff * boundary);") &&
-              SpillShaderContains(spillShader,
-                                   "float falloff = 1 / (max(attenuation.x, 1) + attenuation.y * d + "
-                                   "attenuation.z * d * d);") &&
-              SpillShaderContains(spillShader, "return float4(kSpillScale * sum, 1);") &&
-              SpillShaderOmits(spillShader, "kFaceScale") && SpillShaderOmits(spillShader, "sSceneBeforeFog") &&
-              SpillShaderOmits(spillShader, "darkness") && SpillShaderOmits(spillShader, "shade") &&
-              SpillShaderOmits(spillShader, "peak") && SpillShaderOmits(spillShader, "normalize(cross"),
-          "the half-res spill shader stores kSpillScale * sum and does not bake facing, darkness or a scene sample");
-    Check(SpillShaderContains(applyShader, "static const float kSurfaceAdd = 0.40;") &&
-              SpillShaderContains(applyShader, "static const float kAddCeiling = 0.22;") &&
-              SpillShaderContains(applyShader, "static const float kDiffuseScale = 0.50;") &&
-              SpillShaderContains(applyShader, "static const float kDiffuseCeiling = 1.35;") &&
-              SpillShaderContains(applyShader, "static const float kWarmth = 0.28;") &&
-              SpillShaderContains(applyShader, "pow(max(scene, 0), 2.2)") &&
-              SpillShaderContains(applyShader, "float3 mixed = lerp(amount.xxx, spill, kWarmth);") &&
-              SpillShaderContains(applyShader,
-                                   "float3 added = min(mixed * kSurfaceAdd * cLocalLightControl.y, kAddCeiling) * "
-                                   "headroom;") &&
-              SpillShaderContains(applyShader,
-                                   "float3 gain = min(1.0 + amount * kDiffuseScale * cLocalLightControl.y * headroom, "
-                                   "kDiffuseCeiling);") &&
-              SpillShaderContains(applyShader, "float3 lit = decoded * gain + added;") &&
-              SpillShaderContains(applyShader, "pow(max(lit, 0), 1.0 / 2.2)") &&
-              SpillShaderOmits(applyShader, "kSurfaceLift") && SpillShaderOmits(applyShader, "kSurfaceLiftMax") &&
-              SpillShaderOmits(applyShader, "emitted") && SpillShaderOmits(applyShader, "shade * spill") &&
-              SpillShaderOmits(applyShader, "kFaceScale"),
-          "the apply shader adds a capped warm lamp light and a small lift of the texel colour");
-    Check(SpillShaderContains(lightShader, "static const float kLocalLightFogGain = 40.0;") &&
-              SpillShaderContains(lightShader, "static const float kLocalLightFogDensityCap = 0.002;") &&
-              SpillShaderContains(fitSource, "constexpr float kLocalLightFogGain = 40.0f;") &&
-              SpillShaderContains(fitSource, "constexpr float kLocalLightFogDensityCap = 0.002f;") &&
-              SpillShaderContains(fitSource, "kLocalLightFogDensityCap") &&
-              SpillShaderContains(fitSource, "scattering * kLocalLightFogGain"),
+    const std::string lightShader = ReadText(ShaderBesideShippedIni(shippedIni, L"vf_local_lights.hlsli"));
+    const std::string fitSource = ReadText(SourceBesideShippedIni(shippedIni, L"transparent_fog.cpp"));
+    Check(TextContains(lightShader, "static const float kLocalLightFogGain = 40.0;") &&
+              TextContains(lightShader, "static const float kLocalLightFogDensityCap = 0.002;") &&
+              TextContains(fitSource, "constexpr float kLocalLightFogGain = 40.0f;") &&
+              TextContains(fitSource, "constexpr float kLocalLightFogDensityCap = 0.002f;") &&
+              TextContains(fitSource, "kLocalLightFogDensityCap") &&
+              TextContains(fitSource, "scattering * kLocalLightFogGain"),
           "lamp fog gain 40 and density cap 0.002 are the march and the transparent fit");
 }

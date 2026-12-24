@@ -10,7 +10,7 @@
 #include "log.h"
 #include "live_light_release.h"
 #include "map_lights.h"
-#include "model_lights.h"
+#include "ground_tint.h"
 #include "msaa_depth.h"
 #include "noise_volume.h"
 #include "water_contacts.h"
@@ -1789,7 +1789,7 @@ void CheckSettingsWindowKeepsItsSize(Harness& h, const PanelRect& expected, cons
 #include "local_lights_checks.h"
 #include "live_light_release_checks.h"
 #include "map_lights_checks.h"
-#include "model_lights_checks.h"
+#include "ground_tint_checks.h"
 #include "noise_variation_checks.h"
 #include "classic_phase_checks.h"
 #include "march_layer_checks.h"
@@ -1893,9 +1893,9 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     water_data_checks::CheckWaterData(outDir, waterDataPath);
     water_settings_checks::CheckWaterSettings(outDir, FullPath(iniPath));
     transparent_fog_checks::CheckTransparentFogSetting(outDir, FullPath(iniPath));
-    CheckLocalLightSpill(outDir, FullPath(iniPath));
+    CheckLocalLightFog(FullPath(iniPath));
     CheckMapLights(outDir, FullPath(iniPath));
-    CheckModelLights(outDir, FullPath(iniPath));
+    CheckGroundTint(outDir, FullPath(iniPath));
 
     if (cpuOnly)
     {

@@ -5,11 +5,11 @@
 #include "d3d9_wrap.h"
 #include "engine.h"
 #include "fog_model.h"
+#include "ground_tint.h"
 #include "forever_look.h"
 #include "live_light_release.h"
 #include "log.h"
 #include "map_lights.h"
-#include "model_lights.h"
 #include "transparent_fog.h"
 #include "water_classify.h"
 #include "water_renderer.h"
@@ -540,7 +540,6 @@ MapLightHold g_mapLightHold;
 WorldFogInputs ReadWorldFogInputs(const Config& cfg)
 {
     WorldFogInputs world = {};
-    ReleaseHeldModelLights();
     if (!cfg.localLights)
         ResetLiveLightTracks();
     const PointLightUpload upload = LocalLightUpload(cfg);
@@ -551,8 +550,6 @@ WorldFogInputs ReadWorldFogInputs(const Config& cfg)
     if (world.valid)
         SelectSharedPointLights(world.in, cfg.localLights, cfg.mapLights, GlobalMapLights(), MapLightUpload(cfg),
                                 g_mapLightHold);
-    PublishSeatedModelLights(world.in.localLights, world.in.camPos, cfg.modelLights, cfg.modelLightIntensity,
-                             cfg.modelLightRange);
     if (g_stockFogPushed)
         UseClientFogRangeInsteadOfPushed(world.in);
     UseDeliveredGlow(world.in);
@@ -1535,6 +1532,7 @@ bool InstallEngineHooks()
                 static_cast<unsigned>(engine::kWorldRenderSite), static_cast<unsigned>(engine::kOpaqueM2PassSite),
                 static_cast<unsigned>(engine::kLiquidSurfaceSite),
                 static_cast<unsigned>(engine::kScreenEffectsSite), static_cast<unsigned>(engine::kWorldTextDrawSite));
+    InstallGroundTintHooks();
     return true;
 }
 

@@ -43,8 +43,6 @@
 #include "ps_split_composite_mid.h"
 #include "ps_temporal.h"
 #include "ps_history_depth.h"
-#include "ps_lamp_spill.h"
-#include "ps_lamp_spill_apply.h"
 #include "vs_fullscreen.h"
 
 #include <algorithm>
@@ -165,20 +163,6 @@ void SetTarget(IDirect3DDevice9* dev, IDirect3DTexture9* tex)
         dev->SetRenderTarget(0, surface);
         surface->Release();
     }
-}
-
-void BeginSpillDraw(IDirect3DDevice9* dev, IDirect3DTexture9* tex, UINT w, UINT h)
-{
-    SetTarget(dev, tex);
-    D3DVIEWPORT9 view = {0, 0, w, h, 0.0f, 1.0f};
-    dev->SetViewport(&view);
-    RECT rect = {0, 0, static_cast<LONG>(w), static_cast<LONG>(h)};
-    dev->SetScissorRect(&rect);
-    dev->SetRenderState(D3DRS_SCISSORTESTENABLE, TRUE);
-    dev->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
-    dev->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
-    dev->SetRenderState(D3DRS_COLORWRITEENABLE,
-                        D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE);
 }
 
 void Normalize3(float* v)
@@ -398,8 +382,6 @@ void Renderer::ReleaseDefaultPool()
     SafeRelease(m_rays[0]);
     SafeRelease(m_rays[1]);
     SafeRelease(m_sceneCopy);
-    SafeRelease(m_lampSpillTarget);
-    SafeRelease(m_lampSpillScene);
     SafeRelease(m_localLightData);
     SafeRelease(m_densityNoise);
     SafeRelease(m_authoredNoise);
@@ -412,7 +394,6 @@ void Renderer::ReleaseDefaultPool()
     SafeRelease(m_state);
     m_lowW = m_lowH = m_rayW = m_rayH = 0;
     m_sceneCopyW = m_sceneCopyH = 0;
-    m_lampSpillLowW = m_lampSpillLowH = m_lampSpillFullW = m_lampSpillFullH = 0;
     m_sceneCopyFailed = false;
     m_probeFailed = false;
     m_historyValid = false;
@@ -446,9 +427,6 @@ void Renderer::ReleaseAll()
         SafeRelease(ps);
     ReleaseSplitComposites();
     m_splitCompositesUnavailable = false;
-    SafeRelease(m_lampSpill);
-    SafeRelease(m_lampSpillApply);
-    m_lampSpillUnavailable = false;
     SafeRelease(m_rayMask);
     SafeRelease(m_rayBlur);
     SafeRelease(m_rayComposite);
@@ -675,87 +653,6 @@ bool Renderer::EnsureSplitComposites(IDirect3DDevice9* dev)
                      static_cast<unsigned long>(result));
     }
     return false;
-}
-
-bool Renderer::EnsureLampSpill(IDirect3DDevice9* dev, UINT lowW, UINT lowH, UINT fullW, UINT fullH)
-{
-    if (m_lampSpillUnavailable)
-        return false;
-    if (!m_lampSpill || !m_lampSpillApply)
-    {
-        SafeRelease(m_lampSpill);
-        SafeRelease(m_lampSpillApply);
-        HRESULT result = dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_ps_lamp_spill), &m_lampSpill);
-        if (SUCCEEDED(result))
-            result = dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_ps_lamp_spill_apply), &m_lampSpillApply);
-        if (FAILED(result))
-        {
-            SafeRelease(m_lampSpill);
-            SafeRelease(m_lampSpillApply);
-            if (dev->TestCooperativeLevel() == D3D_OK)
-            {
-                m_lampSpillUnavailable = true;
-                VF_LOG_ERROR("lamp spill shaders could not be created (HRESULT 0x%08lX); LocalLightSpill stays off",
-                             static_cast<unsigned long>(result));
-            }
-            return false;
-        }
-    }
-    if (m_lampSpillTarget && m_lampSpillScene && m_lampSpillLowW == lowW && m_lampSpillLowH == lowH &&
-        m_lampSpillFullW == fullW && m_lampSpillFullH == fullH)
-        return true;
-    SafeRelease(m_lampSpillTarget);
-    SafeRelease(m_lampSpillScene);
-    m_lampSpillLowW = m_lampSpillLowH = m_lampSpillFullW = m_lampSpillFullH = 0;
-    D3DSURFACE_DESC desc = {};
-    if (!m_sceneCopy || FAILED(m_sceneCopy->GetLevelDesc(0, &desc)))
-        return false;
-    const bool created = CreateTarget(dev, lowW, lowH, D3DFMT_A16B16G16R16F, &m_lampSpillTarget) &&
-                         CreateTarget(dev, fullW, fullH, desc.Format, &m_lampSpillScene);
-    if (!created)
-    {
-        SafeRelease(m_lampSpillTarget);
-        SafeRelease(m_lampSpillScene);
-        if (dev->TestCooperativeLevel() == D3D_OK)
-        {
-            m_lampSpillUnavailable = true;
-            VF_LOG_ERROR("lamp spill targets could not be created; LocalLightSpill stays off");
-        }
-        return false;
-    }
-    m_lampSpillLowW = lowW;
-    m_lampSpillLowH = lowH;
-    m_lampSpillFullW = fullW;
-    m_lampSpillFullH = fullH;
-    return true;
-}
-
-bool Renderer::DrawLampSpill(IDirect3DDevice9* dev, IDirect3DTexture9* depthTexture, const float* localControl,
-                             bool linear, float spillStrength, UINT lowW, UINT lowH, UINT fullW, UINT fullH)
-{
-    if (!EnsureLampSpill(dev, lowW, lowH, fullW, fullH))
-        return false;
-    const Float4 spillControl = {localControl[0], spillStrength, localControl[2], linear ? 1.0f : 0.0f};
-    dev->SetPixelShaderConstantF(53, &spillControl.x, 1);
-
-    BeginSpillDraw(dev, m_lampSpillTarget, lowW, lowH);
-    dev->SetPixelShader(m_lampSpill);
-    BindTexture(dev, 0, depthTexture, false);
-    BindTexture(dev, 3, m_sceneCopy, false);
-    BindTexture(dev, 8, m_localLightData, false);
-    DrawFullscreenTriangle(dev);
-
-    BeginSpillDraw(dev, m_lampSpillScene, fullW, fullH);
-    dev->SetPixelShader(m_lampSpillApply);
-    BindTexture(dev, 0, depthTexture, false);
-    BindTexture(dev, 3, m_sceneCopy, false);
-    BindTexture(dev, 5, m_lampSpillTarget, false);
-    DrawFullscreenTriangle(dev);
-
-    dev->SetPixelShaderConstantF(53, localControl, 1);
-    BindTexture(dev, 5, nullptr, false);
-    BindTexture(dev, 8, m_localLightData, false);
-    return true;
 }
 
 IDirect3DPixelShader9* Renderer::CompositeShader(const CompositeChoice& choice, bool splitSamples) const
@@ -1571,12 +1468,6 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
         VF_LOG_INFO("fog blend: %s", FogBlendName(blend));
     }
 
-    IDirect3DTexture9* sceneForComposite = m_sceneCopy;
-    if (sceneBlend && pointLightCount > 0 && cfg.localLightSpill && cfg.debugView == 0 &&
-        DrawLampSpill(dev, depthTexture, &localControl.x, fog.linear, cfg.spillStrength, lowW, lowH, vp.Width,
-                      vp.Height))
-        sceneForComposite = m_lampSpillScene;
-
     const RECT world = ViewportRect(vp);
     dev->SetRenderTarget(0, target);
     dev->SetViewport(&vp);
@@ -1608,7 +1499,7 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
     BindTexture(dev, 0, depthTexture, false);
     BindTexture(dev, 1, fogResult, false);
     BindTexture(dev, 2, m_rays[1], true);
-    BindTexture(dev, 3, sceneBlend ? sceneForComposite : nullptr, false);
+    BindTexture(dev, 3, sceneBlend ? m_sceneCopy : nullptr, false);
     BindTexture(dev, 4, m_marchTarget, false);
     if (splitSamples)
         DrawCompositeBySampleDepth(dev, depth.bound, vp, compositeChoice, sceneBlend);

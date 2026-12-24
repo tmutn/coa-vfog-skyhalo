@@ -91,8 +91,6 @@ vf_shader(ps_ray_mask vf_ray_mask.hlsl ps_3_0)
 vf_shader(ps_ray_blur vf_ray_blur.hlsl ps_3_0)
 vf_shader(ps_ray_composite vf_ray_composite.hlsl ps_3_0 /DSTEPS=16 /DLOCAL_LIGHTS=0)
 vf_shader(ps_probe vf_probe.hlsl ps_3_0)
-vf_shader(ps_lamp_spill vf_lamp_spill.hlsl ps_3_0)
-vf_shader(ps_lamp_spill_apply vf_lamp_spill_apply.hlsl ps_3_0)
 vf_shader(ps_depth_check vf_depth_check.hlsl ps_3_0)
 vf_shader(ps_grade vp_grade.hlsl ps_3_0)
 vf_shader(vs_client_m2_fog ../tests/shaders/client_m2_fog_vs.hlsl vs_3_0)
@@ -136,12 +134,12 @@ add_library(CoAVolFog SHARED
     src/fog_data.cpp
     src/fog_model.cpp
     src/forever_look.cpp
+    src/ground_tint.cpp
     src/gpu_timing.cpp
     src/grading_renderer.cpp
     src/hooks.cpp
     src/log.cpp
     src/map_lights.cpp
-    src/model_lights.cpp
     src/msaa_depth.cpp
     src/noise_volume.cpp
     src/overlay.cpp
@@ -167,8 +165,9 @@ target_link_libraries(version PRIVATE CoAVolFog)
 target_compile_definitions(version PRIVATE WIN32_LEAN_AND_MEAN)
 
 add_executable(vfog_harness tests/harness.cpp src/client_ripple_sprites.cpp src/config.cpp src/engine_actors.cpp
-               src/engine_lights.cpp src/live_light_release.cpp src/map_lights.cpp src/model_lights.cpp
-               src/fog_data.cpp src/fog_model.cpp src/gpu_timing.cpp src/log.cpp src/noise_volume.cpp
+               src/engine_lights.cpp src/live_light_release.cpp src/map_lights.cpp
+               src/fog_data.cpp src/fog_model.cpp src/ground_tint.cpp src/gpu_timing.cpp src/log.cpp
+               src/noise_volume.cpp
                src/transparent_fog.cpp src/water_contacts.cpp src/water_data.cpp src/water_spectrum.cpp
                src/water_fft.cpp src/water_ripples.cpp src/status_log.cpp)
 target_include_directories(vfog_harness PRIVATE src ${SHADER_OUT})
