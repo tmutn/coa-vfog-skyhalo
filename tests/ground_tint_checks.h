@@ -86,10 +86,10 @@ void CheckGroundTint(const std::wstring& outDir, const std::wstring& shippedIni)
           "indoor lamps, other maps, dark lamps, zero reach, and a broken position stay out of the terrain slots");
 
     ClearTerrainSlots(slots);
-    const MapLight far = GroundLamp(0, 100.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 40.0f, false);
+    const MapLight distant = GroundLamp(0, 100.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 40.0f, false);
     const MapLight beyondCap = GroundLamp(0, 50.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 80.0f, false);
     const MapLight insideCap = GroundLamp(0, 30.0f, 0.0f, 0.0f, 0.125f, 0.0f, 0.0f, 80.0f, false);
-    Check(!FillTerrainPointSlots(slots, origin, 0.0f, origin, 0, 1.0f, &far, 1).wrote &&
+    Check(!FillTerrainPointSlots(slots, origin, 0.0f, origin, 0, 1.0f, &distant, 1).wrote &&
               !FillTerrainPointSlots(slots, origin, 0.0f, origin, 0, 1.0f, &beyondCap, 1).wrote,
           "a lamp past its own radius, capped at 40, does not reach the chunk");
     TerrainSlotFill capped = FillTerrainPointSlots(slots, origin, 0.0f, origin, 0, 1.0f, &insideCap, 1);
