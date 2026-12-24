@@ -341,7 +341,7 @@ float PointLightCutoff(const float color[3], const float attenuation[3])
 bool SelectLocalPointLight(LocalLightInputs& out, const LocalPointLight& light, const float cameraPosition[3],
                            const PointLightUpload& upload)
 {
-    if (out.pointLightCount > kMaxLocalPointLights ||
+    if (out.pointLightCount > kMaxLivePointLights ||
         !ValidVector(cameraPosition, -kMaxWorldCoordinate, kMaxWorldCoordinate) ||
         !ValidVector(light.position, -kMaxWorldCoordinate, kMaxWorldCoordinate) ||
         !ValidVector(light.color, 0.0f, kMaxLightComponent) || !std::isfinite(upload.intensity) ||
@@ -356,9 +356,9 @@ bool SelectLocalPointLight(LocalLightInputs& out, const LocalPointLight& light, 
     uint32_t index = 0;
     while (index < out.pointLightCount && !Precedes(candidate, out.pointLights[index], cameraPosition))
         ++index;
-    if (index == kMaxLocalPointLights)
+    if (index == kMaxLivePointLights)
         return false;
-    const uint32_t count = std::min(out.pointLightCount + 1, kMaxLocalPointLights);
+    const uint32_t count = std::min(out.pointLightCount + 1, kMaxLivePointLights);
     for (uint32_t i = count - 1; i > index; --i)
         out.pointLights[i] = out.pointLights[i - 1];
     out.pointLights[index] = candidate;

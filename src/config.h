@@ -47,6 +47,14 @@ struct Config
     float localLightPhase = 0.3f;
     float mapLightIntensity = 1.0f;
     float groundTint = 0.0f;
+    int proximityLights = 8;
+    float groundCell = 8.0f;
+    float groundPool = 1.0f;
+    float groundFlat = 0.8f;
+    float groundCeiling = 0.5f;
+    float groundExtent = 80.0f;
+    float groundHeight = 16.0f;
+    bool groundLive = true;
     bool interiorAware = true;
     float interiorDensity = 0.15f;
     float interiorFarFog = 1.0f;

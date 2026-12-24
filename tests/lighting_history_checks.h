@@ -20,7 +20,7 @@ void CheckLightDisappearanceHistory(Harness& harness)
     CameraRelativeLookAt(eye, at, view);
     EngineProjection(128.0f / 96.0f, projection);
     FrameInputs input = MakeInputs(view, projection, eye, at, world);
-    for (uint32_t i = 0; i < kMaxLocalPointLights; ++i)
+    for (uint32_t i = 0; i < kMaxLivePointLights; ++i)
     {
         LocalPointLight light;
         light.position[0] = eye.x + 30 + i;
@@ -33,7 +33,7 @@ void CheckLightDisappearanceHistory(Harness& harness)
         light.attenuation[2] = 0.005f;
         engine::SelectLocalPointLight(input.localLights, light, input.camPos, LocalLightUpload(config));
     }
-    const uint32_t counts[] = {kMaxLocalPointLights, 0, 0};
+    const uint32_t counts[] = {kMaxLivePointLights, 0, 0};
     const bool adaptive[] = {true, true, false};
     const char* labels[] = {
         "renderer enables adaptive history for eight point lights without noise",
@@ -78,7 +78,7 @@ void CheckRendererSwitchesLitShaders(Harness& harness)
     CameraRelativeLookAt(eye, at, view);
     EngineProjection(128.0f / 96.0f, projection);
     FrameInputs input = MakeInputs(view, projection, eye, at, world);
-    for (uint32_t i = 0; i < kMaxLocalPointLights; ++i)
+    for (uint32_t i = 0; i < kMaxLivePointLights; ++i)
     {
         LocalPointLight light;
         light.position[0] = eye.x + 30 + 10 * i;
@@ -91,9 +91,9 @@ void CheckRendererSwitchesLitShaders(Harness& harness)
         light.attenuation[2] = 0.005f;
         engine::SelectLocalPointLight(input.localLights, light, input.camPos, LocalLightUpload(config));
     }
-    const uint32_t lightCounts[] = {kMaxLocalPointLights, 0, kMaxLocalPointLights, 0};
+    const uint32_t lightCounts[] = {kMaxLivePointLights, 0, kMaxLivePointLights, 0};
     Image frames[4];
-    bool rendered = input.localLights.pointLightCount == kMaxLocalPointLights;
+    bool rendered = input.localLights.pointLightCount == kMaxLivePointLights;
     for (int frame = 0; frame < 4; ++frame)
     {
         input.localLights.pointLightCount = lightCounts[frame];

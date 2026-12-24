@@ -21,22 +21,20 @@ wave spectra and foam textures.
 - **Local lights**: up to sixteen nearby native point lights scatter into the medium with the client's constant,
   linear and quadratic attenuation. Light/ray intersections preserve small light volumes between march samples.
   Every light scatters with one shared phase (`LocalLightPhase`), and one brighter than 1 keeps its intensity.
-  `MapLights` (off by default) fills spare slots in that same sixteen from `maplights.bin`. Indoor rows stay
-  unseated while the camera is outside. Inside, rows of the room boxes that contain the camera take the spare
-  seats first, and outdoor lamps use what remains. A file lamp keeps a seat while its own reach still meets the
-  view, so a head outside the frame keeps lighting the fog in front of you. The seats go to the nearest of those
-  lamps, and turning does not change that order. A seated light is still a sphere: walls do not block it.
-  The file holds
-  authored M2 point lights plus one light for each placed lamp, lantern, torch, candle, brazier, floodlight,
-  and plague barrel that uses a GLOW32 card. Torches in view keep their slots. Building lights painted into
-  vertices, and every other glow mesh, stay out of the file.
-  `GroundTint` (0 by default, range 0..2) lights cobbles, walls, and terrain from the outdoor file lamps. The pass
-  reads the scene and its depth, so a city model is lit the same way as open ground. Characters and creatures
-  already drawn in that scene are brightened too. The sixteen lamps nearest the camera are used, and the head
-  does not have to be on screen. Each added channel
-  is capped at 0.22, and the constant attenuation is at least 1 so the centre cannot blow out. Empty slots in the
-  client's three terrain point lights still take the nearest outdoor lamps whose radius reaches that chunk. Indoor
-  lamps stay out. `MapLightIntensity` does not scale this tint.
+  `MapLights` (off by default) adds file lamps from `maplights.bin` on top of those sixteen. Eight seats go
+  first to the file lamps whose own reach, capped at 40, covers the camera, nearest first. Sixteen more seats
+  then follow the view: a lamp stays while its ball still meets the view, the nearest of those win, and turning
+  does not reshuffle them. Indoor rows stay unseated while the camera is outside. Inside, rows of the room
+  boxes that contain the camera take seats first, in both sets, and outdoor lamps use what remains of the
+  sixteen. Live lights in view keep seats inside those sixteen, so a torch cannot take one of the eight. A
+  seated light is still a sphere: walls do not block it. The file holds authored M2 point lights plus one light
+  for each placed lamp, lantern, torch, candle, brazier, floodlight, and plague barrel that uses a GLOW32 card.
+  Building lights painted into vertices, and every other glow mesh, stay out of the file.
+  `GroundTint` (0 by default, range 0..2) multiplies the already drawn scene by a light grid around the camera.
+  Cobbles, walls, terrain, and characters already in that scene pick up the colour of the lamps nearby. Each
+  cell is the sum of those lamp colours, wide and nearly flat, clamped so a row of posts does not go white.
+  The grid does not read the fog seats, does not cast shadows, and does not use the torch falloff.
+  `MapLightIntensity` does not scale it. Indoor lamps stay out while the camera is outside.
 - **Interior transitions**: the camera's native WMO blend reduces outdoor layers and sunlight while preserving
   the interior's native fog colour and range.
 - **Authored noise**: drifting fog banks where the Classic layers carry the modern client's noise, mostly in
@@ -677,8 +675,16 @@ describe every key. In the game, `Ctrl+F7` opens the same settings in a window (
 | `ClassicPhase` | 0 | Classic sun and moon scattering: 0 phase peaks at 1 toward the light, 1 energy-normalised |
 | `LocalLights`, `LocalLightIntensity` | 1, 1 | Scatter up to sixteen nearby world point lights; intensity 0..8 |
 | `LocalLightPhase` | 0.3 | Henyey–Greenstein g of every point light in the fog, −0.9..0.9 (a calibration) |
-| `MapLights` | 0 | Fill spare slots from maplights.bin while each lamp's own reach still meets the view. The nearest sixteen stay, including a head outside the frame. The current room is seated first. Indoor rows stay unseated outside. Off: only lights the client is running. A missing file leaves those lights alone |
-| `GroundTint` | 0 | Outdoor file lamps on cobbles, walls, and terrain, 0..2. 0 leaves surfaces alone. Characters and creatures already in the scene are brightened too. Indoor rows stay out. Each added channel is capped at 0.22 |
+| `MapLights` | 0 | Eight file lamps whose reach covers the camera, then sixteen whose reach still meets the view. Nearest first. The current room is seated first in both sets. Indoor rows stay unseated outside. Live lights stay in the sixteen. Off: only lights the client is running. A missing file leaves those lights alone |
+| `ProximityLights` | 8 | How many of those eight radius seats are filled, 0..8. 0 leaves the set empty |
+| `GroundTint` | 0 | Multiplies the scene by the light grid, 0..2. 0 leaves surfaces alone. Characters and creatures already in the scene are brightened too. Indoor rows stay out while you are outside |
+| `GroundCell` | 8 | Grid cell size in yards, 4..16. The grid is 32 cells across. Larger cells are softer |
+| `GroundPool` | 1 | Pool radius as a fraction of each lamp's reach, 0.25..2 |
+| `GroundFlat` | 0.8 | 0 is brightest at the lamp, 1 is even across the pool |
+| `GroundCeiling` | 0.5 | Maximum added gain in a cell, 0..1.5 |
+| `GroundExtent` | 80 | Yards around the camera that lamps are gathered from, 40..120 |
+| `GroundHeight` | 16 | How far a lamp lights above and below itself, in yards, 4..40 |
+| `GroundLive` | 1 | Live point lights also paint the grid. 0 uses file lamps only |
 | `InteriorAware`, `InteriorDensity` | 1, 0.15 | Fade outdoor layers indoors, keeping this fraction of their density |
 | `InteriorFarFog` | 1.0 | Native distance-fog density retained indoors (0..1); lower values clear dungeon haze |
 | `GodRays` | 0 | Radial sky rays, 0 = off |

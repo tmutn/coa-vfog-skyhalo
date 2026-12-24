@@ -108,52 +108,8 @@ struct Candidate
     uint32_t index = 0;
     float score = 0.0f;
     float radius = 0.0f;
-    float position[3] = {};
-    float view[3] = {};
-    int cell = -1;
     bool incumbent = false;
 };
-
-bool Stacked(const Candidate& candidate, const Candidate& chosen)
-{
-    const float dx = candidate.position[0] - chosen.position[0];
-    const float dy = candidate.position[1] - chosen.position[1];
-    const float dz = candidate.position[2] - chosen.position[2];
-    const float limit = 0.5f * chosen.radius;
-    return dx * dx + dy * dy + dz * dz < limit * limit;
-}
-
-bool StackedAgainst(const Candidate& candidate, const std::vector<Candidate>& chosen, int ignore)
-{
-    for (int i = 0; i < static_cast<int>(chosen.size()); ++i)
-    {
-        if (i == ignore)
-            continue;
-        if (Stacked(candidate, chosen[static_cast<size_t>(i)]))
-            return true;
-    }
-    return false;
-}
-
-int GridColumns(uint32_t spare)
-{
-    int columns = 1;
-    while (static_cast<uint32_t>(columns * columns) < spare)
-        ++columns;
-    return columns;
-}
-
-int CellOf(const float* view, const float* proj, int columns, int rows)
-{
-    float depth = view[2];
-    if (!(std::fabs(depth) > 1.0e-3f))
-        depth = std::copysign(1.0e-3f, depth == 0.0f ? 1.0f : depth);
-    const float ndcX = std::clamp(view[0] / depth * proj[0] + proj[8], -1.0f, 1.0f);
-    const float ndcY = std::clamp(view[1] / depth * proj[5] + proj[9], -1.0f, 1.0f);
-    const int column = std::min(columns - 1, static_cast<int>((ndcX + 1.0f) * 0.5f * static_cast<float>(columns)));
-    const int row = std::min(rows - 1, static_cast<int>((ndcY + 1.0f) * 0.5f * static_cast<float>(rows)));
-    return row * columns + column;
-}
 
 bool BetterScore(const Candidate& a, const Candidate& b)
 {
@@ -209,88 +165,32 @@ void PublishChosen(LocalLightInputs& lights, const std::vector<Candidate>& chose
 }
 
 void ChooseMapLights(LocalLightInputs& lights, const std::vector<Candidate>& candidates, uint32_t spare,
-                     const MapLightSet& file, const PointLightUpload& upload, const float* proj, MapLightHold& hold,
-                     const std::vector<Candidate>& occupied)
+                     const MapLightSet& file, const PointLightUpload& upload, MapLightHold& hold)
 {
-    std::vector<Candidate> open;
-    if (!occupied.empty())
+    if (candidates.size() <= spare)
     {
-        open.reserve(candidates.size());
-        for (const Candidate& candidate : candidates)
-            if (!StackedAgainst(candidate, occupied, -1))
-                open.push_back(candidate);
-    }
-    const std::vector<Candidate>& listed = occupied.empty() ? candidates : open;
-    if (listed.size() <= spare)
-    {
-        PublishChosen(lights, listed, file, upload, hold);
+        PublishChosen(lights, candidates, file, upload, hold);
         return;
     }
 
     std::vector<Candidate> incumbents;
     std::vector<Candidate> newcomers;
-    incumbents.reserve(listed.size());
-    newcomers.reserve(listed.size());
-    for (const Candidate& candidate : listed)
+    incumbents.reserve(candidates.size());
+    newcomers.reserve(candidates.size());
+    for (const Candidate& candidate : candidates)
         (candidate.incumbent ? incumbents : newcomers).push_back(candidate);
     std::sort(incumbents.begin(), incumbents.end(), BetterScore);
     std::sort(newcomers.begin(), newcomers.end(), BetterScore);
 
     std::vector<Candidate> chosen;
     chosen.reserve(spare);
-    std::vector<Candidate> stackedIncumbents;
     for (const Candidate& candidate : incumbents)
     {
         if (chosen.size() >= spare)
             break;
-        if (StackedAgainst(candidate, chosen, -1))
-        {
-            stackedIncumbents.push_back(candidate);
-            continue;
-        }
         chosen.push_back(candidate);
     }
-
-    std::vector<Candidate> stackedNewcomers;
-    if (chosen.size() < spare && !newcomers.empty())
-    {
-        const uint32_t open = spare - static_cast<uint32_t>(chosen.size());
-        const int columns = GridColumns(open);
-        const int rows = (static_cast<int>(open) + columns - 1) / columns;
-        std::vector<int> cellTaken(static_cast<size_t>(columns * rows), 0);
-        std::vector<Candidate> deferred;
-        for (Candidate candidate : newcomers)
-        {
-            if (chosen.size() >= spare)
-                break;
-            candidate.cell = CellOf(candidate.view, proj, columns, rows);
-            if (StackedAgainst(candidate, chosen, -1) || cellTaken[static_cast<size_t>(candidate.cell)])
-            {
-                deferred.push_back(candidate);
-                continue;
-            }
-            cellTaken[static_cast<size_t>(candidate.cell)] = 1;
-            chosen.push_back(candidate);
-        }
-        for (const Candidate& candidate : deferred)
-        {
-            if (chosen.size() >= spare)
-                break;
-            if (StackedAgainst(candidate, chosen, -1))
-            {
-                stackedNewcomers.push_back(candidate);
-                continue;
-            }
-            chosen.push_back(candidate);
-        }
-    }
-    for (const Candidate& candidate : stackedIncumbents)
-    {
-        if (chosen.size() >= spare)
-            break;
-        chosen.push_back(candidate);
-    }
-    for (const Candidate& candidate : stackedNewcomers)
+    for (const Candidate& candidate : newcomers)
     {
         if (chosen.size() >= spare)
             break;
@@ -311,8 +211,6 @@ void ChooseMapLights(LocalLightInputs& lights, const std::vector<Candidate>& can
             if (BetterScore(chosen[static_cast<size_t>(weakest)], chosen[static_cast<size_t>(i)]))
                 weakest = i;
         if (!(candidate.score > chosen[static_cast<size_t>(weakest)].score * kMapLightIncumbentScale))
-            continue;
-        if (StackedAgainst(candidate, chosen, weakest))
             continue;
         chosen[static_cast<size_t>(weakest)] = candidate;
     }
@@ -368,17 +266,39 @@ float DistanceSquared(const float* a, const float* b)
 }
 
 void PublishRoomLights(LocalLightInputs& lights, std::vector<Candidate>& room, const MapLightSet& file,
-                       const PointLightUpload& upload, std::vector<Candidate>& occupied)
+                       const PointLightUpload& upload)
 {
     std::sort(room.begin(), room.end(), BetterScore);
-    occupied.clear();
     for (const Candidate& candidate : room)
     {
-        if (lights.pointLightCount >= kMaxLocalPointLights)
+        if (lights.pointLightCount >= kMaxLivePointLights)
             break;
-        occupied.push_back(candidate);
         AppendMapLight(lights, file.lights[candidate.index], candidate.index, candidate.radius, upload);
     }
+}
+
+struct ProximityLamp
+{
+    uint32_t index = 0;
+    float distanceSq = 0.0f;
+    float radius = 0.0f;
+};
+
+bool CloserLamp(const ProximityLamp& a, const ProximityLamp& b)
+{
+    if (a.distanceSq != b.distanceSq)
+        return a.distanceSq < b.distanceSq;
+    return a.index < b.index;
+}
+
+bool ProximityAllowed(const MapLight& source, bool split, bool cameraInterior,
+                      const std::vector<MapLightRoomBox>& around)
+{
+    if (split)
+        return source.interior && InsideListedRoom(around, source.position);
+    if (!cameraInterior)
+        return !source.interior;
+    return true;
 }
 }
 
@@ -499,7 +419,7 @@ float MapLightRuntimeRadius(const MapLight& light, const PointLightUpload& uploa
 }
 
 void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLights, const MapLightSet& lights,
-                             const PointLightUpload& upload, MapLightHold& hold)
+                             const PointLightUpload& upload, MapLightHold& hold, int proximityLights)
 {
     if (!localLights)
     {
@@ -533,7 +453,7 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
         RoomsAroundCamera(lights, frame.mapId, frame.camPos, around);
     else
         DropLiveLightsInsideRooms(frame.localLights, frame.mapId, lights);
-    if (!mapLights || frame.localLights.pointLightCount >= kMaxLocalPointLights)
+    if (!mapLights)
     {
         hold.count = 0;
         return;
@@ -541,6 +461,41 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
 
     const bool split = frame.localLights.cameraInterior && !around.empty();
     const float nearPlane = ViewNear(frame.glProjection);
+    int budget = proximityLights;
+    if (budget < 0)
+        budget = 0;
+    if (budget > static_cast<int>(kProximityMapLights))
+        budget = static_cast<int>(kProximityMapLights);
+
+    std::vector<ProximityLamp> covering;
+    covering.reserve(lights.lights.size());
+    for (uint32_t index = 0; index < lights.lights.size(); ++index)
+    {
+        const MapLight& source = lights.lights[index];
+        if (source.mapId < 0 || source.mapId != frame.mapId)
+            continue;
+        const float radius = MapLightRuntimeRadius(source, upload);
+        if (!(radius > 0.0f))
+            continue;
+        if (!ProximityAllowed(source, split, frame.localLights.cameraInterior, around))
+            continue;
+        const float distanceSq = DistanceSquared(source.position, frame.camPos);
+        if (distanceSq > radius * radius)
+            continue;
+        ProximityLamp lamp;
+        lamp.index = index;
+        lamp.distanceSq = distanceSq;
+        lamp.radius = radius;
+        covering.push_back(lamp);
+    }
+    std::sort(covering.begin(), covering.end(), CloserLamp);
+    if (static_cast<int>(covering.size()) > budget)
+        covering.resize(static_cast<size_t>(budget));
+
+    std::vector<uint8_t> seated(lights.lights.size(), 0);
+    for (const ProximityLamp& lamp : covering)
+        seated[lamp.index] = 1;
+
     std::vector<uint8_t> incumbent(lights.lights.size(), 0);
     for (uint32_t i = 0; i < hold.count; ++i)
         if (hold.index[i] < lights.lights.size())
@@ -552,6 +507,8 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
     candidates.reserve(lights.lights.size());
     for (uint32_t index = 0; index < lights.lights.size(); ++index)
     {
+        if (seated[index])
+            continue;
         const MapLight& source = lights.lights[index];
         if (source.mapId < 0 || source.mapId != frame.mapId)
             continue;
@@ -565,7 +522,6 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
             candidate.index = index;
             candidate.score = -DistanceSquared(source.position, frame.camPos);
             candidate.radius = radius;
-            std::memcpy(candidate.position, source.position, sizeof(candidate.position));
             room.push_back(candidate);
             continue;
         }
@@ -580,14 +536,15 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
         candidate.index = index;
         candidate.score = ReachScore(radius, distance, nearPlane);
         candidate.radius = radius;
-        std::memcpy(candidate.position, source.position, sizeof(candidate.position));
-        std::memcpy(candidate.view, view, sizeof(candidate.view));
         candidate.incumbent = incumbent[index] != 0;
         candidates.push_back(candidate);
     }
-    std::vector<Candidate> occupied;
     if (split)
-        PublishRoomLights(frame.localLights, room, lights, upload, occupied);
-    const uint32_t spare = kMaxLocalPointLights - frame.localLights.pointLightCount;
-    ChooseMapLights(frame.localLights, candidates, spare, lights, upload, frame.glProjection, hold, occupied);
+        PublishRoomLights(frame.localLights, room, lights, upload);
+    const uint32_t spare = frame.localLights.pointLightCount < kMaxLivePointLights
+                               ? kMaxLivePointLights - frame.localLights.pointLightCount
+                               : 0;
+    ChooseMapLights(frame.localLights, candidates, spare, lights, upload, hold);
+    for (const ProximityLamp& lamp : covering)
+        AppendMapLight(frame.localLights, lights.lights[lamp.index], lamp.index, lamp.radius, upload);
 }

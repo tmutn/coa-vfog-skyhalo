@@ -41,3 +41,21 @@ int SelectGroundTintLamps(GroundTintLamp* out, int capacity, const float camera[
                           const MapLight* lights, uint32_t lightCount);
 
 bool InstallGroundTintHooks();
+
+constexpr int kLightGridCells = 32;
+constexpr int kLightGridSampleCap = 512;
+
+struct LightGridSample
+{
+    float position[3];
+    float radius;
+    float color[3];
+};
+
+int CollectLightGridSamples(LightGridSample* out, int capacity, const float camera[3], int mapId,
+                            bool cameraInterior, const MapLightRoomBox* rooms, uint32_t roomCount,
+                            const MapLight* lights, uint32_t lightCount, const LocalPointLight* live,
+                            uint32_t liveCount, bool groundLive, float extent, const PointLightUpload& upload);
+
+bool FillLightGrid(float* cells, const float camera[3], float cellSize, const LightGridSample* samples,
+                   int sampleCount, float poolScale, float flatness, float ceiling, float height, float origin[3]);

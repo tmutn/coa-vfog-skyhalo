@@ -55,9 +55,9 @@ void CheckLocalLightInputs()
         engine::SelectLocalPointLight(forwards, PointLightFixture(static_cast<float>(i)), camera, {});
         engine::SelectLocalPointLight(backwards, PointLightFixture(static_cast<float>(31 - i)), camera, {});
     }
-    bool strongest = forwards.pointLightCount == kMaxLocalPointLights &&
-                     backwards.pointLightCount == kMaxLocalPointLights;
-    for (uint32_t i = 0; i < kMaxLocalPointLights; ++i)
+    bool strongest = forwards.pointLightCount == kMaxLivePointLights &&
+                     backwards.pointLightCount == kMaxLivePointLights;
+    for (uint32_t i = 0; i < kMaxLivePointLights; ++i)
         strongest = strongest && forwards.pointLights[i].position[0] == static_cast<float>(i) &&
                     backwards.pointLights[i].position[0] == static_cast<float>(i);
     Check(strongest, "sixteen strongest nearby point lights are selected independently of native list order");
@@ -67,13 +67,13 @@ void CheckLocalLightInputs()
     bool present = false;
     for (uint32_t i = 0; i < forwards.pointLightCount; ++i)
         present = present || forwards.pointLights[i].position[0] == 40.0f;
-    Check(brighterSelected && present && forwards.pointLightCount == kMaxLocalPointLights,
+    Check(brighterSelected && present && forwards.pointLightCount == kMaxLivePointLights,
           "point-light selection accounts for brightness as well as distance");
     light = PointLightFixture(1000.0f);
     const bool farSelected = engine::SelectLocalPointLight(forwards, light, camera, {});
     light.position[0] = InvalidLocalLightFloat();
     const bool invalidSelected = engine::SelectLocalPointLight(forwards, light, camera, {});
-    Check(!farSelected && !invalidSelected && forwards.pointLightCount == kMaxLocalPointLights,
+    Check(!farSelected && !invalidSelected && forwards.pointLightCount == kMaxLivePointLights,
           "point-light selection rejects invalid positions and centres outside the capture neighbourhood");
 
     bool clearedBoth = true;

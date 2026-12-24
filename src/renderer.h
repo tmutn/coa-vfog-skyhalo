@@ -141,7 +141,7 @@ private:
     IDirect3DTexture9* m_rays[2] = {};
     IDirect3DTexture9* m_sceneCopy = nullptr;
     IDirect3DTexture9* m_groundTintTarget = nullptr;
-    IDirect3DTexture9* m_groundTintLamps = nullptr;
+    IDirect3DVolumeTexture9* m_groundGrid = nullptr;
     IDirect3DTexture9* m_localLightData = nullptr;
     IDirect3DVolumeTexture9* m_densityNoise = nullptr;
     IDirect3DVolumeTexture9* m_authoredNoise = nullptr;
@@ -164,7 +164,7 @@ private:
     UINT m_groundTintH = 0;
     bool m_sceneCopyFailed = false;
     bool m_groundTintTargetFailed = false;
-    bool m_groundTintLampsFailed = false;
+    bool m_groundGridFailed = false;
     bool m_probeFailed = false;
 
     int m_historyIndex = 0;

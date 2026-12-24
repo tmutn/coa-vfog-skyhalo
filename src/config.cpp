@@ -42,6 +42,7 @@ const IntSetting kIntSettings[] = {
     {"DataMode", &Config::dataMode, 0, 1},   {"ColorSpace", &Config::colorSpace, 0, 1},
     {"DebugView", &Config::debugView, 0, 3}, {"LogLevel", &Config::logLevel, 0, 2},
     {"ClassicPhase", &Config::classicPhase, 0, 1},
+    {"ProximityLights", &Config::proximityLights, 0, 8},
 };
 
 const IntSetting kLookIntSettings[] = {
@@ -70,6 +71,12 @@ const FloatSetting kFloatSettings[] = {
     {"LocalLightPhase", &Config::localLightPhase, -0.9f, 0.9f},
     {"MapLightIntensity", &Config::mapLightIntensity, 0.0f, 4.0f},
     {"GroundTint", &Config::groundTint, 0.0f, 2.0f},
+    {"GroundCell", &Config::groundCell, 4.0f, 16.0f},
+    {"GroundPool", &Config::groundPool, 0.25f, 2.0f},
+    {"GroundFlat", &Config::groundFlat, 0.0f, 1.0f},
+    {"GroundCeiling", &Config::groundCeiling, 0.0f, 1.5f},
+    {"GroundExtent", &Config::groundExtent, 40.0f, 120.0f},
+    {"GroundHeight", &Config::groundHeight, 4.0f, 40.0f},
     {"InteriorDensity", &Config::interiorDensity, 0.0f, 1.0f},
     {"InteriorFarFog", &Config::interiorFarFog, 0.0f, 1.0f},
     {"NoiseAmount", &Config::noiseAmount, 0.0f, 1.0f},
@@ -94,7 +101,8 @@ const FloatSetting kWaterFloatSettings[] = {
 
 const BoolSetting kBoolSettings[] = {
     {"GlowCompensation", &Config::glowCompensation}, {"LocalLights", &Config::localLights},
-    {"MapLights", &Config::mapLights},               {"InteriorAware", &Config::interiorAware},
+    {"MapLights", &Config::mapLights},               {"GroundLive", &Config::groundLive},
+    {"InteriorAware", &Config::interiorAware},
     {"Underwater", &Config::underwater},             {"LiquidDepth", &Config::liquidDepth},
     {"SunMarker", &Config::sunMarker},
     {"Water", &Config::water},                       {"Multisampling", &Config::multisampling},

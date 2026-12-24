@@ -53,6 +53,7 @@
 #include <cstring>
 #include <iterator>
 #include <limits>
+#include <vector>
 
 namespace
 {
@@ -385,7 +386,7 @@ void Renderer::ReleaseDefaultPool()
     SafeRelease(m_rays[1]);
     SafeRelease(m_sceneCopy);
     SafeRelease(m_groundTintTarget);
-    SafeRelease(m_groundTintLamps);
+    SafeRelease(m_groundGrid);
     SafeRelease(m_localLightData);
     SafeRelease(m_densityNoise);
     SafeRelease(m_authoredNoise);
@@ -401,7 +402,7 @@ void Renderer::ReleaseDefaultPool()
     m_groundTintW = m_groundTintH = 0;
     m_sceneCopyFailed = false;
     m_groundTintTargetFailed = false;
-    m_groundTintLampsFailed = false;
+    m_groundGridFailed = false;
     m_probeFailed = false;
     m_historyValid = false;
     m_adaptiveLightingHistory = false;
@@ -845,14 +846,26 @@ bool Renderer::EnsureSceneCopy(IDirect3DDevice9* dev, IDirect3DSurface9* target,
 IDirect3DTexture9* Renderer::ApplyGroundTint(IDirect3DDevice9* dev, IDirect3DTexture9* depthTexture,
                                                const FrameInputs& in, const Config& cfg, bool linear)
 {
-    if (!(cfg.groundTint > 0.0f) || !m_groundTint || !m_sceneCopy || !depthTexture || m_groundTintTargetFailed)
+    if (!(cfg.groundTint > 0.0f) || !m_groundTint || !m_sceneCopy || !depthTexture || m_groundTintTargetFailed ||
+        m_groundGridFailed)
         return nullptr;
-    GroundTintLamp lamps[kGroundTintSurfaceLamps];
     const MapLightSet& set = GlobalMapLights();
-    const MapLight* lights = set.lights.empty() ? nullptr : set.lights.data();
-    const int chosen = SelectGroundTintLamps(lamps, kGroundTintSurfaceLamps, in.camPos, in.mapId, lights,
-                                              static_cast<uint32_t>(set.lights.size()));
-    if (chosen <= 0)
+    const uint32_t liveCount = in.localLights.pointLightCount >= in.localLights.mapLightCount
+                                   ? in.localLights.pointLightCount - in.localLights.mapLightCount
+                                   : 0;
+    LightGridSample samples[kLightGridSampleCap];
+    const int gathered = CollectLightGridSamples(
+        samples, kLightGridSampleCap, in.camPos, in.mapId, in.localLights.cameraInterior,
+        set.rooms.empty() ? nullptr : set.rooms.data(), static_cast<uint32_t>(set.rooms.size()),
+        set.lights.empty() ? nullptr : set.lights.data(), static_cast<uint32_t>(set.lights.size()),
+        in.localLights.pointLights, liveCount, cfg.groundLive, cfg.groundExtent, MapLightUpload(cfg));
+    static std::vector<float> volume;
+    const size_t texelCount = static_cast<size_t>(kLightGridCells) * kLightGridCells * kLightGridCells * 4;
+    if (volume.size() != texelCount)
+        volume.assign(texelCount, 0.0f);
+    float origin[3] = {};
+    if (!FillLightGrid(volume.data(), in.camPos, cfg.groundCell, samples, gathered, cfg.groundPool, cfg.groundFlat,
+                       cfg.groundCeiling, cfg.groundHeight, origin))
         return nullptr;
     D3DSURFACE_DESC desc = {};
     if (FAILED(m_sceneCopy->GetLevelDesc(0, &desc)) || desc.Width == 0 || desc.Height == 0)
@@ -871,47 +884,46 @@ IDirect3DTexture9* Renderer::ApplyGroundTint(IDirect3DDevice9* dev, IDirect3DTex
         m_groundTintW = desc.Width;
         m_groundTintH = desc.Height;
     }
-    if (!m_groundTintLamps &&
-        FAILED(dev->CreateTexture(kGroundTintLampTexels, 1, 1, 0, D3DFMT_A32B32G32R32F, D3DPOOL_MANAGED,
-                                  &m_groundTintLamps, nullptr)))
+    if (!m_groundGrid &&
+        FAILED(dev->CreateVolumeTexture(kLightGridCells, kLightGridCells, kLightGridCells, 1, 0,
+                                        D3DFMT_A32B32G32R32F, D3DPOOL_MANAGED, &m_groundGrid, nullptr)))
     {
-        if (!m_groundTintLampsFailed)
+        m_groundGridFailed = true;
+        VF_LOG_ERROR("light grid could not be created; the scene keeps the client's lighting");
+        return nullptr;
+    }
+    D3DLOCKED_BOX locked = {};
+    if (FAILED(m_groundGrid->LockBox(0, &locked, nullptr, 0)))
+        return nullptr;
+    const int rowBytes = kLightGridCells * static_cast<int>(sizeof(float) * 4);
+    if (locked.pBits == nullptr || locked.RowPitch < rowBytes || locked.SlicePitch < locked.RowPitch * kLightGridCells)
+    {
+        m_groundGrid->UnlockBox(0);
+        return nullptr;
+    }
+    for (int z = 0; z < kLightGridCells; ++z)
+    {
+        for (int y = 0; y < kLightGridCells; ++y)
         {
-            m_groundTintLampsFailed = true;
-            VF_LOG_ERROR("ground tint lamps could not be uploaded; the scene keeps the client's lighting");
+            unsigned char* row = static_cast<unsigned char*>(locked.pBits) + z * locked.SlicePitch +
+                                 y * locked.RowPitch;
+            const float* src = volume.data() + (static_cast<size_t>(z) * kLightGridCells + y) * kLightGridCells * 4;
+            std::memcpy(row, src, static_cast<size_t>(rowBytes));
         }
-        return nullptr;
     }
-    m_groundTintLampsFailed = false;
-    static_assert(sizeof(Float4) == sizeof(float) * 4, "a ground tint texel is one float4");
-    Float4 texels[kGroundTintLampTexels] = {};
-    for (int i = 0; i < chosen; ++i)
-    {
-        const GroundTintLamp& lamp = lamps[i];
-        texels[i * 3] = {lamp.position[0], lamp.position[1], lamp.position[2], lamp.radius};
-        texels[i * 3 + 1] = {lamp.color[0], lamp.color[1], lamp.color[2], 0.0f};
-        texels[i * 3 + 2] = {lamp.attenuation[0], lamp.attenuation[1], lamp.attenuation[2], 0.0f};
-    }
-    D3DLOCKED_RECT locked = {};
-    if (FAILED(m_groundTintLamps->LockRect(0, &locked, nullptr, 0)))
-        return nullptr;
-    if (locked.pBits == nullptr || locked.Pitch < static_cast<INT>(sizeof(texels)))
-    {
-        m_groundTintLamps->UnlockRect(0);
-        return nullptr;
-    }
-    std::memcpy(locked.pBits, texels, sizeof(texels));
-    m_groundTintLamps->UnlockRect(0);
-    const Float4 control = {static_cast<float>(chosen), cfg.groundTint, 1.0f / kGroundTintLampTexels,
-                            linear ? 1.0f : 0.0f};
+    m_groundGrid->UnlockBox(0);
+    const Float4 control = {cfg.groundTint, linear ? 1.0f : 0.0f, cfg.groundCell,
+                            static_cast<float>(kLightGridCells)};
+    const Float4 place = {origin[0], origin[1], origin[2], cfg.groundExtent};
     SetTarget(dev, m_groundTintTarget);
     const D3DVIEWPORT9 tintVp = {0, 0, desc.Width, desc.Height, 0.0f, 1.0f};
     dev->SetViewport(&tintVp);
     dev->SetPixelShader(m_groundTint);
     dev->SetPixelShaderConstantF(20, &control.x, 1);
+    dev->SetPixelShaderConstantF(21, &place.x, 1);
     BindTexture(dev, 0, depthTexture, false);
     BindTexture(dev, 1, m_sceneCopy, false);
-    BindTexture(dev, 2, m_groundTintLamps, false);
+    BindTexture(dev, 2, m_groundGrid, true);
     DrawFullscreenTriangle(dev);
     BindTexture(dev, 1, nullptr, false);
     BindTexture(dev, 2, nullptr, false);

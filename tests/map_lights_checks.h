@@ -181,7 +181,12 @@ bool LiveNative(const FrameInputs& frame, uintptr_t nativeId)
 
 void SelectMap(FrameInputs& frame, bool mapLights, const MapLightSet& lights, MapLightHold& hold)
 {
-    SelectSharedPointLights(frame, true, mapLights, lights, MapUpload(), hold);
+    SelectSharedPointLights(frame, true, mapLights, lights, MapUpload(), hold, 0);
+}
+
+void SelectNear(FrameInputs& frame, bool mapLights, const MapLightSet& lights, MapLightHold& hold, int proximity)
+{
+    SelectSharedPointLights(frame, true, mapLights, lights, MapUpload(), hold, proximity);
 }
 }
 
@@ -271,8 +276,8 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     FrameInputs full = MapView(0, 1000.0f);
     MapLightHold halfHold;
     MapLightHold fullHold;
-    SelectSharedPointLights(half, true, true, scaledSet, {false, 0.5f}, halfHold);
-    SelectSharedPointLights(full, true, true, scaledSet, {false, 1.0f}, fullHold);
+    SelectSharedPointLights(half, true, true, scaledSet, {false, 0.5f}, halfHold, 0);
+    SelectSharedPointLights(full, true, true, scaledSet, {false, 1.0f}, fullHold, 0);
     Check(half.localLights.mapLightCount == 1 && full.localLights.mapLightCount == 1 &&
               half.localLights.pointLights[0].cutoff == full.localLights.pointLights[0].cutoff &&
               half.localLights.pointLights[0].uploadedColor[0] == 0.5f &&
@@ -373,7 +378,7 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     MapLightHold pairHold;
     SelectMap(pairFrame, true, pairOnly, pairHold);
     Check(pairFrame.localLights.mapLightCount == 2 && UploadedNative(pairFrame, 0) && UploadedNative(pairFrame, 1),
-          "two lamps inside half a radius both upload when they fit in the sixteen");
+          "two lamps on the same point both upload when they fit in the sixteen");
 
     MapLightSet crowded;
     crowded.lights.push_back(MapLamp(0, -75.0f, -75.0f, 100.0f, 10.0f));
@@ -388,8 +393,8 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     MapLightHold crowdedHold;
     SelectMap(crowdedFrame, true, crowded, crowdedHold);
     Check(crowdedFrame.localLights.mapLightCount == 16 && UploadedNative(crowdedFrame, 0) &&
-              !UploadedNative(crowdedFrame, 1),
-          "two lamps inside half a radius count as one while the other cells are full");
+              UploadedNative(crowdedFrame, 1) && !UploadedNative(crowdedFrame, 16),
+          "sixteen seats keep the nearer lamps, and the later lamp at the far corner waits");
 
     FrameInputs room = MapView(0, 1000.0f);
     for (int i = 0; i < 12; ++i)
@@ -410,7 +415,7 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
         AddLiveTorch(room, static_cast<float>(i - 6) * 3.0f, 0.0f, 20.0f, 15.0f, static_cast<uintptr_t>(100 + i));
     SelectMap(room, true, roomLights, roomHold);
     Check(roomFirst && room.localLights.mapLightCount == 4 && UploadedNative(room, 0) && !UploadedNative(room, 4),
-          "an empty slot takes the stronger stacked lamp after the other cells are filled, and that incumbent keeps the slot");
+          "four spare seats keep the stronger lamps, and that incumbent keeps its seat");
 
     FrameInputs pile = MapView(0, 1000.0f);
     for (int i = 0; i < 14; ++i)
@@ -427,7 +432,7 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     pileHold.index[2] = 2;
     SelectMap(pile, true, pileLights, pileHold);
     Check(pile.localLights.mapLightCount == 2 && UploadedNative(pile, 0) && UploadedNative(pile, 1),
-          "stacked incumbents fill a spare slot when no newcomer is waiting");
+          "two spare seats keep the earlier incumbents");
 
     FrameInputs signedCell = MapView(0, 1000.0f);
     for (int i = 0; i < 14; ++i)
@@ -441,8 +446,8 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     MapLightHold signedHold;
     SelectMap(signedCell, true, signedLights, signedHold);
     Check(signedCell.localLights.mapLightCount == 2 && UploadedNative(signedCell, 0) &&
-              UploadedNative(signedCell, 2) && !UploadedNative(signedCell, 1) && !UploadedNative(signedCell, 3),
-          "two spare seats keep the near bracket and the lamp on the right, and the other two wait");
+              UploadedNative(signedCell, 3) && !UploadedNative(signedCell, 1) && !UploadedNative(signedCell, 2),
+          "two spare seats keep the two lamps closest to the camera");
 
     FrameInputs turned = MapView(0, 1000.0f);
     MapLightSet turnedLights;
@@ -547,7 +552,7 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     AddLiveTorch(closed, 0.0f, 0.0f, 20.0f, 15.0f, 4);
     MapLightHold closedHold;
     closedHold.count = 3;
-    SelectSharedPointLights(closed, false, true, indoorLights, upload, closedHold);
+    SelectSharedPointLights(closed, false, true, indoorLights, upload, closedHold, 0);
     Check(closed.localLights.pointLightCount == 0 && closed.localLights.mapLightCount == 0 && closedHold.count == 0,
           "LocalLights=0 uploads nothing");
 
@@ -669,8 +674,8 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     Check(tower.localLights.pointLightCount == 16 && tower.localLights.mapLightCount == 2 &&
               UploadedNative(tower, 0) && UploadedNative(tower, 1) && !UploadedNative(tower, 2) &&
               !UploadedNative(tower, 3),
-          "inside, two room torches behind the camera and within half a radius take the spare seats ahead of a "
-          "closer outdoor lamp, and a torch in another room stays unseated");
+          "inside, two room torches behind the camera take the spare seats ahead of a closer outdoor lamp, and a "
+          "torch in another room stays unseated");
 
     FrameInputs nearest = MapView(0, 1000.0f);
     nearest.localLights.cameraInterior = true;
@@ -708,7 +713,124 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     stackedLights.rooms.push_back(RoomBox(0, -5.0f, -5.0f, -5.0f, 5.0f, 5.0f, 5.0f));
     MapLightHold stackedHold;
     SelectMap(stacked, true, stackedLights, stackedHold);
-    Check(stacked.localLights.mapLightCount == 2 && UploadedNative(stacked, 0) && UploadedNative(stacked, 2) &&
-              !UploadedNative(stacked, 1),
-          "an outdoor lamp stacked on a seated room torch stays unseated while another outdoor lamp is seated");
+    Check(stacked.localLights.mapLightCount == 3 && UploadedNative(stacked, 0) && UploadedNative(stacked, 1) &&
+              UploadedNative(stacked, 2),
+          "a room torch keeps its seat and the outdoor lamps in view are seated with it");
+
+    FrameInputs posts = MapView(0, 1000.0f);
+    MapLightSet postLights;
+    for (int i = 0; i < 9; ++i)
+        postLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, static_cast<float>(i) * 2.0f, 40.0f));
+    MapLightHold postHold;
+    SelectNear(posts, true, postLights, postHold, 8);
+    bool nearestEight = posts.localLights.mapLightCount == 9 && posts.localLights.pointLightCount == 9 &&
+                        postHold.count == 1 && postHold.index[0] == 8 && UploadedNative(posts, 8);
+    for (int i = 0; i < 8; ++i)
+        nearestEight = nearestEight && UploadedNative(posts, static_cast<uintptr_t>(i));
+    Check(nearestEight, "eight lamps whose reach covers the camera are seated first, and the ninth takes a spare "
+                        "regular seat");
+
+    postLights.lights.pop_back();
+    FrameInputs onlyEight = MapView(0, 1000.0f);
+    MapLightHold onlyHold;
+    SelectNear(onlyEight, true, postLights, onlyHold, 8);
+    bool once = onlyEight.localLights.mapLightCount == 8 && onlyHold.count == 0;
+    for (int i = 0; i < 8; ++i)
+        once = once && UploadedNative(onlyEight, static_cast<uintptr_t>(i));
+    Check(once, "eight covering lamps fill the radius seats and are not copied into the regular seats");
+
+    FrameInputs crowded = MapView(0, 1000.0f);
+    for (int i = 0; i < 16; ++i)
+        AddLiveTorch(crowded, 30.0f, static_cast<float>(i), 10.0f, 20.0f, static_cast<uintptr_t>(100 + i));
+    MapLightSet crowdLights;
+    for (int i = 0; i < 9; ++i)
+        crowdLights.lights.push_back(MapLamp(0, 0.0f, static_cast<float>(i), 0.0f, 40.0f));
+    MapLightHold crowdHold;
+    SelectNear(crowded, true, crowdLights, crowdHold, 8);
+    bool liveFull = crowded.localLights.pointLightCount == kMaxLocalPointLights &&
+                    crowded.localLights.mapLightCount == 8 && crowdHold.count == 0 && !UploadedNative(crowded, 8);
+    for (int i = 0; i < 16; ++i)
+        liveFull = liveFull && LiveNative(crowded, static_cast<uintptr_t>(100 + i));
+    for (int i = 0; i < 8; ++i)
+        liveFull = liveFull && UploadedNative(crowded, static_cast<uintptr_t>(i));
+    Check(liveFull, "sixteen live lights keep the regular seats, eight radius lamps still upload, and the ninth waits");
+
+    FrameInputs outside = MapView(0, 1000.0f);
+    MapLightSet indoorPosts;
+    indoorPosts.lights.push_back(MapLamp(0, 0.0f, 0.0f, 0.0f, 40.0f));
+    indoorPosts.lights[0].interior = true;
+    indoorPosts.lights.push_back(MapLamp(0, 5.0f, 0.0f, 0.0f, 40.0f));
+    MapLightHold outsideHold;
+    SelectNear(outside, true, indoorPosts, outsideHold, 8);
+    Check(outside.localLights.mapLightCount == 1 && UploadedNative(outside, 1) && !UploadedNative(outside, 0) &&
+              outsideHold.count == 0,
+          "outside, an interior lamp stays out of the radius seats");
+
+    FrameInputs inside = MapView(0, 1000.0f);
+    inside.localLights.cameraInterior = true;
+    MapLightSet roomPosts;
+    roomPosts.lights.push_back(MapLamp(0, 0.0f, 0.0f, 0.0f, 40.0f));
+    roomPosts.lights[0].interior = true;
+    roomPosts.lights.push_back(MapLamp(0, 0.0f, 0.0f, 6.0f, 40.0f));
+    roomPosts.rooms.push_back(RoomBox(0, -20.0f, -20.0f, -20.0f, 20.0f, 20.0f, 20.0f));
+    MapLightHold insideHold;
+    SelectNear(inside, true, roomPosts, insideHold, 8);
+    Check(inside.localLights.mapLightCount == 2 && UploadedNative(inside, 0) && UploadedNative(inside, 1) &&
+              insideHold.count == 1 && insideHold.index[0] == 1,
+          "inside a room, the room lamp takes a radius seat and the outdoor lamp takes a regular seat");
+
+    FrameInputs bare = MapView(0, 1000.0f);
+    bare.localLights.cameraInterior = true;
+    MapLightSet bareLights;
+    bareLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 0.0f, 40.0f));
+    bareLights.lights[0].interior = true;
+    bareLights.lights.push_back(MapLamp(0, 4.0f, 0.0f, 0.0f, 40.0f));
+    MapLightHold bareHold;
+    SelectNear(bare, true, bareLights, bareHold, 8);
+    Check(bare.localLights.mapLightCount == 2 && bareHold.count == 0 && UploadedNative(bare, 0) &&
+              UploadedNative(bare, 1),
+          "inside, with no room box, an interior lamp and an outdoor lamp can both take radius seats");
+
+    FrameInputs missed = MapView(0, 1000.0f);
+    MapLightSet missedLights;
+    missedLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, -50.0f, 10.0f));
+    MapLightHold missedHold;
+    SelectNear(missed, true, missedLights, missedHold, 8);
+    Check(missed.localLights.mapLightCount == 0 && missedHold.count == 0,
+          "a lamp whose ball ends before the camera is left out of both sets");
+
+    FrameInputs behind = MapView(0, 1000.0f);
+    for (int i = 0; i < 16; ++i)
+        AddLiveTorch(behind, 0.0f, 0.0f, 20.0f, 15.0f, static_cast<uintptr_t>(200 + i));
+    MapLightSet rear;
+    rear.lights.push_back(MapLamp(0, 0.0f, 0.0f, -10.0f, 40.0f));
+    MapLightHold rearHold;
+    SelectNear(behind, true, rear, rearHold, 8);
+    Check(behind.localLights.pointLightCount == 17 && behind.localLights.mapLightCount == 1 &&
+              UploadedNative(behind, 0) && rearHold.count == 0,
+          "a lamp behind the camera whose reach covers the camera keeps a radius seat when the regular seats are full");
+
+    FrameInputs blocked = MapView(0, 1000.0f);
+    for (int i = 0; i < 16; ++i)
+        AddLiveTorch(blocked, 0.0f, 0.0f, 20.0f, 15.0f, static_cast<uintptr_t>(300 + i));
+    MapLightHold blockedHold;
+    SelectNear(blocked, true, rear, blockedHold, 0);
+    Check(blocked.localLights.pointLightCount == 16 && blocked.localLights.mapLightCount == 0,
+          "zero radius seats leave a covering lamp out when the sixteen regular seats are full");
+
+    FrameInputs switchedOff = MapView(0, 1000.0f);
+    MapLightHold switchedHold;
+    SelectNear(switchedOff, false, postLights, switchedHold, 8);
+    Check(switchedOff.localLights.mapLightCount == 0 && switchedHold.count == 0,
+          "map lights off leaves the radius seats empty");
+
+    FrameInputs spell = MapView(0, 1000.0f);
+    AddLiveTorch(spell, 0.0f, 0.0f, 0.0f, 40.0f, 7);
+    MapLightSet spellLights;
+    spellLights.lights.push_back(MapLamp(0, 3.0f, 0.0f, 0.0f, 40.0f));
+    MapLightHold spellHold;
+    SelectNear(spell, true, spellLights, spellHold, 8);
+    Check(spell.localLights.pointLightCount == 2 && spell.localLights.mapLightCount == 1 && LiveNative(spell, 7) &&
+              UploadedNative(spell, 0),
+          "a live light keeps its regular seat and does not take a radius seat");
 }

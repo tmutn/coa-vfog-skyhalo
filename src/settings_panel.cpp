@@ -76,6 +76,13 @@ bool Slider(const char* label, float& value, float lo, float hi, const char* for
     return changed;
 }
 
+bool SliderInt(const char* label, int& value, int lo, int hi, const char* help)
+{
+    const bool changed = ImGui::SliderInt(label, &value, lo, hi);
+    ImGui::SetItemTooltip("%s", help);
+    return changed;
+}
+
 bool Multiplier(const char* label, float& value, const char* help)
 {
     return Slider(label, value, 0.0f, kMultiplierSliderMax, "%.2f", help);
@@ -202,18 +209,36 @@ bool DrawLight(Config& c)
                       "Off: gamma");
     changed |= Toggle("Local lights", c.localLights, "Scatter nearby point lights from the world into the fog");
     changed |= Toggle("Map lights", c.mapLights,
-                      "Fill spare point-light slots from maplights.bin. Lamps in the room you are in take seats "
-                      "first. A lamp keeps its seat while its own reach still covers the view, including a head "
-                      "behind you. Indoor lamps stay unseated while you are outside. Off: only the lights the "
-                      "client is already running.");
+                      "Eight file lamps whose reach covers you are seated first, then sixteen whose reach still "
+                      "meets the view. The nearest win, and turning does not reshuffle them. Lamps in the room you "
+                      "are in take seats first. Indoor lamps stay unseated while you are outside. Live lights stay "
+                      "in the sixteen. Off: only the lights the client is already running.");
+    changed |= SliderInt("Radius seats", c.proximityLights, 0, 8,
+                         "How many file lamps that cover you are seated before the sixteen view seats. 0 leaves "
+                         "that set empty.");
     changed |= Slider("Map light intensity", c.mapLightIntensity, 0.0f, 4.0f, "%.2f",
                       "Brightness of file lamps in the fog. 1 matches a client light of the same colour. It does "
-                      "not change reach or which lamp is chosen.");
+                      "not change reach, which lamp is chosen, or the light grid.");
     changed |= Slider("Ground tint", c.groundTint, 0.0f, 2.0f, "%.2f",
-                      "Brightness of outdoor file lamps on the scene. 0 leaves surfaces as the client drew them. "
-                      "The nearest lamps light cobbles, walls, and terrain. Each added channel stops at 0.22. "
-                      "Characters and creatures already drawn in the scene are brightened too. Indoor lamps stay "
-                      "out, and Map light intensity does not scale this.");
+                      "Multiplies the scene by a light grid around you. 0 leaves surfaces as the client drew them. "
+                      "Each cell sums nearby lamp colours, wide and nearly flat, and stops at the ceiling. Cobbles, "
+                      "walls, terrain, and characters already drawn are brightened. Indoor lamps stay out while you "
+                      "are outside. Map light intensity does not scale this.");
+    changed |= Slider("Grid cell", c.groundCell, 4.0f, 16.0f, "%.0f yd",
+                      "Size of one light-grid cell in yards. The grid is 32 cells across and recentres on you. "
+                      "Larger cells are softer.");
+    changed |= Slider("Grid pool", c.groundPool, 0.25f, 2.0f, "%.2f",
+                      "How far a lamp's pool reaches, as a fraction of that lamp's reach.");
+    changed |= Slider("Grid flatness", c.groundFlat, 0.0f, 1.0f, "%.2f",
+                      "0 is brightest at the lamp. 1 is the same brightness across the whole pool.");
+    changed |= Slider("Grid ceiling", c.groundCeiling, 0.0f, 1.5f, "%.2f",
+                      "The most gain one cell can add. A row of posts stops here instead of going white.");
+    changed |= Slider("Grid extent", c.groundExtent, 40.0f, 120.0f, "%.0f yd",
+                      "Yards around you that lamps are gathered into the grid.");
+    changed |= Slider("Grid height", c.groundHeight, 4.0f, 40.0f, "%.0f yd",
+                      "How far a lamp lights above and below itself.");
+    changed |= Toggle("Grid live lights", c.groundLive,
+                      "Live point lights paint the grid as well as file lamps. Off: file lamps only.");
     changed |= Slider("Local light intensity", c.localLightIntensity, 0.0f, 8.0f, "%.2f",
                       "Brightness of client and held point lights in the fog");
     changed |= Slider("Local light phase", c.localLightPhase, -0.9f, 0.9f, "%.2f",

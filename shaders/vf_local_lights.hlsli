@@ -40,7 +40,7 @@ float LocalLightPhaseG()
 
 float4 LocalLightParameter(int index)
 {
-    float texel = (index + 0.5) / 64.0;
+    float texel = (index + 0.5) / 128.0;
     return tex2Dlod(sLocalLights, float4(texel, texel, texel, -texel));
 }
 

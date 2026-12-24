@@ -5,8 +5,10 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <vector>
 
 namespace
 {
@@ -377,4 +379,227 @@ bool InstallGroundTintHooks()
     }
     VF_LOG_INFO("ground tint hooks installed at %d terrain shader sites", patched);
     return true;
+}
+
+namespace
+{
+bool BoxHoldsPoint(const MapLightRoomBox& box, const float* point)
+{
+    return point[0] >= box.minCorner[0] && point[0] <= box.maxCorner[0] &&
+           point[1] >= box.minCorner[1] && point[1] <= box.maxCorner[1] &&
+           point[2] >= box.minCorner[2] && point[2] <= box.maxCorner[2];
+}
+
+bool InsideCameraRooms(const MapLightRoomBox* rooms, uint32_t roomCount, const float* point)
+{
+    if (rooms == nullptr)
+        return false;
+    for (uint32_t i = 0; i < roomCount; ++i)
+        if (BoxHoldsPoint(rooms[i], point))
+            return true;
+    return false;
+}
+
+bool GridLampAllowed(bool interior, bool cameraInterior, bool split, const std::vector<MapLightRoomBox>& around,
+                     const float* position)
+{
+    if (split)
+        return interior && InsideCameraRooms(around.empty() ? nullptr : around.data(),
+                                              static_cast<uint32_t>(around.size()), position);
+    if (!cameraInterior)
+        return !interior;
+    return true;
+}
+
+bool ColourContributes(const float* color)
+{
+    return std::isfinite(color[0]) && std::isfinite(color[1]) && std::isfinite(color[2]) &&
+           (color[0] > 0.0f || color[1] > 0.0f || color[2] > 0.0f);
+}
+
+struct GridPick
+{
+    float distanceSq = 0.0f;
+    uint32_t order = 0;
+    LightGridSample sample;
+};
+
+bool EarlierPick(const GridPick& a, const GridPick& b)
+{
+    if (a.distanceSq != b.distanceSq)
+        return a.distanceSq < b.distanceSq;
+    return a.order < b.order;
+}
+
+int FirstCell(float lamp, float reach, float origin, float cell)
+{
+    const float edge = (lamp - reach - origin) / cell - 0.5f;
+    int index = static_cast<int>(std::floor(edge));
+    if (index < 0)
+        index = 0;
+    if (index > kLightGridCells)
+        index = kLightGridCells;
+    return index;
+}
+
+int LastCell(float lamp, float reach, float origin, float cell)
+{
+    const float edge = (lamp + reach - origin) / cell - 0.5f;
+    int index = static_cast<int>(std::ceil(edge));
+    if (index < 0)
+        index = 0;
+    if (index > kLightGridCells - 1)
+        index = kLightGridCells - 1;
+    return index;
+}
+
+void LightGridOrigin(const float camera[3], float cell, float origin[3])
+{
+    const float span = cell * static_cast<float>(kLightGridCells);
+    for (int axis = 0; axis < 3; ++axis)
+        origin[axis] = std::floor(camera[axis] / cell) * cell - span * 0.5f;
+}
+}
+
+int CollectLightGridSamples(LightGridSample* out, int capacity, const float camera[3], int mapId,
+                            bool cameraInterior, const MapLightRoomBox* rooms, uint32_t roomCount,
+                            const MapLight* lights, uint32_t lightCount, const LocalPointLight* live,
+                            uint32_t liveCount, bool groundLive, float extent, const PointLightUpload& upload)
+{
+    if (out == nullptr || capacity <= 0 || !Finite3(camera))
+        return 0;
+    const float gather = extent > 0.0f ? extent : 0.0f;
+    const float gatherSq = gather * gather;
+    std::vector<MapLightRoomBox> around;
+    if (cameraInterior && rooms != nullptr)
+    {
+        for (uint32_t i = 0; i < roomCount; ++i)
+            if (rooms[i].mapId == mapId && BoxHoldsPoint(rooms[i], camera))
+                around.push_back(rooms[i]);
+    }
+    const bool split = cameraInterior && !around.empty();
+    std::vector<GridPick> picks;
+    uint32_t order = 0;
+    auto consider = [&](const float* position, const float* color, float radius) {
+        if (!(radius > 0.0f) || !std::isfinite(radius) || !Finite3(position) || !ColourContributes(color))
+            return;
+        const float dx = position[0] - camera[0];
+        const float dy = position[1] - camera[1];
+        const float dz = position[2] - camera[2];
+        const float distanceSq = dx * dx + dy * dy + dz * dz;
+        if (distanceSq > gatherSq)
+            return;
+        GridPick pick;
+        pick.distanceSq = distanceSq;
+        pick.order = order++;
+        std::memcpy(pick.sample.position, position, sizeof(pick.sample.position));
+        pick.sample.radius = radius;
+        pick.sample.color[0] = color[0] > 0.0f ? color[0] : 0.0f;
+        pick.sample.color[1] = color[1] > 0.0f ? color[1] : 0.0f;
+        pick.sample.color[2] = color[2] > 0.0f ? color[2] : 0.0f;
+        picks.push_back(pick);
+    };
+    if (lights != nullptr)
+    {
+        for (uint32_t index = 0; index < lightCount; ++index)
+        {
+            const MapLight& light = lights[index];
+            if (light.mapId != mapId)
+                continue;
+            if (!GridLampAllowed(light.interior, cameraInterior, split, around, light.position))
+                continue;
+            consider(light.position, light.color, MapLightRuntimeRadius(light, upload));
+        }
+    }
+    if (groundLive && live != nullptr)
+    {
+        for (uint32_t index = 0; index < liveCount; ++index)
+        {
+            const LocalPointLight& light = live[index];
+            if (!light.enabled)
+                continue;
+            consider(light.position, light.color, light.cutoff);
+        }
+    }
+    std::sort(picks.begin(), picks.end(), EarlierPick);
+    const int kept = static_cast<int>(picks.size()) < capacity ? static_cast<int>(picks.size()) : capacity;
+    for (int i = 0; i < kept; ++i)
+        out[i] = picks[static_cast<size_t>(i)].sample;
+    return kept;
+}
+
+bool FillLightGrid(float* cells, const float camera[3], float cellSize, const LightGridSample* samples,
+                   int sampleCount, float poolScale, float flatness, float ceiling, float height, float origin[3])
+{
+    if (origin != nullptr)
+        origin[0] = origin[1] = origin[2] = 0.0f;
+    if (cells == nullptr || origin == nullptr || !(cellSize > 0.0f) || !std::isfinite(cellSize) || !Finite3(camera))
+        return false;
+    LightGridOrigin(camera, cellSize, origin);
+    const int cellsPerAxis = kLightGridCells;
+    const int texelCount = cellsPerAxis * cellsPerAxis * cellsPerAxis;
+    std::memset(cells, 0, static_cast<size_t>(texelCount) * 4 * sizeof(float));
+    if (samples == nullptr || sampleCount <= 0)
+        return false;
+    float flat = flatness;
+    if (flat < 0.0f)
+        flat = 0.0f;
+    if (flat > 1.0f)
+        flat = 1.0f;
+    const float cap = ceiling > 0.0f ? ceiling : 0.0f;
+    const float band = height > 0.0f ? height : 0.0f;
+    const float scale = poolScale > 0.0f ? poolScale : 0.0f;
+    for (int sampleIndex = 0; sampleIndex < sampleCount; ++sampleIndex)
+    {
+        const LightGridSample& lamp = samples[sampleIndex];
+        const float pool = lamp.radius * scale;
+        if (!(pool > 0.0f) || !Finite3(lamp.position))
+            continue;
+        const int x0 = FirstCell(lamp.position[0], pool, origin[0], cellSize);
+        const int x1 = LastCell(lamp.position[0], pool, origin[0], cellSize);
+        const int y0 = FirstCell(lamp.position[1], pool, origin[1], cellSize);
+        const int y1 = LastCell(lamp.position[1], pool, origin[1], cellSize);
+        const int z0 = FirstCell(lamp.position[2], band, origin[2], cellSize);
+        const int z1 = LastCell(lamp.position[2], band, origin[2], cellSize);
+        for (int z = z0; z <= z1; ++z)
+        {
+            const float cz = origin[2] + (static_cast<float>(z) + 0.5f) * cellSize;
+            const float dz = cz - lamp.position[2];
+            if (std::fabs(dz) > band)
+                continue;
+            for (int y = y0; y <= y1; ++y)
+            {
+                const float cy = origin[1] + (static_cast<float>(y) + 0.5f) * cellSize;
+                const float dy = cy - lamp.position[1];
+                for (int x = x0; x <= x1; ++x)
+                {
+                    const float cx = origin[0] + (static_cast<float>(x) + 0.5f) * cellSize;
+                    const float dx = cx - lamp.position[0];
+                    const float horizontal = std::sqrt(dx * dx + dy * dy);
+                    if (horizontal > pool)
+                        continue;
+                    const float peak = 1.0f - horizontal / pool;
+                    const float weight = peak + (1.0f - peak) * flat;
+                    float* texel = cells + ((z * cellsPerAxis + y) * cellsPerAxis + x) * 4;
+                    texel[0] += lamp.color[0] * weight;
+                    texel[1] += lamp.color[1] * weight;
+                    texel[2] += lamp.color[2] * weight;
+                }
+            }
+        }
+    }
+    bool lit = false;
+    for (int i = 0; i < texelCount; ++i)
+    {
+        float* texel = cells + i * 4;
+        for (int channel = 0; channel < 3; ++channel)
+        {
+            if (texel[channel] < 0.0f)
+                texel[channel] = 0.0f;
+            if (texel[channel] > cap)
+                texel[channel] = cap;
+        }
+        lit = lit || texel[0] > 0.0f || texel[1] > 0.0f || texel[2] > 0.0f;
+    }
+    return lit;
 }

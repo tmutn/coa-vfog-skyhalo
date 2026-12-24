@@ -5,7 +5,6 @@
 #include "d3d9_wrap.h"
 #include "engine.h"
 #include "fog_model.h"
-#include "ground_tint.h"
 #include "forever_look.h"
 #include "log.h"
 #include "map_lights.h"
@@ -542,7 +541,7 @@ WorldFogInputs ReadWorldFogInputs(const Config& cfg)
     world.valid = g_worldClient->frameInputs(world.in, cfg.localLights, LocalLightUpload(cfg));
     if (world.valid)
         SelectSharedPointLights(world.in, cfg.localLights, cfg.mapLights, GlobalMapLights(), MapLightUpload(cfg),
-                                g_mapLightHold);
+                                g_mapLightHold, cfg.proximityLights);
     if (g_stockFogPushed)
         UseClientFogRangeInsteadOfPushed(world.in);
     UseDeliveredGlow(world.in);
@@ -1525,7 +1524,6 @@ bool InstallEngineHooks()
                 static_cast<unsigned>(engine::kWorldRenderSite), static_cast<unsigned>(engine::kOpaqueM2PassSite),
                 static_cast<unsigned>(engine::kLiquidSurfaceSite),
                 static_cast<unsigned>(engine::kScreenEffectsSite), static_cast<unsigned>(engine::kWorldTextDrawSite));
-    InstallGroundTintHooks();
     return true;
 }
 
