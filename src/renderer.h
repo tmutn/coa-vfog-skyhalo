@@ -104,6 +104,8 @@ private:
     void UploadLayerNoise(IDirect3DDevice9* dev, const FogParams& fog, const float* camera, long long now);
     bool RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDirect3DSurface9* target,
                       const D3DSURFACE_DESC& depthDesc, const FrameInputs& in, const Config& cfg, FogPass pass);
+    IDirect3DTexture9* ApplyGroundTint(IDirect3DDevice9* dev, IDirect3DTexture9* depthTexture, const FrameInputs& in,
+                                       const Config& cfg, bool linear);
 
     IDirect3DVertexShader9* m_vs = nullptr;
     IDirect3DDevice9* m_unsupportedShaderDevice = nullptr;
@@ -128,6 +130,7 @@ private:
     IDirect3DPixelShader9* m_rayMask = nullptr;
     IDirect3DPixelShader9* m_rayBlur = nullptr;
     IDirect3DPixelShader9* m_rayComposite = nullptr;
+    IDirect3DPixelShader9* m_groundTint = nullptr;
     IDirect3DPixelShader9* m_probe = nullptr;
     IDirect3DVertexDeclaration9* m_decl = nullptr;
     IDirect3DStateBlock9* m_state = nullptr;
@@ -137,6 +140,8 @@ private:
     IDirect3DTexture9* m_historyDepth = nullptr;
     IDirect3DTexture9* m_rays[2] = {};
     IDirect3DTexture9* m_sceneCopy = nullptr;
+    IDirect3DTexture9* m_groundTintTarget = nullptr;
+    IDirect3DTexture9* m_groundTintLamps = nullptr;
     IDirect3DTexture9* m_localLightData = nullptr;
     IDirect3DVolumeTexture9* m_densityNoise = nullptr;
     IDirect3DVolumeTexture9* m_authoredNoise = nullptr;
@@ -155,7 +160,11 @@ private:
     UINT m_rayH = 0;
     UINT m_sceneCopyW = 0;
     UINT m_sceneCopyH = 0;
+    UINT m_groundTintW = 0;
+    UINT m_groundTintH = 0;
     bool m_sceneCopyFailed = false;
+    bool m_groundTintTargetFailed = false;
+    bool m_groundTintLampsFailed = false;
     bool m_probeFailed = false;
 
     int m_historyIndex = 0;

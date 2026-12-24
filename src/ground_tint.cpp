@@ -298,6 +298,61 @@ TerrainSlotFill FillTerrainPointSlots(TerrainPointSlot slots[kTerrainPointLightS
     return result;
 }
 
+int SelectGroundTintLamps(GroundTintLamp* out, int capacity, const float camera[3], int mapId,
+                          const MapLight* lights, uint32_t lightCount)
+{
+    if (out == nullptr || capacity <= 0 || !Finite3(camera) || lights == nullptr || lightCount == 0)
+        return 0;
+    const int limit = capacity < kGroundTintSurfaceLamps ? capacity : kGroundTintSurfaceLamps;
+    struct Pick
+    {
+        float distanceSquared;
+        uint32_t index;
+    };
+    Pick picks[kGroundTintSurfaceLamps];
+    int pickCount = 0;
+    for (uint32_t index = 0; index < lightCount; ++index)
+    {
+        const MapLight& light = lights[index];
+        if (light.mapId != mapId || light.interior || !Finite3(light.position))
+            continue;
+        const float reach = Reach(light);
+        if (!(reach > 0.0f))
+            continue;
+        float colour[3];
+        if (!ColourOf(light, 1.0f, colour))
+            continue;
+        const float horizon = reach + kGroundTintCameraMargin;
+        const float dx = light.position[0] - camera[0];
+        const float dy = light.position[1] - camera[1];
+        const float dz = light.position[2] - camera[2];
+        const float distanceSquared = dx * dx + dy * dy + dz * dz;
+        if (distanceSquared > horizon * horizon)
+            continue;
+        int place = pickCount;
+        while (place > 0 && Closer(distanceSquared, index, picks[place - 1].distanceSquared, picks[place - 1].index))
+            --place;
+        if (place == limit)
+            continue;
+        if (pickCount < limit)
+            ++pickCount;
+        for (int shift = pickCount - 1; shift > place; --shift)
+            picks[shift] = picks[shift - 1];
+        picks[place].distanceSquared = distanceSquared;
+        picks[place].index = index;
+    }
+    for (int pick = 0; pick < pickCount; ++pick)
+    {
+        const MapLight& light = lights[picks[pick].index];
+        GroundTintLamp& lamp = out[pick];
+        std::memcpy(lamp.position, light.position, sizeof(lamp.position));
+        lamp.radius = Reach(light);
+        std::memcpy(lamp.color, light.color, sizeof(lamp.color));
+        AttenuationOf(light, lamp.attenuation);
+    }
+    return pickCount;
+}
+
 bool InstallGroundTintHooks()
 {
     if (!TerrainShaderMatches())

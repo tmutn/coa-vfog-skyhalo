@@ -98,9 +98,9 @@ bool SphereInView(const float* center, float radius, const float* proj, float fa
            PlaneKeeps(0.0f, -sy, 1.0f - oy, center, radius);
 }
 
-float ViewScore(float radius, float depth, float nearPlane)
+float ReachScore(float radius, float distance, float nearPlane)
 {
-    return radius / std::max(depth, nearPlane);
+    return radius / std::max(distance, nearPlane);
 }
 
 struct Candidate
@@ -573,11 +573,12 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
             continue;
         float view[3];
         ViewOffset(source.position, frame.camPos, frame.cameraRelativeView, view);
-        if (!SphereInView(view, kMapLightViewRadius, frame.glProjection, frame.farClip))
+        if (!SphereInView(view, radius, frame.glProjection, frame.farClip))
             continue;
+        const float distance = std::sqrt(view[0] * view[0] + view[1] * view[1] + view[2] * view[2]);
         Candidate candidate;
         candidate.index = index;
-        candidate.score = ViewScore(radius, view[2], nearPlane);
+        candidate.score = ReachScore(radius, distance, nearPlane);
         candidate.radius = radius;
         std::memcpy(candidate.position, source.position, sizeof(candidate.position));
         std::memcpy(candidate.view, view, sizeof(candidate.view));

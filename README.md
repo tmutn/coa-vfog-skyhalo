@@ -23,16 +23,20 @@ wave spectra and foam textures.
   Every light scatters with one shared phase (`LocalLightPhase`), and one brighter than 1 keeps its intensity.
   `MapLights` (off by default) fills spare slots in that same sixteen from `maplights.bin`. Indoor rows stay
   unseated while the camera is outside. Inside, rows of the room boxes that contain the camera take the spare
-  seats first, and outdoor lamps use what remains. A seated light is still a sphere: walls do not block it.
+  seats first, and outdoor lamps use what remains. A file lamp keeps a seat while its own reach still meets the
+  view, so a head outside the frame keeps lighting the fog in front of you. The seats go to the nearest of those
+  lamps, and turning does not change that order. A seated light is still a sphere: walls do not block it.
   The file holds
   authored M2 point lights plus one light for each placed lamp, lantern, torch, candle, brazier, floodlight,
   and plague barrel that uses a GLOW32 card. Torches in view keep their slots. Building lights painted into
   vertices, and every other glow mesh, stay out of the file.
-  `GroundTint` (0 by default, range 0..2) feeds those file lamps into the client's terrain shader. The colour stored
-  on a terrain vertex is a multiply, so a lamp cannot be added there once the sun is dark. The shader already adds
-  three point lights. Empty slots take the nearest outdoor file lamps whose radius reaches the chunk. Each channel
-  is capped at 0.22. Characters, creatures, and building walls stay on the client's own lighting. `MapLightIntensity`
-  does not scale this tint.
+  `GroundTint` (0 by default, range 0..2) lights cobbles, walls, and terrain from the outdoor file lamps. The pass
+  reads the scene and its depth, so a city model is lit the same way as open ground. Characters and creatures
+  already drawn in that scene are brightened too. The sixteen lamps nearest the camera are used, and the head
+  does not have to be on screen. Each added channel
+  is capped at 0.22, and the constant attenuation is at least 1 so the centre cannot blow out. Empty slots in the
+  client's three terrain point lights still take the nearest outdoor lamps whose radius reaches that chunk. Indoor
+  lamps stay out. `MapLightIntensity` does not scale this tint.
 - **Interior transitions**: the camera's native WMO blend reduces outdoor layers and sunlight while preserving
   the interior's native fog colour and range.
 - **Authored noise**: drifting fog banks where the Classic layers carry the modern client's noise, mostly in
@@ -673,8 +677,8 @@ describe every key. In the game, `Ctrl+F7` opens the same settings in a window (
 | `ClassicPhase` | 0 | Classic sun and moon scattering: 0 phase peaks at 1 toward the light, 1 energy-normalised |
 | `LocalLights`, `LocalLightIntensity` | 1, 1 | Scatter up to sixteen nearby world point lights; intensity 0..8 |
 | `LocalLightPhase` | 0.3 | Henyey–Greenstein g of every point light in the fog, −0.9..0.9 (a calibration) |
-| `MapLights` | 0 | Fill spare slots from maplights.bin. The current room is seated first. Indoor rows stay unseated outside. Off: only lights the client is running. A missing file leaves those lights alone |
-| `GroundTint` | 0 | File lamps in the client's three terrain point-light slots, 0..2. 0 leaves the cobbles alone. Indoor rows stay out. Each channel is capped at 0.22 |
+| `MapLights` | 0 | Fill spare slots from maplights.bin while each lamp's own reach still meets the view. The nearest sixteen stay, including a head outside the frame. The current room is seated first. Indoor rows stay unseated outside. Off: only lights the client is running. A missing file leaves those lights alone |
+| `GroundTint` | 0 | Outdoor file lamps on cobbles, walls, and terrain, 0..2. 0 leaves surfaces alone. Characters and creatures already in the scene are brightened too. Indoor rows stay out. Each added channel is capped at 0.22 |
 | `InteriorAware`, `InteriorDensity` | 1, 0.15 | Fade outdoor layers indoors, keeping this fraction of their density |
 | `InteriorFarFog` | 1.0 | Native distance-fog density retained indoors (0..1); lower values clear dungeon haze |
 | `GodRays` | 0 | Radial sky rays, 0 = off |

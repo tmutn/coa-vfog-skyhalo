@@ -203,16 +203,17 @@ bool DrawLight(Config& c)
     changed |= Toggle("Local lights", c.localLights, "Scatter nearby point lights from the world into the fog");
     changed |= Toggle("Map lights", c.mapLights,
                       "Fill spare point-light slots from maplights.bin. Lamps in the room you are in take seats "
-                      "first. Indoor lamps stay unseated while you are outside. Off: only the lights the client "
-                      "is already running.");
+                      "first. A lamp keeps its seat while its own reach still covers the view, including a head "
+                      "behind you. Indoor lamps stay unseated while you are outside. Off: only the lights the "
+                      "client is already running.");
     changed |= Slider("Map light intensity", c.mapLightIntensity, 0.0f, 4.0f, "%.2f",
                       "Brightness of file lamps in the fog. 1 matches a client light of the same colour. It does "
                       "not change reach or which lamp is chosen.");
     changed |= Slider("Ground tint", c.groundTint, 0.0f, 2.0f, "%.2f",
-                      "Brightness of file lamps on the terrain. 0 leaves the cobbles as the client drew them. Empty "
-                      "slots in the client's three terrain point lights take the nearest outdoor file lamps that "
-                      "reach the chunk. Each colour channel stops at 0.22. Characters and walls stay unchanged, and "
-                      "Map light intensity does not scale this.");
+                      "Brightness of outdoor file lamps on the scene. 0 leaves surfaces as the client drew them. "
+                      "The nearest lamps light cobbles, walls, and terrain. Each added channel stops at 0.22. "
+                      "Characters and creatures already drawn in the scene are brightened too. Indoor lamps stay "
+                      "out, and Map light intensity does not scale this.");
     changed |= Slider("Local light intensity", c.localLightIntensity, 0.0f, 8.0f, "%.2f",
                       "Brightness of client and held point lights in the fog");
     changed |= Slider("Local light phase", c.localLightPhase, -0.9f, 0.9f, "%.2f",

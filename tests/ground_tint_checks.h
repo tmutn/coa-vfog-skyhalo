@@ -139,6 +139,37 @@ void CheckGroundTint(const std::wstring& outDir, const std::wstring& shippedIni)
     Check(tie.wrote && !tie.needsPointLightShader && slots[0].color[0] == 0.125f && slots[0].color[1] == 0.0f,
           "two lamps at the same distance keep the earlier file row");
 
+    const float stand[3] = {0.0f, 0.0f, 0.0f};
+    GroundTintLamp surface[kGroundTintSurfaceLamps];
+    Check(SelectGroundTintLamps(nullptr, 4, stand, 0, &indoors, 1) == 0 &&
+              SelectGroundTintLamps(surface, 0, stand, 0, &indoors, 1) == 0 &&
+              SelectGroundTintLamps(surface, 4, stand, 0, &indoors, 1) == 0,
+          "a missing output, no room, or an indoor lamp adds nothing to the surface tint");
+    const MapLight street[] = {
+        GroundLamp(0, 30.0f, 0.0f, 0.0f, 0.9f, 0.7f, 0.3f, 40.0f, false),
+        GroundLamp(1, 2.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 40.0f, false),
+        GroundLamp(0, 8.0f, 0.0f, 4.0f, 0.4f, 0.2f, 0.05f, 80.0f, false),
+        GroundLamp(0, 130.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 80.0f, false),
+    };
+    const int closest = SelectGroundTintLamps(surface, 4, stand, 0, street, 4);
+    Check(closest == 2 && surface[0].position[0] == 8.0f && surface[0].radius == kMapLightRadiusCap &&
+              surface[0].color[0] == 0.4f && surface[0].attenuation[0] == kMapLightAttenuation0 &&
+              surface[1].position[0] == 30.0f,
+          "surface tint keeps outdoor lamps on this map, nearest first, with radius capped at 40");
+    MapLight crowd[kGroundTintSurfaceLamps + 1];
+    for (int i = 0; i < kGroundTintSurfaceLamps + 1; ++i)
+        crowd[i] = GroundLamp(0, static_cast<float>(i + 1), 0.0f, 0.0f, 0.2f, 0.1f, 0.0f, 40.0f, false);
+    const int kept = SelectGroundTintLamps(surface, 32, stand, 0, crowd, kGroundTintSurfaceLamps + 1);
+    Check(kept == kGroundTintSurfaceLamps && surface[0].position[0] == 1.0f &&
+              surface[kGroundTintSurfaceLamps - 1].position[0] == static_cast<float>(kGroundTintSurfaceLamps),
+          "surface tint keeps the sixteen lamps nearest the camera");
+    const MapLight farSide = GroundLamp(0, -6.0f, 0.0f, 0.0f, 0.5f, 0.4f, 0.2f, 40.0f, false);
+    const MapLight farther = GroundLamp(0, 20.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 40.0f, false);
+    const MapLight pair[] = {farther, farSide};
+    const int sides = SelectGroundTintLamps(surface, 4, stand, 0, pair, 2);
+    Check(sides == 2 && surface[0].position[0] == -6.0f && surface[1].position[0] == 20.0f,
+          "surface tint keeps a lamp on the far side of the camera, nearest first");
+
     Check(Config().groundTint == 0.0f, "GroundTint defaults to 0");
     const std::wstring tintIni = outDir + L"\\ground-tint.ini";
     WritePrivateProfileStringW(L"CoAVolFog", L"GroundTint", L"9", tintIni.c_str());

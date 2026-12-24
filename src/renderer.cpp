@@ -3,9 +3,11 @@
 #include "fog_data.h"
 #include "fog_model.h"
 #include "fullscreen_triangle.h"
+#include "ground_tint.h"
 #include "noise_volume.h"
 #include "log.h"
 
+#include "ps_ground_tint.h"
 #include "ps_composite_low.h"
 #include "ps_composite_mid.h"
 #include "ps_composite_high.h"
@@ -382,6 +384,8 @@ void Renderer::ReleaseDefaultPool()
     SafeRelease(m_rays[0]);
     SafeRelease(m_rays[1]);
     SafeRelease(m_sceneCopy);
+    SafeRelease(m_groundTintTarget);
+    SafeRelease(m_groundTintLamps);
     SafeRelease(m_localLightData);
     SafeRelease(m_densityNoise);
     SafeRelease(m_authoredNoise);
@@ -394,7 +398,10 @@ void Renderer::ReleaseDefaultPool()
     SafeRelease(m_state);
     m_lowW = m_lowH = m_rayW = m_rayH = 0;
     m_sceneCopyW = m_sceneCopyH = 0;
+    m_groundTintW = m_groundTintH = 0;
     m_sceneCopyFailed = false;
+    m_groundTintTargetFailed = false;
+    m_groundTintLampsFailed = false;
     m_probeFailed = false;
     m_historyValid = false;
     m_adaptiveLightingHistory = false;
@@ -430,6 +437,7 @@ void Renderer::ReleaseAll()
     SafeRelease(m_rayMask);
     SafeRelease(m_rayBlur);
     SafeRelease(m_rayComposite);
+    SafeRelease(m_groundTint);
     SafeRelease(m_probe);
     SafeRelease(m_decl);
 }
@@ -575,6 +583,7 @@ bool Renderer::EnsureShaders(IDirect3DDevice9* dev)
         {"ps_ray_mask", g_ps_ray_mask, &m_rayMask},
         {"ps_ray_blur", g_ps_ray_blur, &m_rayBlur},
         {"ps_ray_composite", g_ps_ray_composite, &m_rayComposite},
+        {"ps_ground_tint", g_ps_ground_tint, &m_groundTint},
     };
     static const D3DVERTEXELEMENT9 kElements[] = {
         {0, 0, D3DDECLTYPE_FLOAT4, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0},
@@ -831,6 +840,82 @@ bool Renderer::EnsureSceneCopy(IDirect3DDevice9* dev, IDirect3DSurface9* target,
     m_sceneCopyW = w;
     m_sceneCopyH = h;
     return true;
+}
+
+IDirect3DTexture9* Renderer::ApplyGroundTint(IDirect3DDevice9* dev, IDirect3DTexture9* depthTexture,
+                                               const FrameInputs& in, const Config& cfg, bool linear)
+{
+    if (!(cfg.groundTint > 0.0f) || !m_groundTint || !m_sceneCopy || !depthTexture || m_groundTintTargetFailed)
+        return nullptr;
+    GroundTintLamp lamps[kGroundTintSurfaceLamps];
+    const MapLightSet& set = GlobalMapLights();
+    const MapLight* lights = set.lights.empty() ? nullptr : set.lights.data();
+    const int chosen = SelectGroundTintLamps(lamps, kGroundTintSurfaceLamps, in.camPos, in.mapId, lights,
+                                              static_cast<uint32_t>(set.lights.size()));
+    if (chosen <= 0)
+        return nullptr;
+    D3DSURFACE_DESC desc = {};
+    if (FAILED(m_sceneCopy->GetLevelDesc(0, &desc)) || desc.Width == 0 || desc.Height == 0)
+        return nullptr;
+    if (!m_groundTintTarget || m_groundTintW != desc.Width || m_groundTintH != desc.Height)
+    {
+        SafeRelease(m_groundTintTarget);
+        m_groundTintW = m_groundTintH = 0;
+        if (!CreateTarget(dev, desc.Width, desc.Height, desc.Format, &m_groundTintTarget) &&
+            !CreateTarget(dev, desc.Width, desc.Height, D3DFMT_A8R8G8B8, &m_groundTintTarget))
+        {
+            m_groundTintTargetFailed = true;
+            VF_LOG_ERROR("ground tint target could not be created; the scene keeps the client's lighting");
+            return nullptr;
+        }
+        m_groundTintW = desc.Width;
+        m_groundTintH = desc.Height;
+    }
+    if (!m_groundTintLamps &&
+        FAILED(dev->CreateTexture(kGroundTintLampTexels, 1, 1, 0, D3DFMT_A32B32G32R32F, D3DPOOL_MANAGED,
+                                  &m_groundTintLamps, nullptr)))
+    {
+        if (!m_groundTintLampsFailed)
+        {
+            m_groundTintLampsFailed = true;
+            VF_LOG_ERROR("ground tint lamps could not be uploaded; the scene keeps the client's lighting");
+        }
+        return nullptr;
+    }
+    m_groundTintLampsFailed = false;
+    static_assert(sizeof(Float4) == sizeof(float) * 4, "a ground tint texel is one float4");
+    Float4 texels[kGroundTintLampTexels] = {};
+    for (int i = 0; i < chosen; ++i)
+    {
+        const GroundTintLamp& lamp = lamps[i];
+        texels[i * 3] = {lamp.position[0], lamp.position[1], lamp.position[2], lamp.radius};
+        texels[i * 3 + 1] = {lamp.color[0], lamp.color[1], lamp.color[2], 0.0f};
+        texels[i * 3 + 2] = {lamp.attenuation[0], lamp.attenuation[1], lamp.attenuation[2], 0.0f};
+    }
+    D3DLOCKED_RECT locked = {};
+    if (FAILED(m_groundTintLamps->LockRect(0, &locked, nullptr, 0)))
+        return nullptr;
+    if (locked.pBits == nullptr || locked.Pitch < static_cast<INT>(sizeof(texels)))
+    {
+        m_groundTintLamps->UnlockRect(0);
+        return nullptr;
+    }
+    std::memcpy(locked.pBits, texels, sizeof(texels));
+    m_groundTintLamps->UnlockRect(0);
+    const Float4 control = {static_cast<float>(chosen), cfg.groundTint, 1.0f / kGroundTintLampTexels,
+                            linear ? 1.0f : 0.0f};
+    SetTarget(dev, m_groundTintTarget);
+    const D3DVIEWPORT9 tintVp = {0, 0, desc.Width, desc.Height, 0.0f, 1.0f};
+    dev->SetViewport(&tintVp);
+    dev->SetPixelShader(m_groundTint);
+    dev->SetPixelShaderConstantF(20, &control.x, 1);
+    BindTexture(dev, 0, depthTexture, false);
+    BindTexture(dev, 1, m_sceneCopy, false);
+    BindTexture(dev, 2, m_groundTintLamps, false);
+    DrawFullscreenTriangle(dev);
+    BindTexture(dev, 1, nullptr, false);
+    BindTexture(dev, 2, nullptr, false);
+    return m_groundTintTarget;
 }
 
 bool Renderer::CopyWorldViewport(IDirect3DDevice9* dev, IDirect3DSurface9* target, const D3DVIEWPORT9& vp)
@@ -1458,9 +1543,16 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
     FogBlend blend = FogBlend::GammaFixedFunction;
     if (fog.linear)
         blend = CopyWorldViewport(dev, target, vp) ? FogBlend::LinearOverSceneCopy : FogBlend::LinearFixedFunction;
-    else if (raysNow && CopyWorldViewport(dev, target, vp))
+    else if ((raysNow || cfg.groundTint > 0.0f) && CopyWorldViewport(dev, target, vp))
         blend = FogBlend::GammaOverSceneCopy;
     const bool sceneBlend = blend == FogBlend::LinearOverSceneCopy || blend == FogBlend::GammaOverSceneCopy;
+    IDirect3DTexture9* sceneForComposite = m_sceneCopy;
+    if (sceneBlend && cfg.groundTint > 0.0f)
+    {
+        IDirect3DTexture9* tinted = ApplyGroundTint(dev, depthTexture, in, cfg, fog.linear);
+        if (tinted)
+            sceneForComposite = tinted;
+    }
     const float blendMode = static_cast<float>(blend);
     if (blendMode != m_loggedBlendMode)
     {
@@ -1499,7 +1591,7 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
     BindTexture(dev, 0, depthTexture, false);
     BindTexture(dev, 1, fogResult, false);
     BindTexture(dev, 2, m_rays[1], true);
-    BindTexture(dev, 3, sceneBlend ? m_sceneCopy : nullptr, false);
+    BindTexture(dev, 3, sceneBlend ? sceneForComposite : nullptr, false);
     BindTexture(dev, 4, m_marchTarget, false);
     if (splitSamples)
         DrawCompositeBySampleDepth(dev, depth.bound, vp, compositeChoice, sceneBlend);

@@ -9,7 +9,6 @@
 constexpr uint32_t kMaxMapLightRecords = 8192;
 constexpr uint32_t kMaxMapLightRooms = 65536;
 constexpr float kMapLightRadiusCap = 40.0f;
-constexpr float kMapLightViewRadius = 1.0f;
 constexpr float kMapLightAttenuation0 = 0.0f;
 constexpr float kMapLightAttenuation1 = 0.7f;
 constexpr float kMapLightAttenuation2 = 0.03f;

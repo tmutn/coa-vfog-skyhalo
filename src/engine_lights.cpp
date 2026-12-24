@@ -109,8 +109,7 @@ double LightPriority(const LocalPointLight& light, const float cameraPosition[3]
     const double distanceSquared = SquaredDistance(light.position, cameraPosition);
     const double denominator = light.attenuation[0] + light.attenuation[1] * std::sqrt(distanceSquared) +
                                light.attenuation[2] * distanceSquared;
-    const float scale = std::isfinite(light.priorityScale) && light.priorityScale > 0.0f ? light.priorityScale : 1.0f;
-    return scale * PeakColor(light.uploadedColor) / std::max(denominator, 1.0);
+    return PeakColor(light.uploadedColor) / std::max(denominator, 1.0);
 }
 
 bool Precedes(const LocalPointLight& a, const LocalPointLight& b, const float cameraPosition[3])
@@ -190,52 +189,19 @@ LocalLightCapture NativeLightRejection(const NativePointLight& native, uintptr_t
     return LocalLightCapture::Captured;
 }
 
-LocalLightCapture FailWalk(LiveLightWalkResult* walk, uintptr_t scene, LocalLightCapture why)
-{
-    if (walk)
-    {
-        walk->walk = LiveLightWalk::Dirty;
-        walk->seen.clear();
-        walk->scene = scene;
-    }
-    return why;
-}
-
-void MissWalk(LiveLightWalkResult* walk)
-{
-    if (!walk)
-        return;
-    walk->walk = LiveLightWalk::Missing;
-    walk->seen.clear();
-    walk->scene = 0;
-}
-
 LocalLightCapture CapturePointLightsUnsafe(uintptr_t sceneSlot, const float cameraPosition[3],
-                                           const PointLightUpload& upload, LocalLightInputs& out,
-                                           LiveLightWalkResult* walk)
+                                           const PointLightUpload& upload, LocalLightInputs& out)
 {
     const uintptr_t scene = Read<uintptr_t>(sceneSlot);
     if (!scene)
-    {
-        MissWalk(walk);
         return LocalLightCapture::Captured;
-    }
     if (!ValidPointer(scene, kScenePointLightBuckets + sizeof(uintptr_t)))
-        return FailWalk(walk, scene, LocalLightCapture::DamagedTable);
+        return LocalLightCapture::DamagedTable;
     const uintptr_t buckets = Read<uintptr_t>(scene + kScenePointLightBuckets);
     if (!buckets)
-    {
-        MissWalk(walk);
         return LocalLightCapture::Captured;
-    }
     if (!ValidPointer(buckets, kPointLightBucketCount * sizeof(uintptr_t)))
-        return FailWalk(walk, scene, LocalLightCapture::DamagedTable);
-    if (walk)
-    {
-        walk->seen.clear();
-        walk->scene = scene;
-        walk->walk = LiveLightWalk::Dirty;
-    }
+        return LocalLightCapture::DamagedTable;
     uint32_t nodeCount = 0;
     for (uint32_t bucket = 0; bucket < kPointLightBucketCount; ++bucket)
     {
@@ -246,26 +212,17 @@ LocalLightCapture CapturePointLightsUnsafe(uintptr_t sceneSlot, const float came
         {
             if (++bucketNodes > kMaxPointLightBucketNodes || ++nodeCount > kMaxPointLightNodes ||
                 !ValidPointer(address, sizeof(NativePointLight)))
-                return FailWalk(walk, scene, LocalLightCapture::DamagedTable);
+                return LocalLightCapture::DamagedTable;
             const NativePointLight native = Read<NativePointLight>(address);
             const LocalLightCapture rejection = NativeLightRejection(native, scene, previousLink);
             if (rejection != LocalLightCapture::Captured)
-                return FailWalk(walk, scene, rejection);
+                return rejection;
             LocalPointLight light;
             std::memcpy(light.position, native.position, sizeof(light.position));
             std::memcpy(light.color, native.color, sizeof(light.color));
             std::memcpy(light.attenuation, native.attenuation, sizeof(light.attenuation));
             light.enabled = native.enabled;
             light.nativeId = address;
-            if (walk)
-            {
-                SeenPointLight sample;
-                std::memcpy(sample.position, light.position, sizeof(sample.position));
-                std::memcpy(sample.color, light.color, sizeof(sample.color));
-                std::memcpy(sample.attenuation, light.attenuation, sizeof(sample.attenuation));
-                sample.nativeId = address;
-                walk->seen.push_back(sample);
-            }
             engine::SelectLocalPointLight(out, light, cameraPosition, upload);
             previousLink = address + offsetof(NativePointLight, next);
             address = native.next;
@@ -273,11 +230,7 @@ LocalLightCapture CapturePointLightsUnsafe(uintptr_t sceneSlot, const float came
     }
     const bool unchanged =
         Read<uintptr_t>(sceneSlot) == scene && Read<uintptr_t>(scene + kScenePointLightBuckets) == buckets;
-    if (!unchanged)
-        return FailWalk(walk, scene, LocalLightCapture::TableChanged);
-    if (walk)
-        walk->walk = LiveLightWalk::Clean;
-    return LocalLightCapture::Captured;
+    return unchanged ? LocalLightCapture::Captured : LocalLightCapture::TableChanged;
 }
 
 bool CaptureInteriorUnsafe(LocalLightInputs& out)
@@ -316,11 +269,10 @@ bool CaptureInteriorUnsafe(LocalLightInputs& out)
 }
 
 LocalLightCapture CaptureInputsUnsafe(const float cameraPosition[3], bool withPointLights,
-                                      const PointLightUpload& upload, LocalLightInputs& out,
-                                      LiveLightWalkResult* walk)
+                                      const PointLightUpload& upload, LocalLightInputs& out)
 {
     const LocalLightCapture points = withPointLights
-                                         ? CapturePointLightsUnsafe(kWorldM2Scene, cameraPosition, upload, out, walk)
+                                         ? CapturePointLightsUnsafe(kWorldM2Scene, cameraPosition, upload, out)
                                          : LocalLightCapture::Captured;
     if (points != LocalLightCapture::Captured)
         return points;
@@ -328,12 +280,11 @@ LocalLightCapture CaptureInputsUnsafe(const float cameraPosition[3], bool withPo
 }
 
 LocalLightCapture CaptureInputsGuarded(const float cameraPosition[3], bool withPointLights,
-                                       const PointLightUpload& upload, LocalLightInputs& out,
-                                       LiveLightWalkResult* walk)
+                                       const PointLightUpload& upload, LocalLightInputs& out)
 {
     __try
     {
-        return CaptureInputsUnsafe(cameraPosition, withPointLights, upload, out, walk);
+        return CaptureInputsUnsafe(cameraPosition, withPointLights, upload, out);
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {
@@ -346,7 +297,7 @@ LocalLightCapture CapturePointLightTableGuarded(uintptr_t sceneSlot, const float
 {
     __try
     {
-        return CapturePointLightsUnsafe(sceneSlot, cameraPosition, upload, out, nullptr);
+        return CapturePointLightsUnsafe(sceneSlot, cameraPosition, upload, out);
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {
@@ -451,19 +402,10 @@ LocalLightCapture CapturePointLightTable(uintptr_t sceneSlot, const float camera
     return result;
 }
 
-LiveLightWalkResult& MutableLiveLightWalk()
-{
-    static LiveLightWalkResult walk;
-    return walk;
-}
-
 bool CaptureLocalLightInputs(const float cameraPosition[3], bool withPointLights, const PointLightUpload& upload,
                              LocalLightInputs& out)
 {
     out = {};
-    LiveLightWalkResult& walk = MutableLiveLightWalk();
-    walk = {};
-    walk.walk = LiveLightWalk::Dirty;
     static const bool supported = SupportedLayout();
     if (!supported)
         out.capture = LocalLightCapture::UnsupportedClient;
@@ -471,25 +413,12 @@ bool CaptureLocalLightInputs(const float cameraPosition[3], bool withPointLights
         out.capture = LocalLightCapture::CameraOutOfRange;
     else
     {
-        if (!withPointLights)
-            walk.walk = LiveLightWalk::Missing;
         LocalLightInputs captured;
-        const LocalLightCapture result =
-            CaptureInputsGuarded(cameraPosition, withPointLights, upload, captured, withPointLights ? &walk : nullptr);
+        const LocalLightCapture result = CaptureInputsGuarded(cameraPosition, withPointLights, upload, captured);
         if (result == LocalLightCapture::Captured)
             out = captured;
-        else
-        {
-            walk.walk = LiveLightWalk::Dirty;
-            walk.seen.clear();
-        }
         out.capture = result;
     }
     return out.capture == LocalLightCapture::Captured;
-}
-
-const LiveLightWalkResult& LastLiveLightWalk()
-{
-    return MutableLiveLightWalk();
 }
 }
