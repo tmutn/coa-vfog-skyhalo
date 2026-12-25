@@ -619,6 +619,29 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     Check(!LoadMapLights(countedPath, countedSet) && countedSet.lights.empty() && countedSet.rooms.empty(),
           "a room count above 65536 rejects the file");
 
+    const std::string raisedPath = NarrowPath(FullPath(outDir + L"\\raised-maplights.bin"));
+    std::vector<MapDiskLight> raised(8193);
+    for (MapDiskLight& row : raised)
+        row.body = MapDisk(0, 1.0f, 2.0f, 3.0f, 10.0f, 1.0f, 0.0f);
+    MapLightSet raisedSet;
+    Check(MapFileV2(raisedPath, raised, {}) && LoadMapLights(raisedPath, raisedSet) &&
+              raisedSet.lights.size() == raised.size(),
+          "a file past the old 8192 record ceiling still loads");
+
+    const std::string hugePath = NarrowPath(FullPath(outDir + L"\\huge-maplights.bin"));
+    std::FILE* huge = std::fopen(hugePath.c_str(), "wb");
+    const uint32_t tooManyLights = kMaxMapLightRecords + 1;
+    const uint32_t noRooms = 0;
+    Check(huge != nullptr && std::fwrite(magic, 1, 4, huge) == 4 && std::fwrite(&version, 4, 1, huge) == 1 &&
+              std::fwrite(&tooManyLights, 4, 1, huge) == 1 && std::fwrite(&noRooms, 4, 1, huge) == 1,
+          "oversized light count written");
+    if (huge)
+        std::fclose(huge);
+    MapLightSet hugeSet;
+    hugeSet.lights.push_back(planted);
+    Check(!LoadMapLights(hugePath, hugeSet) && hugeSet.lights.empty(),
+          "a light count above the record ceiling rejects the file");
+
     uint32_t nanBits = 0x7fc00000u;
     float nanValue = 0.0f;
     std::memcpy(&nanValue, &nanBits, sizeof(nanValue));

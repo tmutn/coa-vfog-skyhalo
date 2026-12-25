@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-constexpr uint32_t kMaxMapLightRecords = 8192;
+constexpr uint32_t kMaxMapLightRecords = 1048576;
 constexpr uint32_t kMaxMapLightRooms = 65536;
 constexpr float kMapLightRadiusCap = 40.0f;
 constexpr float kMapLightAttenuation0 = 0.0f;
