@@ -155,7 +155,9 @@ private:
     IDirect3DVolumeTexture9* m_groundGrid = nullptr;
     IDirect3DTexture9* m_localLightData = nullptr;
     IDirect3DTexture9* m_groundMistTex = nullptr;
+    IDirect3DTexture9* m_groundSheetTex = nullptr;
     bool m_groundMistDynamic = false;
+    bool m_groundSheetDynamic = false;
     GroundMistField m_groundMistField;
     bool m_groundMistNoted = false;
     IDirect3DTexture9* m_groundFloorTarget = nullptr;

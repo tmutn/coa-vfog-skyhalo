@@ -5,31 +5,13 @@ float4 cMistShade : register(c80);
 float4 cMistLight : register(c81);
 sampler2D sDepth : register(s0);
 sampler2D sMistField : register(s1);
+sampler2D sSheet : register(s2);
 sampler2D sLocalLights : register(s8);
 
 float4 MistTexel(int index)
 {
     float texel = (index + 0.5) / 128.0;
     return tex2Dlod(sLocalLights, float4(texel, texel, texel, -texel));
-}
-
-float TopSwell(float2 worldXy)
-{
-    return sin(worldXy.x * 0.06) * sin(worldXy.y * 0.05) * 1.5;
-}
-
-float HitWeight(float hitZ, float floorZ, float crown)
-{
-    if (hitZ > floorZ + crown)
-        return 0;
-    return saturate((floorZ + crown - hitZ) / crown);
-}
-
-float Breakup(float2 worldXy)
-{
-    float phase = cMistLight.y;
-    float wave = sin(worldXy.x * 0.06 + phase) * sin(worldXy.y * 0.05 + phase * 0.8);
-    return lerp(0.40, 1.0, 0.5 + 0.5 * wave);
 }
 
 struct Gathered
@@ -68,6 +50,35 @@ Gathered GatherField(float2 uv)
     return gathered;
 }
 
+Gathered GatherSheet(float2 uv)
+{
+    float2 grid = uv * 128.0 - 0.5;
+    float2 base = floor(grid);
+    float2 part = grid - base;
+    float4 acc = 0;
+    float wsum = 0;
+    [unroll]
+    for (int y = 0; y < 2; ++y)
+    {
+        [unroll]
+        for (int x = 0; x < 2; ++x)
+        {
+            float2 tuv = (base + float2(x, y) + 0.5) / 128.0;
+            float4 tap = tex2Dlod(sSheet, float4(tuv, 0, 0));
+            float wx = x == 0 ? 1.0 - part.x : part.x;
+            float wy = y == 0 ? 1.0 - part.y : part.y;
+            float inside = tuv.x > 0.0 && tuv.y > 0.0 && tuv.x < 1.0 && tuv.y < 1.0 ? 1.0 : 0.0;
+            float keep = inside * wx * wy;
+            acc += tap * keep;
+            wsum += keep;
+        }
+    }
+    Gathered gathered;
+    gathered.weight = wsum;
+    gathered.rec = wsum > 0.0 ? acc / wsum : 0;
+    return gathered;
+}
+
 float4 main(float2 pixelIndex : VPOS) : COLOR0
 {
     float2 pixel = pixelIndex + 0.5;
@@ -94,13 +105,17 @@ float4 main(float2 pixelIndex : VPOS) : COLOR0
     else if (rawRec.b < 0.5)
         return float4(0, 0, 0, 0);
     float floorZ = rec.r;
-    float wake = rec.g;
     float density = rec.a;
-    float crown = cMistWindow.w + TopSwell(world.xy) + wake;
-    if (crown < 0.05)
-        crown = 0.05;
-    float clear = saturate(-wake * 0.5);
-    float covered = HitWeight(world.z, floorZ, crown) * density * (1.0 - clear) * Breakup(world.xy) * edge;
+    float4 rawSheet = tex2Dlod(sSheet, float4(uv, 0, 0));
+    Gathered sheet = GatherSheet(uv);
+    float4 flow = filterOn ? sheet.rec : rawSheet;
+    float above = world.z - floorZ;
+    float onFloor = above <= 2.5 && above >= -1.5 ? 1.0 : 0.0;
+    float amount = saturate(flow.r);
+    float flowLen = sqrt(flow.g * flow.g + flow.b * flow.b);
+    float wobble = sin(world.x * 0.2 + flow.g * 0.35 + flow.b * 0.35);
+    float streak = lerp(1.0, 0.75 + 0.25 * wobble, saturate(flowLen * 0.25));
+    float covered = onFloor * amount * density * streak * edge;
     if (covered <= 0)
         return float4(0, 0, 0, 0);
 

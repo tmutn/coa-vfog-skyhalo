@@ -327,6 +327,83 @@ void CheckGroundMist(const std::wstring& outDir, const std::wstring& shippedIni)
               GroundMistTapDraws(0.0f, 1.0f, true) && GroundMistGather(gap, even, true).floorZ == 40.0f,
           "filter off ignores filled density and draws only a confirmed cell");
 
+    Check(GroundMistOnFloor(50.0f, 50.0f) == 1.0f && GroundMistOnFloor(52.4f, 50.0f) == 1.0f,
+          "a hit within the floor gap stays on the sheet");
+    Check(GroundMistOnFloor(53.0f, 50.0f) == 0.0f && GroundMistOnFloor(48.0f, 50.0f) == 0.0f,
+          "a trunk above the floor gap is left out of the sheet");
+    Check(std::fabs(GroundMistSheetCover(1.0f, 1.0f, 0.5f, 1.0f) - 0.5f) < 0.001f &&
+              GroundMistSheetCover(0.0f, 1.0f, 1.0f, 1.0f) == 0.0f &&
+              GroundMistSheetCover(1.0f, 0.0f, 1.0f, 1.0f) == 0.0f &&
+              GroundMistSheetCover(1.0f, 2.0f, 1.0f, 1.0f) == 1.0f,
+          "sheet cover follows the floor match, the carved height, and the density");
+    float patchX = 0.0f;
+    float patchY = 0.0f;
+    float patchRest = 0.0f;
+    float bareX = 0.0f;
+    float bareY = 0.0f;
+    bool foundBare = false;
+    for (int iy = -40; iy <= 40 && (patchRest < 0.85f || !foundBare); ++iy)
+    {
+        for (int ix = -40; ix <= 40; ++ix)
+        {
+            const float sx = static_cast<float>(ix) * 2.0f;
+            const float sy = static_cast<float>(iy) * 2.0f;
+            const float rest = GroundMistPatch(sx, sy);
+            if (rest > patchRest)
+            {
+                patchRest = rest;
+                patchX = sx;
+                patchY = sy;
+            }
+            if (!foundBare && rest == 0.0f)
+            {
+                foundBare = true;
+                bareX = sx;
+                bareY = sy;
+            }
+        }
+    }
+    Check(patchRest > 0.85f && foundBare && GroundMistPatch(patchX, patchY) == patchRest &&
+              GroundMistPatch(bareX, bareY) == 0.0f,
+          "the sheet rest is a world-locked patch with bare ground beside it");
+    GroundMistField cloth;
+    GroundMistDrive place = MistDriveAt(patchX, patchY, 0.05f);
+    cloth.Advance(place);
+    const float placed = cloth.SheetAt(patchX, patchY);
+    Check(placed > 0.7f, "a fresh patch is fog rather than a full blanket");
+    for (int step = 0; step < 8; ++step)
+        cloth.Advance(place);
+    Check(cloth.SheetAt(patchX, patchY) > placed - 0.2f, "a stationary player leaves the patch in place");
+    GroundMistField walked;
+    walked.Advance(place);
+    const float beforeWalk = walked.SheetAt(patchX, patchY);
+    for (int step = 0; step < 10; ++step)
+        walked.Advance(MistDriveAt(patchX + 0.4f * static_cast<float>(step + 1), patchY, 0.05f));
+    Check(walked.SheetAt(patchX + 1.0f, patchY) < beforeWalk * 0.55f,
+          "a moving player clears the sheet under the path");
+    GroundMistField jumpedSheet;
+    GroundMistDrive fall = MistDriveAt(patchX, patchY, 0.05f);
+    fall.playerHasZ = true;
+    fall.playerZ = 20.0f;
+    jumpedSheet.Advance(fall);
+    fall.playerZ = 19.5f;
+    jumpedSheet.Advance(fall);
+    const float beforeLand = jumpedSheet.SheetAt(patchX, patchY);
+    fall.playerZ = 19.45f;
+    jumpedSheet.Advance(fall);
+    Check(jumpedSheet.SheetAt(patchX, patchY) < beforeLand * 0.7f,
+          "a landing clears more of the patch than standing still");
+    std::vector<float> sheetPacked(static_cast<size_t>(kGroundMistGrid * kGroundMistGrid * 4), 0.0f);
+    cloth.PackSheet(sheetPacked.data(), kGroundMistGrid * static_cast<int>(sizeof(float) * 4));
+    const int cellX = static_cast<int>(std::floor((patchX - cloth.OriginX()) / kGroundMistTexel));
+    const int cellY = static_cast<int>(std::floor((patchY - cloth.OriginY()) / kGroundMistTexel));
+    const bool cellInside = cellX >= 0 && cellY >= 0 && cellX < kGroundMistGrid && cellY < kGroundMistGrid;
+    float packedFog = -1.0f;
+    if (cellInside)
+        packedFog = sheetPacked[static_cast<size_t>(cellY * kGroundMistGrid + cellX) * 4];
+    Check(cellInside && std::fabs(packedFog - cloth.SheetAt(patchX, patchY)) < 0.001f,
+          "the uploaded sheet keeps the patch height in red");
+
     Check(!Config().interactiveGroundFog && Config().groundMistStrength == 0.45f &&
               Config().groundMistRadius == 5.0f && Config().groundMistHeight == 8.0f &&
               Config().groundMistDecay == 0.6f && Config().groundMistStir == 1.0f && Config().groundMistUnits == 24.0f,

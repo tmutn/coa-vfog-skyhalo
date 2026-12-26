@@ -407,6 +407,11 @@ void Renderer::ReleaseDefaultPool()
         SafeRelease(m_groundMistTex);
         m_groundMistDynamic = false;
     }
+    if (m_groundSheetDynamic)
+    {
+        SafeRelease(m_groundSheetTex);
+        m_groundSheetDynamic = false;
+    }
     m_gpuTimer.Release();
     m_lateGodRays = {};
     SafeRelease(m_state);
@@ -456,6 +461,8 @@ void Renderer::ReleaseAll()
     SafeRelease(m_groundFloor);
     SafeRelease(m_groundMistTex);
     m_groundMistDynamic = false;
+    SafeRelease(m_groundSheetTex);
+    m_groundSheetDynamic = false;
     SafeRelease(m_probe);
     SafeRelease(m_decl);
 }
@@ -1086,6 +1093,8 @@ void Renderer::DrawGroundMist(IDirect3DDevice9* dev, IDirect3DTexture9* depthTex
     drive.dt = dt;
     drive.playerX = centreX;
     drive.playerY = centreY;
+    drive.playerZ = in.camTarget[2];
+    drive.playerHasZ = playerValid && std::isfinite(in.camTarget[2]);
     drive.movers = movers;
     drive.moverCount = moverCount;
     const bool running = m_groundMistField.Advance(drive);
@@ -1096,39 +1105,44 @@ void Renderer::DrawGroundMist(IDirect3DDevice9* dev, IDirect3DTexture9* depthTex
         return;
 
     const int rowBytes = kGroundMistGrid * static_cast<int>(sizeof(float) * 4);
-    if (!m_groundMistTex)
+    auto ensureGrid = [&](IDirect3DTexture9*& tex, bool& dynamic) {
+        if (tex)
+            return true;
+        if (SUCCEEDED(dev->CreateTexture(kGroundMistGrid, kGroundMistGrid, 1, 0, D3DFMT_A32B32G32R32F,
+                                          D3DPOOL_MANAGED, &tex, nullptr)))
+            return true;
+        dynamic = SUCCEEDED(dev->CreateTexture(kGroundMistGrid, kGroundMistGrid, 1, D3DUSAGE_DYNAMIC,
+                                                D3DFMT_A32B32G32R32F, D3DPOOL_DEFAULT, &tex, nullptr));
+        return dynamic;
+    };
+    if (!ensureGrid(m_groundMistTex, m_groundMistDynamic) || !ensureGrid(m_groundSheetTex, m_groundSheetDynamic))
     {
-        if (FAILED(dev->CreateTexture(kGroundMistGrid, kGroundMistGrid, 1, 0, D3DFMT_A32B32G32R32F, D3DPOOL_MANAGED,
-                                       &m_groundMistTex, nullptr)))
+        if (!m_groundMistNoted)
         {
-            m_groundMistDynamic = SUCCEEDED(dev->CreateTexture(
-                kGroundMistGrid, kGroundMistGrid, 1, D3DUSAGE_DYNAMIC, D3DFMT_A32B32G32R32F, D3DPOOL_DEFAULT,
-                &m_groundMistTex, nullptr));
-            if (!m_groundMistDynamic && !m_groundMistNoted)
-            {
-                m_groundMistNoted = true;
-                VF_LOG_ERROR("interactive ground fog texture could not be created");
-            }
+            m_groundMistNoted = true;
+            VF_LOG_ERROR("interactive ground fog texture could not be created");
         }
     }
-    bool packed = false;
-    if (m_groundMistTex)
-    {
+    auto upload = [&](IDirect3DTexture9* tex, bool dynamic, bool sheet) {
+        if (!tex)
+            return false;
         D3DLOCKED_RECT locked = {};
-        const DWORD lockFlags = m_groundMistDynamic ? D3DLOCK_DISCARD : 0;
-        if (FAILED(m_groundMistTex->LockRect(0, &locked, nullptr, lockFlags)) || !locked.pBits ||
-            locked.Pitch < rowBytes)
+        const DWORD lockFlags = dynamic ? D3DLOCK_DISCARD : 0;
+        if (FAILED(tex->LockRect(0, &locked, nullptr, lockFlags)) || !locked.pBits || locked.Pitch < rowBytes)
         {
             if (locked.pBits)
-                m_groundMistTex->UnlockRect(0);
+                tex->UnlockRect(0);
+            return false;
         }
+        if (sheet)
+            m_groundMistField.PackSheet(locked.pBits, locked.Pitch);
         else
-        {
             m_groundMistField.Pack(locked.pBits, locked.Pitch, cfg.groundMistHeight);
-            m_groundMistTex->UnlockRect(0);
-            packed = true;
-        }
-    }
+        tex->UnlockRect(0);
+        return true;
+    };
+    const bool packed = upload(m_groundMistTex, m_groundMistDynamic, false) &&
+                        upload(m_groundSheetTex, m_groundSheetDynamic, true);
 
     IssueGroundFloor(dev, depthTexture);
     const RECT world = ViewportRect(vp);
@@ -1179,8 +1193,10 @@ void Renderer::DrawGroundMist(IDirect3DDevice9* dev, IDirect3DTexture9* depthTex
     dev->SetPixelShaderConstantF(81, &sheet.x, 1);
     BindTexture(dev, 0, depthTexture, false);
     BindTexture(dev, 1, m_groundMistTex, false);
+    BindTexture(dev, 2, m_groundSheetTex, false);
     BindTexture(dev, 8, m_localLightData, false);
     DrawFullscreenTriangle(dev);
+    BindTexture(dev, 2, nullptr, false);
     BindTexture(dev, 1, nullptr, false);
     if (!m_groundMistNoted && LogEnabled(LogLevel::Info))
     {
