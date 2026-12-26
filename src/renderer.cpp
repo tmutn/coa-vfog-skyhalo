@@ -1025,11 +1025,10 @@ void Renderer::DrawGroundMist(IDirect3DDevice9* dev, IDirect3DTexture9* depthTex
             for (float& channel : albedo)
                 channel = std::pow(std::max(channel, 0.0f), 2.2f);
     }
-    float referenceZ = std::isfinite(fog.referenceZ) ? fog.referenceZ : in.camPos[2];
     const Float4 window = {m_groundMistField.OriginX(), m_groundMistField.OriginY(), 1.0f / kGroundMistWindow,
                            std::max(cfg.groundMistHeight, 0.001f)};
     const Float4 shade = {albedo[0], albedo[1], albedo[2], cfg.groundMistStrength * (1.0f - interior)};
-    const Float4 sheet = {static_cast<float>(lightCount), referenceZ, 4.0f, fog.linear ? 1.0f : 0.0f};
+    const Float4 sheet = {static_cast<float>(lightCount), 0.45f, 0.18f, fog.linear ? 1.0f : 0.0f};
 
     dev->SetRenderTarget(0, target);
     dev->SetViewport(&vp);
@@ -1056,7 +1055,7 @@ void Renderer::DrawGroundMist(IDirect3DDevice9* dev, IDirect3DTexture9* depthTex
     if (!m_groundMistNoted && LogEnabled(LogLevel::Info))
     {
         m_groundMistNoted = true;
-        VF_LOG_INFO("interactive ground fog: 128^2 sheet over %.0f yd, lit by the uploaded point lights",
+        VF_LOG_INFO("interactive ground fog: patches on the depth ground, stirred across %.0f yd",
                     static_cast<double>(kGroundMistWindow));
     }
 }

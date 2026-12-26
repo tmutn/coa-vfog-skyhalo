@@ -66,8 +66,8 @@ wave spectra and foam textures.
   (`Multisampling`); fog and water edges are resolved per sample.
 - **Opt-in** (all off by default): Forever's per-light glow amount (`ForeverGlow`) and colour curve (`ColorGrading`)
   where Classic lights cover the camera, see-through effects fogged at their own distance (`TransparentFog`), an
-  energy-normalised phase for the Classic layers' sun and moon scattering (`ClassicPhase`), and a reactive ground
-  sheet in eighteen outdoor zones (`InteractiveGroundFog`).
+  energy-normalised phase for the Classic layers' sun and moon scattering (`ClassicPhase`), and reactive ground
+  patches in eighteen outdoor zones (`InteractiveGroundFog`).
 
 ## How it renders
 
@@ -166,22 +166,25 @@ distance.
 
 ## Interactive ground fog
 
-The Ocarina of Time remake's low fog is a mesh sheet whose vertices move with noise and a two-dimensional fluid,
-stirred by the player. This mode keeps that idea and leaves the volumetric march unchanged.
+The patches are world-space blobs, about twenty yards across, with clear ground between them. The volumetric march
+is unchanged. A full-resolution pass after the fog composite adds the patches onto the scene, before late god rays.
 
-A 128 by 128 density and velocity grid covers 96 yards around the player, 0.75 yards a texel. Each frame the field
-advects, the velocity decays, and density settles back toward a full sheet. The player's ground position and speed
-carve a hole and add a swirl. Nearby units, within `GroundMistUnits` yards, add a weaker push. Their positions come
-from the same object-manager reads the water wakes already use (`object + 0x798`, or the transport entity at
-`entity + 0x6C`). The client exposes no reliable attack or swing offset, so a sword swing is approximated by speed.
-A step slower than about 0.15 yards a second leaves the field alone.
+Each pixel rebuilds its world position from the depth buffer. The surface counts as ground when it is shallow.
+Walls, the character, and depth edges are left alone. `GroundMistHeight` is the thickness of the mist just above
+that surface: looking across the ground shows more of it than looking straight down. The mist fades out past about
+80 yards and is gone by about 160. Steep slopes do not receive it.
 
-The sheet is a full-resolution pass after the fog composite, added onto the scene color, before late god rays. It
-rebuilds the world position from the depth buffer, samples the grid, and fades across `GroundMistHeight` around the
-same height reference the ground mist uses. It fades again a few yards below that height. It does not follow terrain
-slopes. The same local-light texture that lights the volumetric fog lights this sheet, with a short isotropic
-falloff, so a torch, a spell, and a file lamp tint the mist. The shipping march shaders are left as they are: a
-density fetch inside the lit composite does not fit pixel shader 3.0's 32 temporary registers.
+A 128 by 128 grid covers 96 yards around the player and stores only how far the patches have been shoved, up to 8
+yards. Standing still, the shove is zero and the blobs stay locked to the world, including outside that square.
+Movement adds a velocity that slides the blobs aside, and `GroundMistDecay` eases them back. Nearby units, within
+`GroundMistUnits` yards, add a weaker shove. Their positions come from the same object-manager reads the water
+wakes already use (`object + 0x798`, or the transport entity at `entity + 0x6C`). The client exposes no reliable
+attack or swing offset, so a sword swing is approximated by speed. A step slower than about 0.15 yards a second
+leaves the field alone.
+
+The same local-light texture that lights the volumetric fog lights these patches, with a short isotropic falloff,
+so a torch, a spell, and a file lamp tint the mist. A density fetch inside the lit composite does not fit pixel
+shader 3.0's 32 temporary registers, so the patches stay in this pass.
 
 The pass runs only while `InteractiveGroundFog` is on, strength is above 0, the camera is above water, and the
 camera stands in one of these zones: Wetlands, Dustwallow Marsh, Darkshore, Duskwood, Silverpine Forest, Westfall,
@@ -189,11 +192,8 @@ Elwynn Forest, Swamp of Sorrows, Arathi Highlands, Hillsbrad Foothills, Mulgore,
 Un'Goro Crater, Tirisfal Glades, Ashenvale, Western Plaguelands, and Eastern Plaguelands. The gate is the world-map
 rectangle of each zone. Stormwind, Undercity, and Orgrimmar are subtracted where those city rectangles overlap
 Elwynn, Tirisfal, and the eastern Barrens. Northshire Valley and Deathknell lie inside the Elwynn and Tirisfal
-rectangles, so they are included. A full interior skips the sheet, and a partial interior blend fades it. Turning
+rectangles, so they are included. A full interior skips the pass, and a partial interior blend fades it. Turning
 the mode off skips both the simulation and the draw. The fog GPU timer, logged at info, includes the pass.
-
-The grid stays 128 squared. The CPU update is one advection of those cells, and only while the mode is on in a
-listed zone.
 
 ## Classic fog data
 
@@ -710,12 +710,12 @@ describe every key. In the game, `Ctrl+F7` opens the same settings in a window (
 | `NoiseScale` | 0.025 | Inverse feature size of the variation |
 | `NoiseWindSpeed` | 0.5 | Drift of the variation along world +X in yd/s |
 | `ClassicNoise` | 1 | The modern client's authored noise on the Classic layers that carry it (mostly storms); 0 = off |
-| `InteractiveGroundFog` | 0 | Reactive ground sheet in the eighteen outdoor zones listed above. 0 skips the simulation and the pass |
-| `GroundMistStrength` | 0.45 | Brightness of that sheet, 0..4. 0 hides it |
-| `GroundMistRadius` | 5 | Yards a step carves, 1..16 |
-| `GroundMistHeight` | 8 | Yards the sheet reaches above the ground reference, 2..24 |
-| `GroundMistDecay` | 0.6 | How fast the mist refills and the swirl slows, 0.05..4 |
-| `GroundMistStir` | 1 | How hard movement pushes the field, 0..4 |
+| `InteractiveGroundFog` | 0 | Ground patches in the eighteen outdoor zones listed above. 0 skips the simulation and the pass |
+| `GroundMistStrength` | 0.45 | Brightness of those patches, 0..4. 0 hides them |
+| `GroundMistRadius` | 5 | Yards a step shoves the patches, 1..16 |
+| `GroundMistHeight` | 8 | Thickness of a patch above the depth-buffer ground, in yards, 2..24 |
+| `GroundMistDecay` | 0.6 | How fast a shove settles back, 0.05..4 |
+| `GroundMistStir` | 1 | How hard movement shoves the patches, 0..4 |
 | `GroundMistUnits` | 24 | Yards around you where other units also push. 0 reads no units. 0..40 |
 | `StockFog` | 1 | 1 replaces the stock fog with the distance fog, 0 keeps it |
 | `TransparentFog` | 0 | 1 fogs see-through effects at their own distance, 0 at the scene behind (see Transparent fog) |

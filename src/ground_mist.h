@@ -9,6 +9,7 @@ constexpr float kGroundMistWindow = 96.0f;
 constexpr float kGroundMistTexel = kGroundMistWindow / static_cast<float>(kGroundMistGrid);
 constexpr float kGroundMistAnchorReach = 80.0f;
 constexpr float kGroundMistPlayerSkip = 2.0f;
+constexpr float kGroundMistShift = 8.0f;
 
 struct GroundMistDrive
 {
@@ -34,7 +35,7 @@ public:
     void Reset();
     bool Advance(const GroundMistDrive& drive);
     bool Active() const { return m_active; }
-    float DensityAt(float x, float y) const;
+    float ShiftAt(float x, float y) const;
     float OriginX() const { return m_originX; }
     float OriginY() const { return m_originY; }
     void Pack(unsigned char* dst, int pitch) const;
@@ -42,7 +43,8 @@ public:
 private:
     struct Grid
     {
-        std::vector<float> density;
+        std::vector<float> ox;
+        std::vector<float> oy;
         std::vector<float> vx;
         std::vector<float> vy;
     };
@@ -60,6 +62,7 @@ private:
     void Advect(float dt);
     void Decay(float dt, float rate);
     void Push(float x, float y, float vx, float vy, float radius, float stir, float dt, float scale);
+    void Integrate(float dt);
     void StirUnits(const GroundMistDrive& drive);
 
     Grid m_grid[2];

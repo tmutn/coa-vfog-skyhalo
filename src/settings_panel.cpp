@@ -189,20 +189,20 @@ bool DrawDensity(Config& c)
                       "it thins those layers to about half their density on average. Off: the density variation "
                       "above applies to them instead");
     changed |= Toggle("Interactive ground fog", c.interactiveGroundFog,
-                      "Low mist in Wetlands, Dustwallow, Darkshore, Duskwood, Silverpine, Westfall, Elwynn, "
-                      "the Swamp of Sorrows, Arathi, Hillsbrad, Mulgore, the Barrens, Stranglethorn, Un'Goro, "
-                      "Tirisfal, Ashenvale, and both Plaguelands. It swirls when you move and takes the colour "
-                      "of nearby point lights. Off leaves the fog as it is.");
+                      "Patches on the ground in Wetlands, Dustwallow, Darkshore, Duskwood, Silverpine, Westfall, "
+                      "Elwynn, the Swamp of Sorrows, Arathi, Hillsbrad, Mulgore, the Barrens, Stranglethorn, "
+                      "Un'Goro, Tirisfal, Ashenvale, and both Plaguelands. Movement shoves them aside. They take "
+                      "the colour of nearby point lights. Off leaves the fog as it is.");
     changed |= Slider("Ground mist strength", c.groundMistStrength, 0.0f, 4.0f, "%.2f",
-                      "How bright that mist is. 0 hides it and skips the pass.");
+                      "How bright those patches are. 0 hides them and skips the pass.");
     changed |= Slider("Ground mist radius", c.groundMistRadius, 1.0f, 16.0f, "%.1f yd",
-                      "How wide a step carves the mist, in yards.");
+                      "How wide a step shoves the patches, in yards.");
     changed |= Slider("Ground mist height", c.groundMistHeight, 2.0f, 24.0f, "%.0f yd",
-                      "How far the mist reaches above the ground reference, in yards.");
+                      "How thick a patch is above the ground the depth buffer hit, in yards.");
     changed |= Slider("Ground mist settle", c.groundMistDecay, 0.05f, 4.0f, "%.2f",
-                      "How fast the mist fills back in and the swirl slows.");
+                      "How fast a shove settles back.");
     changed |= Slider("Ground mist stir", c.groundMistStir, 0.0f, 4.0f, "%.2f",
-                      "How hard movement pushes the mist. 0 leaves the sheet still.");
+                      "How hard movement shoves the patches. 0 leaves them still.");
     changed |= Slider("Ground mist units", c.groundMistUnits, 0.0f, 40.0f, "%.0f yd",
                       "Yards around you where other units also push the mist. 0 reads no units.");
     return changed;

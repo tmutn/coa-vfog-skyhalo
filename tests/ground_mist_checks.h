@@ -63,23 +63,23 @@ void CheckGroundMist(const std::wstring& outDir, const std::wstring& shippedIni)
 
     GroundMistField settled;
     Check(settled.Advance(MistDriveAt(0.0f, 0.0f, 0.05f)) && settled.Active(),
-          "the first step places a settled ground-mist field");
-    Check(settled.DensityAt(0.0f, 0.0f) > 0.95f, "a settled field is foggy at the player");
-    Check(settled.DensityAt(1000.0f, 1000.0f) == 0.0f, "a sample outside the ground-mist window is empty");
+          "the first step places a resting ground-mist field");
+    Check(settled.ShiftAt(0.0f, 0.0f) == 0.0f, "a resting field has not shoved the patches");
+    Check(settled.ShiftAt(1000.0f, 1000.0f) == 0.0f, "a shove outside the ground-mist window is zero");
 
-    GroundMistField carved;
-    StepPlayer(carved, 0.0f, 0.0f, 1);
+    GroundMistField pushed;
+    StepPlayer(pushed, 0.0f, 0.0f, 1);
     for (int step = 0; step < 8; ++step)
-        carved.Advance(MistDriveAt(0.2f * static_cast<float>(step + 1), 0.0f, 0.05f));
-    Check(carved.DensityAt(0.4f, 0.0f) < 0.5f, "a moving player carves the ground mist below half");
+        pushed.Advance(MistDriveAt(0.2f * static_cast<float>(step + 1), 0.0f, 0.05f));
+    const float shoved = pushed.ShiftAt(0.8f, 0.0f);
+    Check(shoved > 0.2f, "a moving player shoves the ground mist aside");
 
-    const float hole = carved.DensityAt(0.4f, 0.0f);
-    carved.Advance(MistDriveAt(30.0f, 0.0f, 0.05f));
-    Check(carved.DensityAt(0.4f, 0.0f) < hole + 0.15f, "scrolling keeps a carved hole on its world position");
+    pushed.Advance(MistDriveAt(30.0f, 0.0f, 0.05f));
+    Check(pushed.ShiftAt(0.8f, 0.0f) > shoved * 0.5f, "scrolling keeps a shove on its world position");
 
     for (int step = 0; step < 80; ++step)
-        carved.Advance(MistDriveAt(30.0f, 0.0f, 0.05f));
-    Check(carved.DensityAt(0.4f, 0.0f) > 0.8f, "the ground mist refills after the player stops carving it");
+        pushed.Advance(MistDriveAt(30.0f, 0.0f, 0.05f));
+    Check(pushed.ShiftAt(0.8f, 0.0f) < 0.35f, "the ground mist settles back after the player stops");
 
     GroundMistMover unit = {};
     unit.guid = 7;
@@ -93,14 +93,14 @@ void CheckGroundMist(const std::wstring& outDir, const std::wstring& shippedIni)
     units.Advance(unitDrive);
     unit.x = 10.2f;
     units.Advance(unitDrive);
-    Check(units.DensityAt(10.2f, 0.0f) < 0.95f, "the first unit step carves the ground mist");
+    Check(units.ShiftAt(10.2f, 0.0f) > 0.01f, "the first unit step shoves the ground mist");
     for (int step = 1; step < 12; ++step)
     {
         unit.x = 10.0f + 0.2f * static_cast<float>(step + 1);
         units.Advance(unitDrive);
     }
-    Check(units.DensityAt(unit.x, 0.0f) < 0.75f, "a nearby unit carves the ground mist");
-    Check(units.DensityAt(0.0f, 0.0f) > 0.9f, "a stationary player does not carve the ground mist");
+    Check(units.ShiftAt(unit.x, 0.0f) > 0.15f, "a nearby unit shoves the ground mist");
+    Check(units.ShiftAt(0.0f, 0.0f) < 0.05f, "a stationary player leaves the patches where they are");
 
     GroundMistMover close = {};
     close.guid = 9;
@@ -117,19 +117,19 @@ void CheckGroundMist(const std::wstring& outDir, const std::wstring& shippedIni)
         close.x = 1.0f + 0.05f * static_cast<float>(step + 1);
         skipped.Advance(closeDrive);
     }
-    Check(skipped.DensityAt(1.0f, 0.0f) > 0.9f, "a unit within two yards of the player is not stirred twice");
+    Check(skipped.ShiftAt(1.0f, 0.0f) < 0.05f, "a unit within two yards of the player is not stirred twice");
 
     GroundMistField off;
     GroundMistDrive disabled = MistDriveAt(0.0f, 0.0f, 0.05f);
     disabled.enabled = false;
     Check(!off.Advance(disabled) && !off.Active(), "a disabled ground-mist step does not run");
     off.Advance(MistDriveAt(0.0f, 0.0f, 0.05f));
-    Check(!off.Advance(disabled) && !off.Active() && off.DensityAt(0.0f, 0.0f) == 0.0f,
+    Check(!off.Advance(disabled) && !off.Active() && off.ShiftAt(0.0f, 0.0f) == 0.0f,
           "turning ground mist off clears the field");
 
     unsigned char packed[kGroundMistGrid * kGroundMistGrid * 4] = {};
     settled.Pack(packed, kGroundMistGrid * 4);
-    Check(packed[2] > 200, "the packed ground-mist texture stores density in red");
+    Check(packed[1] == 128 && packed[2] == 128, "a resting shove packs to mid grey in red and green");
 
     Check(!Config().interactiveGroundFog && Config().groundMistStrength == 0.45f &&
               Config().groundMistRadius == 5.0f && Config().groundMistHeight == 8.0f &&
