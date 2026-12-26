@@ -1324,6 +1324,1303 @@ def retarget_cards(cache_path, source_path, dest_path):
     return 0
 
 
+MEMBER_TOKENS = ("GLOW", "FLAME", "LANTERN")
+CLUSTER_YARDS = 3.0
+PASS_YARDS = 0.1
+FAIL_YARDS = 2.0
+COLD_ROW_YARDS = 5.0
+FOG_CHORD = 20.0
+LINK_CAP = 48
+PARTICLE_STRIDE = 476
+BRILL_SQUARE = (2247.0, 289.0)
+BRILL_SQUARE_YARDS = 50.0
+SEWER_BOWL = (1584.63, 271.27, -27.53)
+UNDERCITY_WMO = r"WORLD\WMO\LORDERON\UNDERCITY\UNDERCITY.WMO"
+WALK_NAMES = ("LAMP", "TORCH", "LANTERN", "BRAZIER", "CANDLE", "BONFIRE", "FIRE", "CHANDELIER", "WAGON")
+COLD_BASES = (
+    "LORDAERONBRAZIER01.M2",
+    "WESTERNPLAGUELANDSLAMPOSTBROKEN01.M2",
+    "WESTERNPLAGUELANDSLAMPOSTBROKEN02.M2",
+    "WESTERNPLAGUELANDSLAMPOSTSTRAIGHTOFF.M2",
+    "CANDLEOFF01.M2",
+    "ORCBONFIREOFF.M2",
+)
+MUST_INVENT = ("GENERALTORCH01.M2", "TIRISFALLSTREETLAMP01.M2", "WESTERNPLAGUELANDSLAMPOSTSTRAIGHT.M2")
+TILE = MAP_HALF / 32.0
+REPLACE_YARDS = 15.0
+DEDUP_EXISTING = 2.0
+DEDUP_NEW = 0.4
+TIE_YARDS = 0.05
+TORCH_BIT = 2
+INTERIOR_BIT = 1
+EXPECT_ROOTS = {
+    "Tirisfal Glades": 85,
+    "Undercity": 1497,
+    "Deathknell": 10140,
+    "Duskwood": 10,
+    "Elwynn Forest": 12,
+    "Silverpine Forest": 130,
+    "Teldrassil": 141,
+    "Darkshore": 148,
+    "Shadowglen": 10143,
+}
+ZONE_BOUNDS = (
+    ("AZEROTH", 824.0, 3837.0, -1485.0, 3033.0),
+    ("AZEROTH", 1237.0, 1877.0, -86.0, 873.0),
+    ("AZEROTH", 1543.8, 2270.8, 1058.3, 2147.9),
+    ("AZEROTH", -11516.0, -9716.0, -1866.0, 833.0),
+    ("AZEROTH", -10254.0, -7939.0, -1935.0, 1535.0),
+    ("AZEROTH", -1133.0, 1666.0, -750.0, 3450.0),
+    ("KALIMDOR", 8437.0, 11831.0, -1277.0, 3814.0),
+    ("KALIMDOR", 10066.7, 11033.3, 41.7, 1491.7),
+    ("KALIMDOR", 3966.0, 8333.0, -3608.0, 2941.0),
+)
+
+
+def member_texture(name):
+    base = basename(name)
+    if not base:
+        return False
+    stem = base.rsplit(".", 1)[0]
+    return any(token in stem for token in MEMBER_TOKENS)
+
+
+def mean_point(points):
+    used = float(len(points))
+    return tuple(sum(point[axis] for point in points) / used for axis in range(3))
+
+
+def lowest_cluster(points):
+    if not points:
+        return None
+    low = min(point[2] for point in points)
+    near = [point for point in points if point[2] <= low + CLUSTER_YARDS]
+    return mean_point(near)
+
+
+def chain_anchor_ok(points):
+    anchor = lowest_cluster(points)
+    if anchor is None:
+        return False
+    if len(points) < 2:
+        return True
+    low = min(point[2] for point in points)
+    high = max(point[2] for point in points)
+    if high - low <= CLUSTER_YARDS:
+        return True
+    return abs(anchor[2] - low) <= CLUSTER_YARDS and abs(anchor[2] - high) > abs(anchor[2] - low)
+
+
+def batch_members(model_path, blob, fetch):
+    skin = skin_bytes(model_path, fetch)
+    if skin is None or blob is None:
+        return []
+    names = texture_names(blob)
+    lookup = texture_lookup(blob)
+    count, offset = array_at(skin, 36)
+    if not (0 < count <= 512 and offset > 0 and offset + count * 0x18 <= len(skin)):
+        return []
+    found = []
+    for index in range(count):
+        batch = struct.unpack_from("<BBHHHHHHHH", skin, offset + index * 0x18)
+        submesh = batch[3]
+        color_index = batch[5]
+        slots = batch[8]
+        combo = batch[9]
+        textures = []
+        for slot in range(slots):
+            look = combo + slot
+            if look >= len(lookup):
+                continue
+            tex_index = lookup[look]
+            if tex_index < len(names) and names[tex_index]:
+                textures.append(names[tex_index])
+        members = [name for name in textures if member_texture(name)]
+        if not members:
+            continue
+        center = submesh_center(blob, skin, submesh)
+        if center is None or not finite3(center):
+            continue
+        found.append((center, color_index, members))
+    return found
+
+
+def particle_members(blob):
+    if blob is None or len(blob) < 0x130 or blob[:4] != b"MD20":
+        return []
+    version = struct.unpack_from("<I", blob, 4)[0]
+    count, offset = struct.unpack_from("<II", blob, 0x128)
+    if not (0 < count <= 32 and 0 < offset and offset + PARTICLE_STRIDE * count <= len(blob)):
+        return []
+    names = texture_names(blob)
+    found = []
+    for index in range(count):
+        at = offset + index * PARTICLE_STRIDE
+        packed = struct.unpack_from("<H", blob, at + 0x16)[0]
+        tex_index = packed & 31
+        name = names[tex_index] if tex_index < len(names) else ""
+        if not member_texture(name):
+            continue
+        rates = [value for value in read_values(blob, version, at + 0xB0, "f") if math.isfinite(value)]
+        if not rates or max(rates) <= 0.0:
+            continue
+        pos = struct.unpack_from("<3f", blob, at + 8)
+        if not finite3(pos):
+            continue
+        found.append((pos, name))
+    return found
+
+
+def track_color(tracks, color_index):
+    if color_index == 65535 or color_index < 0 or color_index >= len(tracks):
+        return None
+    rgb, alpha = tracks[color_index]
+    if rgb is None or near_white(rgb) or not math.isfinite(alpha) or alpha <= 0.0 or not finite3(rgb):
+        return None
+    if max(rgb) <= 0.0:
+        return None
+    return rgb
+
+
+def measured_color(fetch, name):
+    sample = decode_blp_average(fetch(name))
+    if sample is None or not finite3(sample) or max(sample) <= 0.0:
+        return None
+    return sample
+
+
+def classify_fixture(model_path, blob, fetch):
+    if not isinstance(blob, (bytes, bytearray)) or len(blob) < 0x130 or blob[:4] != b"MD20":
+        return {"kind": "missing"}
+    lights = parse_model_lights(blob)
+    if lights:
+        return {"kind": "authored", "lights": lights}
+    version = struct.unpack_from("<I", blob, 4)[0]
+    batches = batch_members(model_path, blob, fetch)
+    if batches:
+        low = min(item[0][2] for item in batches)
+        cluster = [item for item in batches if item[0][2] <= low + CLUSTER_YARDS]
+        center = mean_point([item[0] for item in cluster])
+        tracks = color_tracks(blob, version)
+        color = None
+        for _center, color_index, _names in cluster:
+            color = track_color(tracks, color_index)
+            if color is not None:
+                break
+        if color is None:
+            for _center, _color_index, names in cluster:
+                for name in names:
+                    color = measured_color(fetch, name)
+                    if color is not None:
+                        break
+                if color is not None:
+                    break
+        if color is None or not chain_anchor_ok([item[0] for item in batches]):
+            return {"kind": "skip", "reason": "no decode"}
+        return {
+            "kind": "invented",
+            "center": center,
+            "color": color,
+            "where": "batch",
+            "points": [item[0] for item in batches],
+        }
+    particles = particle_members(blob)
+    if not particles:
+        return {"kind": "skip", "reason": "no member"}
+    low = min(item[0][2] for item in particles)
+    cluster = [item for item in particles if item[0][2] <= low + CLUSTER_YARDS]
+    center = mean_point([item[0] for item in cluster])
+    color = None
+    for _pos, name in cluster:
+        color = measured_color(fetch, name)
+        if color is not None:
+            break
+    if color is None or not chain_anchor_ok([item[0] for item in particles]):
+        return {"kind": "skip", "reason": "no decode"}
+    return {
+        "kind": "invented",
+        "center": center,
+        "color": color,
+        "where": "particle",
+        "points": [item[0] for item in particles],
+    }
+
+
+def qnorm(quat):
+    length = math.sqrt(sum(part * part for part in quat))
+    if length < 0.1 or not math.isfinite(length):
+        return (0.0, 0.0, 0.0, 1.0)
+    return tuple(part / length for part in quat)
+
+
+def qrotate(quat, vector):
+    x_part, y_part, z_part, w_part = quat
+    tx = 2.0 * (y_part * vector[2] - z_part * vector[1])
+    ty = 2.0 * (z_part * vector[0] - x_part * vector[2])
+    tz = 2.0 * (x_part * vector[1] - y_part * vector[0])
+    return (
+        vector[0] + w_part * tx + (y_part * tz - z_part * ty),
+        vector[1] + w_part * ty + (z_part * tx - x_part * tz),
+        vector[2] + w_part * tz + (x_part * ty - y_part * tx),
+    )
+
+
+def wmo_client_matrix(rx_deg, ry_deg, rz_deg):
+    file_rot = mul3(
+        ry(math.radians(ry_deg - 270.0)),
+        mul3(rz(math.radians(-rx_deg)), rx(math.radians(rz_deg - 90.0))),
+    )
+    axis = mul3(rx(math.radians(90.0)), ry(math.radians(90.0)))
+    return mul3(axis, file_rot)
+
+
+def outdoor_world(px, py, pz, rxd, ryd, rzd, scale, center, authored):
+    origin = (MAP_HALF - pz, MAP_HALF - px, py)
+    matrix = model_axes(rxd, ryd, rzd) if authored else client_card_matrix(rxd, ryd, rzd)
+    spun = apply3(matrix, (center[0] * scale, center[1] * scale, center[2] * scale))
+    return tuple(origin[axis] + spun[axis] for axis in range(3))
+
+
+def wmo_world(origin, matrix, wscale, pos, quat, dscale, center):
+    used = dscale if dscale and dscale > 0.0 else 1.0
+    offset = qrotate(qnorm(quat), tuple(part * used for part in center))
+    local = tuple((pos[axis] + offset[axis]) * wscale for axis in range(3))
+    spun = apply3(matrix, local)
+    return tuple(origin[axis] + spun[axis] for axis in range(3))
+
+
+def parse_modf_rows(blob):
+    found = chunk_map(blob)
+    names_blob = found.get(b"MWMO", b"")
+    offsets = found.get(b"MWID", b"")
+    modf = found.get(b"MODF", b"")
+    if not modf or len(modf) % 64 or len(offsets) % 4:
+        return []
+    names = []
+    for index in range(len(offsets) // 4):
+        names.append(norm_path(cstring(names_blob, struct.unpack_from("<I", offsets, index * 4)[0])))
+    rows = []
+    for index in range(len(modf) // 64):
+        base = index * 64
+        name_id, _uid, px, py, pz, rx, ry, rz = struct.unpack_from("<II6f", modf, base)
+        _flags, doodad_set, _name_set, scale = struct.unpack_from("<4H", modf, base + 56)
+        if name_id >= len(names):
+            continue
+        if not all(math.isfinite(part) for part in (px, py, pz, rx, ry, rz)):
+            continue
+        rows.append((names[name_id], px, py, pz, rx, ry, rz, doodad_set, scale))
+    return rows
+
+
+def parse_wmo_doodads(blob):
+    found = chunk_map(blob)
+    modn = found.get(b"MODN", b"")
+    modd = found.get(b"MODD", b"")
+    mods = found.get(b"MODS", b"")
+    sets = []
+    if mods and len(mods) % 32 == 0:
+        for index in range(len(mods) // 32):
+            start, count, _unused = struct.unpack_from("<III", mods, index * 32 + 20)
+            sets.append((start, count))
+    doodads = []
+    if modd and len(modd) % 40 == 0:
+        for index in range(len(modd) // 40):
+            base = index * 40
+            raw = struct.unpack_from("<I", modd, base)[0] & 0x00FFFFFF
+            pos = struct.unpack_from("<3f", modd, base + 4)
+            quat = struct.unpack_from("<4f", modd, base + 16)
+            scale = struct.unpack_from("<f", modd, base + 32)[0]
+            name = norm_path(cstring(modn, raw)) if raw < len(modn) else ""
+            if name.endswith(".MDX"):
+                name = name[:-4] + ".M2"
+            if not finite3(pos) or not all(math.isfinite(part) for part in quat):
+                continue
+            doodads.append((name, pos, quat, scale))
+    return sets, doodads
+
+
+def active_wmo_doodads(sets, doodads, which):
+    if not sets:
+        return doodads
+    if which < 0 or which >= len(sets):
+        which = 0
+    start, count = sets[which]
+    if start < 0 or count < 0 or start + count > len(doodads):
+        return doodads
+    return doodads[start:start + count]
+
+
+def load_light_rows(path):
+    with open(path, "rb") as handle:
+        blob = handle.read()
+    if len(blob) < 12:
+        raise SystemExit("map lights file is short")
+    magic, version, count = struct.unpack_from("<4sII", blob, 0)
+    if magic != b"VML1" or version not in (1, 2):
+        raise SystemExit("map lights file is not VML1 version 1 or 2")
+    offset = 12
+    stride = 44
+    if version == 2:
+        if len(blob) < 16:
+            raise SystemExit("map lights file is short")
+        offset = 16
+        stride = 48
+    rows = []
+    for index in range(count):
+        at = offset + index * stride
+        if at + stride > len(blob):
+            raise SystemExit("map lights file ended inside a record")
+        map_id, x_pos, y_pos, z_pos, red, green, blue, a0, a1, a2, radius = struct.unpack_from("<i10f", blob, at)
+        flags = struct.unpack_from("<I", blob, at + 44)[0] if version == 2 else 0
+        rows.append({
+            "map": map_id,
+            "pos": (x_pos, y_pos, z_pos),
+            "color": (red, green, blue),
+            "atten": (a0, a1, a2),
+            "radius": radius,
+            "flags": flags,
+        })
+    return rows
+
+
+def nearest_row(rows, point, map_id):
+    best = None
+    best_distance = None
+    for row in rows:
+        if row["map"] != map_id:
+            continue
+        delta = tuple(row["pos"][axis] - point[axis] for axis in range(3))
+        distance = math.sqrt(delta[0] ** 2 + delta[1] ** 2 + delta[2] ** 2)
+        if best_distance is None or distance < best_distance:
+            best = row
+            best_distance = distance
+    return best, best_distance
+
+
+def distance_band(distance):
+    if distance <= PASS_YARDS:
+        return "pass"
+    if distance >= FAIL_YARDS:
+        return "fail"
+    return "middle"
+
+
+def wanted_name(name):
+    base = basename(name)
+    return any(token in base for token in WALK_NAMES)
+
+
+def grid_radius(row):
+    if row is None:
+        return None
+    return min(row["radius"], RADIUS_CAP)
+
+
+def dist3(left, right):
+    delta = tuple(left[axis] - right[axis] for axis in range(3))
+    return math.sqrt(delta[0] ** 2 + delta[1] ** 2 + delta[2] ** 2)
+
+
+def tile_of_world(wx, wy):
+    tx = int(math.floor((MAP_HALF - wy) / TILE))
+    ty = int(math.floor((MAP_HALF - wx) / TILE))
+    return tx, ty
+
+
+def span_tiles(low, high):
+    start = int(math.floor((MAP_HALF - max(low, high)) / TILE)) - 1
+    stop = int(math.floor((MAP_HALF - min(low, high)) / TILE)) + 1
+    return max(0, start), min(63, stop)
+
+
+def zone_tile_keys():
+    keys = []
+    seen = set()
+
+    def add(folder, tx, ty):
+        if not 0 <= tx <= 63 or not 0 <= ty <= 63:
+            return
+        key = "WORLD\\MAPS\\%s\\%s_%d_%d.ADT" % (folder, folder, tx, ty)
+        if key in seen:
+            return
+        seen.add(key)
+        keys.append(key)
+
+    for folder, x0, x1, y0, y1 in ZONE_BOUNDS:
+        tx0, tx1 = span_tiles(y0, y1)
+        ty0, ty1 = span_tiles(x0, x1)
+        for tx in range(tx0, tx1 + 1):
+            for ty in range(ty0, ty1 + 1):
+                add(folder, tx, ty)
+    for tx in range(30, 33):
+        for ty in range(26, 30):
+            add("AZEROTH", tx, ty)
+    for tx in range(30, 36):
+        for ty in range(50, 54):
+            add("AZEROTH", tx, ty)
+    for key in sorted(GOLDSHIRE_TILES):
+        if key not in seen:
+            seen.add(key)
+            keys.append(key)
+    return keys
+
+
+def folder_of_tile(key):
+    parts = norm_path(key).split("\\")
+    if len(parts) < 4:
+        return ""
+    return parts[2]
+
+
+def mcnk_grid(blob):
+    grid = {}
+    offset = 0
+    while offset + 8 <= len(blob):
+        magic = blob[offset:offset + 4][::-1]
+        size = struct.unpack_from("<I", blob, offset + 4)[0]
+        start = offset + 8
+        if size > len(blob) - start:
+            break
+        if magic == b"MCNK" and size >= 0x38:
+            ix, iy = struct.unpack_from("<II", blob, start + 4)
+            area = struct.unpack_from("<I", blob, start + 0x34)[0]
+            if 0 <= ix <= 15 and 0 <= iy <= 15:
+                grid[(ix, iy)] = area
+        offset = start + size
+    return grid
+
+
+def chunk_area(wx, wy, grid):
+    if not grid:
+        return None
+    _tx, ty = tile_of_world(wx, wy)
+    tx, _ty = tile_of_world(wx, wy)
+    local_x = (MAP_HALF - wx) / TILE - ty
+    local_y = (MAP_HALF - wy) / TILE - tx
+    fx = int(min(15, max(0, math.floor(local_x * 16.0))))
+    fy = int(min(15, max(0, math.floor(local_y * 16.0))))
+    return grid.get((fy, fx))
+
+
+def root_id_of(area_id, parent):
+    seen = set()
+    while area_id and area_id not in seen:
+        seen.add(area_id)
+        nxt = parent.get(area_id, 0)
+        if not nxt or nxt == area_id:
+            return area_id
+        area_id = nxt
+    return area_id
+
+
+def has_root(area_id, roots, parent):
+    seen = set()
+    while area_id and area_id not in seen:
+        if area_id in roots:
+            return True
+        seen.add(area_id)
+        nxt = parent.get(area_id, 0)
+        if not nxt or nxt == area_id:
+            return False
+        area_id = nxt
+    return False
+
+
+def load_area_roots(blob):
+    if not isinstance(blob, (bytes, bytearray)) or len(blob) < 20 or blob[:4] != b"WDBC":
+        raise SystemExit("AreaTable.dbc is not WDBC")
+    count, fields, rec_size, str_size = struct.unpack_from("<IIII", blob, 4)
+    body = 20 + count * rec_size
+    if fields < 12 or body + str_size > len(blob):
+        raise SystemExit("AreaTable.dbc is short")
+    strings = blob[body:body + str_size]
+    recs = [struct.unpack_from("<%dI" % fields, blob, 20 + index * rec_size) for index in range(count)]
+    name_field = None
+    best = -1
+    for field in range(fields):
+        hits = 0
+        for rec in recs:
+            text = cstring(strings, rec[field])
+            if text in ("Tirisfal", "Tirisfal Glades", "Undercity", "Brill", "Goldshire"):
+                hits += 1
+        if hits > best:
+            best = hits
+            name_field = field
+    if best < 3 or name_field is None:
+        raise SystemExit("area names not found")
+    names = {}
+    parent = {}
+    for rec in recs:
+        names[rec[0]] = cstring(strings, rec[name_field])
+        parent[rec[0]] = rec[2]
+    gold = next(rec for rec in recs if cstring(strings, rec[name_field]) == "Goldshire")
+    if gold[2] != 12:
+        raise SystemExit("parent field drifted, Goldshire parent %s" % gold[2])
+    roots = {}
+    for area_id, name in names.items():
+        owner = parent.get(area_id, 0)
+        if owner not in (0, area_id):
+            continue
+        if name in EXPECT_ROOTS:
+            roots[name] = area_id
+    for name, area_id in EXPECT_ROOTS.items():
+        if roots.get(name) != area_id:
+            raise SystemExit("area root drifted for %s" % name)
+    return names, parent, set(roots.values()), roots
+
+
+def load_directories(blob):
+    parsed = parse_map_dbc(blob) if blob else None
+    if parsed is None or parsed["count"] != 377 or parsed["fields"] != 66 or parsed["record_size"] != 264:
+        raise SystemExit("Map.dbc winner is not the 377-row file")
+    directories = {}
+    for map_id, directory in parsed["rows"]:
+        directories.setdefault(directory.upper(), []).append(map_id)
+    for folder in ("AZEROTH", "KALIMDOR"):
+        directories[folder] = tuple(sorted(directories.get(folder, ())))
+    if directories["AZEROTH"][:2] != (0, 4418) or directories["KALIMDOR"][:1] != (1,):
+        raise SystemExit("map directories drifted: %s" % (directories["AZEROTH"], directories["KALIMDOR"]))
+    return directories
+
+
+def authored_reach(color, end_scale, scale):
+    reach = end_scale * scale
+    cutoff = runtime_cutoff(color)
+    radius = min(reach, cutoff, RADIUS_CAP)
+    if not math.isfinite(radius) or radius <= 0.0 or not finite3(color):
+        return None
+    return radius
+
+
+def fixture_points(info, world_of):
+    if info["kind"] == "authored":
+        points = []
+        for light in info["lights"]:
+            world = world_of(light[0])
+            radius = None
+            if finite3(world):
+                points.append((world, light[1], light[2]))
+        return points
+    if info["kind"] == "invented":
+        world = world_of(info["center"])
+        if not finite3(world) or not finite3(info["color"]):
+            return []
+        return [(world, info["color"], None)]
+    return []
+
+
+def gather_zone_fixtures(fetch, directories, names, parent, roots):
+    tiles = zone_tile_keys()
+    cache = {}
+    wmo_cache = {}
+    grids = {}
+    fixtures = []
+    seen_bases = {}
+
+    def kind_of(path):
+        key = norm_path(path)
+        if key not in cache:
+            cache[key] = classify_fixture(key, fetch(key), fetch)
+        return cache[key]
+
+    def remember(base, info):
+        if base not in seen_bases:
+            seen_bases[base] = info["kind"]
+
+    for number, key in enumerate(tiles):
+        blob = fetch(key)
+        print("adt %d/%d %s" % (number + 1, len(tiles), basename(key)), file=sys.stderr)
+        if not blob:
+            continue
+        folder = folder_of_tile(key)
+        map_ids = directories.get(folder)
+        if not map_ids:
+            continue
+        grid = mcnk_grid(blob)
+        tx, ty = tile_of_world(0.0, 0.0)
+        parts = basename(key).split("_")
+        if len(parts) >= 3:
+            tx = int(parts[-2])
+            ty = int(os.path.splitext(parts[-1])[0])
+        grids[(folder, tx, ty)] = grid
+        for model, px, py, pz, rxd, ryd, rzd, scale in parse_adt(blob):
+            if not wanted_name(model):
+                continue
+            origin = (MAP_HALF - pz, MAP_HALF - px, py)
+            point_tile = tile_of_world(origin[0], origin[1])
+            if point_tile == (tx, ty):
+                area_grid = grid
+            else:
+                area_grid = grids.get((folder, point_tile[0], point_tile[1]))
+            if not area_grid:
+                continue
+            area = chunk_area(origin[0], origin[1], area_grid)
+            if not has_root(area, roots, parent):
+                continue
+            info = kind_of(model)
+            base = basename(model)
+            remember(base, info)
+            if info["kind"] == "missing":
+                continue
+            zone = names.get(root_id_of(area, parent), "")
+
+            def outdoor(center, px=px, py=py, pz=pz, rxd=rxd, ryd=ryd, rzd=rzd, scale=scale, info=info):
+                return outdoor_world(px, py, pz, rxd, ryd, rzd, scale, center, info["kind"] == "authored")
+
+            if info["kind"] in ("authored", "invented"):
+                raw = fixture_points(info, outdoor)
+                points = []
+                for world, color, end_scale in raw:
+                    if info["kind"] == "authored":
+                        radius = authored_reach(color, end_scale, scale)
+                        if radius is None:
+                            continue
+                    else:
+                        radius = RADIUS_CAP
+                    points.append({"world": world, "color": color, "radius": radius})
+                if not points:
+                    continue
+            else:
+                points = [{"world": origin, "color": None, "radius": None}]
+            fixtures.append({
+                "base": base,
+                "kind": info["kind"],
+                "where": info.get("where"),
+                "primary": map_ids[0],
+                "map_ids": map_ids,
+                "zone": zone,
+                "wmo": "",
+                "points": points,
+            })
+        for name, px, py, pz, rx, ry, rz, doodad_set, scale in parse_modf_rows(blob):
+            if not basename(name).endswith(".WMO"):
+                continue
+            origin = (MAP_HALF - pz, MAP_HALF - px, py)
+            point_tile = tile_of_world(origin[0], origin[1])
+            if point_tile == (tx, ty):
+                area_grid = grid
+            else:
+                area_grid = grids.get((folder, point_tile[0], point_tile[1]))
+            if not area_grid and basename(name) != "UNDERCITY.WMO":
+                continue
+            area = chunk_area(origin[0], origin[1], area_grid or grid)
+            if not has_root(area, roots, parent) and basename(name) != "UNDERCITY.WMO":
+                continue
+            city = fetch(name)
+            if not city:
+                continue
+            cached = wmo_cache.get(norm_path(name))
+            if cached is None:
+                cached = parse_wmo_doodads(city)
+                wmo_cache[norm_path(name)] = cached
+            sets, doodads = cached
+            wscale = scale / 1024.0 if scale else 1.0
+            matrix = wmo_client_matrix(rx, ry, rz)
+            wmo_base = basename(name)
+            for model, pos, quat, dscale in active_wmo_doodads(sets, doodads, doodad_set):
+                if not wanted_name(model):
+                    continue
+                info = kind_of(model)
+                base = basename(model)
+                remember(base, info)
+                if info["kind"] == "missing":
+                    continue
+                zone = names.get(root_id_of(area, parent), "")
+                used = dscale if dscale and dscale > 0.0 else 1.0
+
+                def indoor(center, origin=origin, matrix=matrix, wscale=wscale, pos=pos, quat=quat, dscale=dscale):
+                    return wmo_world(origin, matrix, wscale, pos, quat, dscale, center)
+
+                if info["kind"] in ("authored", "invented"):
+                    raw = fixture_points(info, indoor)
+                    points = []
+                    for world, color, end_scale in raw:
+                        if info["kind"] == "authored":
+                            radius = authored_reach(color, end_scale, wscale * used)
+                            if radius is None:
+                                continue
+                        else:
+                            radius = RADIUS_CAP
+                        points.append({"world": world, "color": color, "radius": radius})
+                    if not points:
+                        continue
+                else:
+                    spot = indoor((0.0, 0.0, 0.0))
+                    if not finite3(spot):
+                        continue
+                    points = [{"world": spot, "color": None, "radius": None}]
+                fixtures.append({
+                    "base": base,
+                    "kind": info["kind"],
+                    "where": info.get("where"),
+                    "primary": map_ids[0],
+                    "map_ids": map_ids,
+                    "zone": zone,
+                    "wmo": wmo_base,
+                    "points": points,
+                })
+    samples = (
+        (2247.0, 289.0, "AZEROTH", 85),
+        (-9477.8, 51.9, "AZEROTH", 12),
+    )
+    for wx, wy, folder, expect in samples:
+        tx, ty = tile_of_world(wx, wy)
+        area = chunk_area(wx, wy, grids.get((folder, tx, ty)))
+        if not has_root(area, {expect}, parent):
+            raise SystemExit("chunk area drifted at %.1f %.1f -> %s" % (wx, wy, area))
+    return {
+        "tiles": len(tiles),
+        "fixtures": fixtures,
+        "seen_bases": seen_bases,
+        "models": len(cache),
+        "grids": grids,
+        "names": names,
+        "parent": parent,
+        "roots": roots,
+    }
+
+
+def row_in_roots(row, folder, grids, roots, parent):
+    tx, ty = tile_of_world(row["pos"][0], row["pos"][1])
+    area = chunk_area(row["pos"][0], row["pos"][1], grids.get((folder, tx, ty)))
+    return has_root(area, roots, parent)
+
+
+def index_row_cells(rows):
+    cells = {}
+    for index, row in enumerate(rows):
+        key = (row["map"], math.floor(row["pos"][0] / 64.0), math.floor(row["pos"][1] / 64.0))
+        cells.setdefault(key, []).append(index)
+    return cells
+
+
+def cell_hits(cells, map_id, point, radius):
+    span = int(math.ceil(radius / 64.0))
+    cx = math.floor(point[0] / 64.0)
+    cy = math.floor(point[1] / 64.0)
+    found = []
+    for ox in range(-span, span + 1):
+        for oy in range(-span, span + 1):
+            found.extend(cells.get((map_id, cx + ox, cy + oy), ()))
+    return found
+
+
+def nearest_limited(rows, cells, map_id, point, radius):
+    best = None
+    best_distance = None
+    for index in cell_hits(cells, map_id, point, radius):
+        row = rows[index]
+        if row["map"] != map_id or row.get("drop"):
+            continue
+        distance = dist3(row["pos"], point)
+        if distance > radius:
+            continue
+        if best_distance is None or distance < best_distance:
+            best = index
+            best_distance = distance
+    return best, best_distance
+
+
+def bind_replays(rows, replays, grids, directories, roots, parent):
+    cells = index_row_cells(rows)
+    proposals = []
+    for replay_index, replay in enumerate(replays):
+        folder = ""
+        for name, map_ids in directories.items():
+            if replay["map"] in map_ids:
+                folder = name
+                break
+        for row_index in cell_hits(cells, replay["map"], replay["world"], REPLACE_YARDS):
+            row = rows[row_index]
+            if row["map"] != replay["map"] or row.get("drop"):
+                continue
+            if not row_in_roots(row, folder, grids, roots, parent):
+                continue
+            distance = dist3(row["pos"], replay["world"])
+            if distance <= REPLACE_YARDS:
+                proposals.append((distance, replay_index, row_index))
+    proposals.sort()
+    best = {}
+    second = {}
+    for distance, replay_index, row_index in proposals:
+        if row_index not in best:
+            best[row_index] = (distance, replay_index)
+        elif row_index not in second:
+            second[row_index] = (distance, replay_index)
+    tied = set()
+    for row_index, (distance, replay_index) in best.items():
+        other = second.get(row_index)
+        if other is None or other[0] - distance > TIE_YARDS:
+            continue
+        same_lamp = dist3(replays[replay_index]["world"], replays[other[1]]["world"]) <= 0.5
+        if not same_lamp:
+            tied.add(row_index)
+    assigned_row = {}
+    assigned_replay = set()
+    for distance, replay_index, row_index in proposals:
+        if row_index in tied or row_index in assigned_row or replay_index in assigned_replay:
+            continue
+        assigned_row[row_index] = replay_index
+        assigned_replay.add(replay_index)
+    return assigned_row, assigned_replay, tied
+
+
+def folder_for_map(directories, map_id):
+    for name, map_ids in directories.items():
+        if map_id in map_ids:
+            return name
+    return ""
+
+
+def cold_claims(rows, colds, replays, assigned_row, grids, directories, roots, parent):
+    claimed = {}
+    cells = index_row_cells(rows)
+    replay_by_map = {}
+    for replay in replays:
+        replay_by_map.setdefault(replay["map"], []).append(replay["world"])
+    for cold in colds:
+        folder = folder_for_map(directories, cold["map"])
+        best = None
+        best_distance = None
+        for index in cell_hits(cells, cold["map"], cold["world"], COLD_ROW_YARDS):
+            row = rows[index]
+            if row["map"] != cold["map"] or row.get("drop"):
+                continue
+            if not row_in_roots(row, folder, grids, roots, parent):
+                continue
+            distance = dist3(row["pos"], cold["world"])
+            if distance > COLD_ROW_YARDS:
+                continue
+            if best_distance is None or distance < best_distance:
+                best = index
+                best_distance = distance
+        if best is None or best_distance is None:
+            continue
+        row = rows[best]
+        nearest_replay = None
+        for world in replay_by_map.get(cold["map"], ()):
+            distance = dist3(row["pos"], world)
+            if nearest_replay is None or distance < nearest_replay:
+                nearest_replay = distance
+        if nearest_replay is not None and best_distance >= nearest_replay:
+            continue
+        previous = claimed.get(best)
+        if previous is None or best_distance < previous:
+            claimed[best] = best_distance
+    drops = set(claimed)
+    released = set()
+    for row_index in drops:
+        replay_index = assigned_row.get(row_index)
+        if replay_index is None:
+            continue
+        if claimed[row_index] < dist3(rows[row_index]["pos"], replays[replay_index]["world"]):
+            released.add(replay_index)
+    return drops, released
+
+
+def apply_zone_rebake(rows, bundle, directories):
+    grids = bundle["grids"]
+    roots = bundle["roots"]
+    parent = bundle["parent"]
+    replays = []
+    colds = []
+    for fixture in bundle["fixtures"]:
+        for point in fixture["points"]:
+            for map_id in fixture["map_ids"]:
+                if fixture["kind"] in ("authored", "invented") and point["radius"] and point["color"]:
+                    replays.append({
+                        "map": map_id,
+                        "world": point["world"],
+                        "color": point["color"],
+                        "radius": point["radius"],
+                        "invented": fixture["kind"] == "invented",
+                        "base": fixture["base"],
+                    })
+                elif fixture["kind"] == "skip":
+                    colds.append({"map": map_id, "world": point["world"], "base": fixture["base"]})
+    assigned_row, assigned_replay, tied = bind_replays(rows, replays, grids, directories, roots, parent)
+    drops, released = cold_claims(rows, colds, replays, assigned_row, grids, directories, roots, parent)
+    for row_index in drops:
+        replay_index = assigned_row.get(row_index)
+        if replay_index is not None and replay_index in released:
+            assigned_replay.discard(replay_index)
+            del assigned_row[row_index]
+        elif replay_index is not None:
+            continue
+        rows[row_index]["drop"] = True
+    moved = 0
+    for row_index, replay_index in assigned_row.items():
+        if rows[row_index].get("drop"):
+            continue
+        replay = replays[replay_index]
+        row = rows[row_index]
+        row["pos"] = replay["world"]
+        row["color"] = replay["color"]
+        row["atten"] = ATTEN
+        interior = row["flags"] & INTERIOR_BIT
+        if replay["invented"]:
+            row["radius"] = RADIUS_CAP
+            row["flags"] = interior | TORCH_BIT
+        else:
+            row["radius"] = min(row["radius"], RADIUS_CAP)
+            row["flags"] = interior
+        moved += 1
+    cells = index_row_cells(rows)
+    added = 0
+    fresh = []
+    for replay_index, replay in enumerate(replays):
+        if replay_index in assigned_replay and replay_index not in released:
+            continue
+        _index, distance = nearest_limited(rows, cells, replay["map"], replay["world"], DEDUP_EXISTING)
+        if distance is not None and distance <= DEDUP_EXISTING:
+            continue
+        if any(dist3(replay["world"], other["pos"]) <= DEDUP_NEW for other in fresh if other["map"] == replay["map"]):
+            continue
+        interior = 0
+        flags = TORCH_BIT if replay["invented"] else 0
+        row = {
+            "map": replay["map"],
+            "pos": replay["world"],
+            "color": replay["color"],
+            "atten": ATTEN,
+            "radius": replay["radius"] if replay["invented"] else min(replay["radius"], RADIUS_CAP),
+            "flags": flags | interior,
+            "drop": False,
+        }
+        rows.append(row)
+        fresh.append(row)
+        added += 1
+    kept = [row for row in rows if not row.get("drop")]
+    return kept, {
+        "replays": len(replays),
+        "moved": moved,
+        "added": added,
+        "dropped": sum(1 for row in rows if row.get("drop")),
+        "tied": len(tied),
+        "colds": len(colds),
+    }
+
+
+def room_tail(path, count):
+    with open(path, "rb") as handle:
+        blob = handle.read()
+    if len(blob) < 16:
+        raise SystemExit("map lights file is short")
+    magic, version, file_count, box_count = struct.unpack_from("<4sIII", blob, 0)
+    if magic != b"VML1" or version != 2 or file_count != count:
+        raise SystemExit("map lights file changed while it was open")
+    start = 16 + count * 48
+    rooms = blob[start:]
+    if len(rooms) != box_count * 32:
+        raise SystemExit("room tail does not match the header")
+    return rooms
+
+
+def write_light_file(path, rows, rooms):
+    box_count = len(rooms) // 32
+    out = bytearray()
+    out += struct.pack("<4sIII", b"VML1", 2, len(rows), box_count)
+    for row in rows:
+        out += struct.pack(
+            "<i10fI",
+            int(row["map"]),
+            float(row["pos"][0]), float(row["pos"][1]), float(row["pos"][2]),
+            float(row["color"][0]), float(row["color"][1]), float(row["color"][2]),
+            float(row["atten"][0]), float(row["atten"][1]), float(row["atten"][2]),
+            float(row["radius"]),
+            int(row["flags"]) & 0xFFFFFFFF,
+        )
+    out += rooms
+    temporary = path + ".tmp"
+    with open(temporary, "wb") as handle:
+        handle.write(out)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temporary, path)
+
+
+def open_archives(data_root):
+    archives = []
+    for path in archive_order(data_root):
+        try:
+            archives.append(Archive(path))
+        except (OSError, ValueError, struct.error) as exc:
+            print("skip %s (%s)" % (path, exc), file=sys.stderr)
+    return archives
+
+
+def load_zone_bundle(data_root):
+    archives = open_archives(data_root)
+    if not archives:
+        raise SystemExit("no archives")
+    fetch = cached_fetch(archives)
+    try:
+        names, parent, roots, _root_names = load_area_roots(fetch(r"DBFilesClient\AreaTable.dbc"))
+        directories = load_directories(fetch(r"DBFilesClient\Map.dbc"))
+        bundle = gather_zone_fixtures(fetch, directories, names, parent, roots)
+    finally:
+        for archive in archives:
+            archive.close()
+    bundle["directories"] = directories
+    return bundle
+
+
+def rebake_map_lights(data_root, bin_path):
+    print("gather zones", file=sys.stderr)
+    bundle = load_zone_bundle(data_root)
+    rows = load_light_rows(bin_path)
+    rooms = room_tail(bin_path, len(rows))
+    kept, stats = apply_zone_rebake(rows, bundle, bundle["directories"])
+    print(
+        "rebake replays %d moved %d added %d dropped %d tied %d colds %d records %d"
+        % (stats["replays"], stats["moved"], stats["added"], stats["dropped"], stats["tied"], stats["colds"], len(kept))
+    )
+    temporary = "/tmp/maplights-rebake.bin"
+    write_light_file(temporary, kept, rooms)
+    print("check %s" % temporary, file=sys.stderr)
+    status = check_map_lights(data_root, temporary, bundle)
+    if status != 0:
+        print("rebake check failed; maplights.bin was not replaced")
+        return status
+    write_light_file(bin_path, kept, rooms)
+    os.chmod(bin_path, 0o644)
+    print("wrote %s" % bin_path)
+    return 0
+
+
+def nearest_zone_row(rows, cells, point, map_id, folder, grids, roots, parent):
+    best = None
+    best_distance = None
+    for radius in (1.0, 4.0, 16.0, 64.0, 256.0, 1024.0, 4096.0, 20000.0):
+        span = int(radius / 64.0) + 1
+        cx = math.floor(point[0] / 64.0)
+        cy = math.floor(point[1] / 64.0)
+        for ox in range(-span, span + 1):
+            for oy in range(-span, span + 1):
+                for index in cells.get((map_id, cx + ox, cy + oy), ()):
+                    row = rows[index]
+                    if row["map"] != map_id:
+                        continue
+                    if not row_in_roots(row, folder, grids, roots, parent):
+                        continue
+                    distance = dist3(row["pos"], point)
+                    if best_distance is None or distance < best_distance:
+                        best = row
+                        best_distance = distance
+        if best_distance is not None and best_distance <= radius:
+            break
+    return best, best_distance
+
+
+def check_map_lights(data_root, bin_path, bundle=None):
+    fails = []
+
+    def fail(message):
+        fails.append(message)
+        print("FAIL %s" % message)
+
+    synthetic = ((0.0, 0.0, 0.0), (0.0, 0.0, 84.0))
+    synthetic_anchor = lowest_cluster(synthetic)
+    print(
+        "chain synthetic anchor z %.2f low 0 high 84"
+        % (synthetic_anchor[2] if synthetic_anchor else -1.0)
+    )
+    if not chain_anchor_ok(synthetic):
+        fail("chain tip anchor accepted the high point")
+    print("fog chord %s" % ("unset" if FOG_CHORD is None else "%.3f" % FOG_CHORD))
+    print("link cap %s" % ("unset" if LINK_CAP is None else str(LINK_CAP)))
+    rows = load_light_rows(bin_path)
+    torch_bits = sum(1 for row in rows if row["flags"] & 2)
+    print("records %d torch bits %d" % (len(rows), torch_bits))
+    if bundle is None:
+        try:
+            bundle = load_zone_bundle(data_root)
+        except SystemExit as exc:
+            fail(str(exc))
+            print("fails %d" % len(fails))
+            return 1
+    directories = bundle["directories"]
+    grids = bundle["grids"]
+    roots = bundle["roots"]
+    parent = bundle["parent"]
+    seen_bases = bundle["seen_bases"]
+    brill = []
+    wagon = []
+    dusk_arm = []
+    dusk_turned = []
+    cold_hits = {}
+    missing_torch = 0
+    missed_replay = 0
+    invented_grid = None
+    authored_grid = None
+    zone_counts = {}
+    replay_points = {}
+    cells = index_row_cells(rows)
+    for fixture in bundle["fixtures"]:
+        if fixture["kind"] in ("authored", "invented"):
+            zone_counts[fixture["zone"]] = zone_counts.get(fixture["zone"], 0) + 1
+            for point in fixture["points"]:
+                for map_id in fixture["map_ids"]:
+                    replay_points.setdefault(map_id, []).append(point["world"])
+    print("walked adt placements %d unique models %d" % (len(bundle["fixtures"]), bundle["models"]))
+    for zone_name in (
+        "Tirisfal Glades", "Undercity", "Deathknell", "Duskwood", "Elwynn Forest",
+        "Silverpine Forest", "Teldrassil", "Shadowglen", "Darkshore",
+    ):
+        print("zone %s fixtures %d" % (zone_name, zone_counts.get(zone_name, 0)))
+    if zone_counts.get("Teldrassil", 0) <= 0:
+        fail("teldrassil fixtures were not in the walk")
+    if zone_counts.get("Darkshore", 0) <= 0:
+        fail("darkshore fixtures were not in the walk")
+    for fixture in bundle["fixtures"]:
+        base = fixture["base"]
+        kind = fixture["kind"]
+        folder = folder_for_map(directories, fixture["primary"])
+        if kind == "skip":
+            if base not in COLD_BASES:
+                continue
+            for point in fixture["points"]:
+                for map_id in fixture["map_ids"]:
+                    row, distance = nearest_zone_row(
+                        rows, cells, point["world"], map_id, folder_for_map(directories, map_id),
+                        grids, roots, parent,
+                    )
+                    if row is None or distance is None or distance > COLD_ROW_YARDS:
+                        continue
+                    nearest_replay = None
+                    for world in replay_points.get(map_id, ()):
+                        gap = dist3(row["pos"], world)
+                        if nearest_replay is None or gap < nearest_replay:
+                            nearest_replay = gap
+                    if nearest_replay is None or distance < nearest_replay:
+                        cold_hits.setdefault(base, []).append(distance)
+            continue
+        if kind not in ("authored", "invented"):
+            continue
+        for point in fixture["points"]:
+            world = point["world"]
+            primary_band = None
+            primary_distance = None
+            primary_radius = -1.0
+            for map_id in fixture["map_ids"]:
+                row, distance = nearest_zone_row(
+                    rows, cells, world, map_id, folder_for_map(directories, map_id), grids, roots, parent
+                )
+                band = "fail" if distance is None else distance_band(distance)
+                if distance is None or distance > DEDUP_NEW:
+                    missed_replay += 1
+                if kind == "invented" and distance is not None and distance <= PASS_YARDS and (row["flags"] & 2) == 0:
+                    missing_torch += 1
+                if map_id != fixture["primary"]:
+                    continue
+                primary_band = band
+                primary_distance = distance if distance is not None else -1.0
+                primary_radius = row["radius"] if row is not None else -1.0
+                if kind == "invented" and invented_grid is None and row is not None:
+                    invented_grid = grid_radius(row)
+                if kind == "authored" and authored_grid is None and row is not None:
+                    authored_grid = grid_radius(row)
+            if primary_band is None:
+                continue
+            flat = math.sqrt((world[0] - BRILL_SQUARE[0]) ** 2 + (world[1] - BRILL_SQUARE[1]) ** 2)
+            if base == "TIRISFALLSTREETLAMP01.M2" and flat <= BRILL_SQUARE_YARDS:
+                brill.append((primary_distance, primary_band, world, primary_radius))
+            if base == "STORMWINDGYPSYWAGON01.M2" and fixture["primary"] == 0:
+                wagon.append((primary_distance, primary_band, kind, world))
+            if base == "DUSKWOODLAMPPOST.M2" and fixture["primary"] == 0:
+                bucket = dusk_arm if world[0] < -10254.0 else dusk_turned
+                bucket.append((primary_distance, primary_band, world))
+    if not brill:
+        fail("brill street lamps were not in the walk")
+    else:
+        moved = [item for item in brill if item[1] != "pass"]
+        print("brill street lamps %d pass %d" % (len(brill), len(brill) - len(moved)))
+        for distance, band, world, radius in brill:
+            print(
+                "brill %.2f %.2f %.2f distance %.3f %s radius %.2f"
+                % (world[0], world[1], world[2], distance, band, radius)
+            )
+        if moved:
+            fail("brill glass point would move")
+    if not wagon:
+        fail("goldshire wagon was not in the walk")
+    else:
+        for distance, band, kind, world in wagon:
+            print(
+                "wagon %.2f %.2f %.2f distance %.3f %s %s"
+                % (world[0], world[1], world[2], distance, band, kind)
+            )
+            if band != "pass" or kind != "authored":
+                fail("wagon point would move")
+    if not dusk_arm:
+        fail("duskwood arms were not in the walk")
+    else:
+        bad = [item for item in dusk_arm if item[1] == "fail"]
+        print(
+            "duskwood arms %d at or beyond %.1f yd, checked %d, turned-box %d"
+            % (len(bad), FAIL_YARDS, len(dusk_arm), len(dusk_turned))
+        )
+        worst = max(dusk_arm, key=lambda item: item[0])
+        print("duskwood arm farthest %.3f %s" % (worst[0], worst[1]))
+        if bad:
+            fail("unrotated duskwood arm still stored")
+    if missing_torch:
+        fail("invented rows without torch bit %d" % missing_torch)
+    if missed_replay:
+        fail("replay misses its row %d" % missed_replay)
+    print(
+        "grid radius invented %s authored %s fog chord %s"
+        % (
+            "none" if invented_grid is None else "%.2f" % invented_grid,
+            "none" if authored_grid is None else "%.2f" % authored_grid,
+            "unset" if FOG_CHORD is None else "%.2f" % FOG_CHORD,
+        )
+    )
+    if FOG_CHORD is not None and invented_grid is not None and abs(FOG_CHORD - invented_grid) < 1.0e-3:
+        fail("invented fog chord equals the grid radius")
+    best = None
+    for fixture in bundle["fixtures"]:
+        if fixture["wmo"] != "UNDERCITY.WMO" or fixture["kind"] != "invented":
+            continue
+        for point in fixture["points"]:
+            world = point["world"]
+            distance = dist3(world, SEWER_BOWL)
+            if best is None or distance < best[0]:
+                best = (distance, fixture["base"], world, fixture["where"])
+    if best is None:
+        fail("sewer bowl had no invented replay")
+    else:
+        band = distance_band(best[0])
+        print(
+            "sewer %s %s distance %.3f %s at %.2f %.2f %.2f"
+            % (best[1], best[3], best[0], band, best[2][0], best[2][1], best[2][2])
+        )
+        if band != "pass":
+            fail("sewer bowl replay misses the stored point")
+    for base in COLD_BASES:
+        kind = seen_bases.get(base)
+        if kind is None:
+            print("cold %s not in the walked tiles" % base)
+            continue
+        if kind == "invented":
+            fail("%s classified as invented" % base)
+        hits = cold_hits.get(base) or []
+        if hits:
+            fail("%s has %d file rows within %.1f yd, nearest %.2f" % (base, len(hits), COLD_ROW_YARDS, min(hits)))
+        else:
+            print("cold %s kind %s no file row within %.1f yd" % (base, kind, COLD_ROW_YARDS))
+    for base in MUST_INVENT:
+        kind = seen_bases.get(base)
+        if kind is None:
+            print("required %s not in the walked tiles" % base)
+        elif kind != "invented":
+            fail("%s classified as %s" % (base, kind))
+        else:
+            print("required %s invented" % base)
+    print("fails %d" % len(fails))
+    return 1 if fails else 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", default="/home/wotw/ProjectDescension/Data")
@@ -1333,7 +2630,21 @@ def main(argv=None):
     parser.add_argument("--cache", default="/tmp/maplights-placements.pkl")
     parser.add_argument("--retarget", default="")
     parser.add_argument("--smoke-only", action="store_true")
+    parser.add_argument("--check", nargs="?", const="__default__", default=None)
+    parser.add_argument("--rebake", nargs="?", const="__default__", default=None)
     args = parser.parse_args(argv)
+    if args.rebake is not None:
+        path = args.rebake
+        if path == "__default__":
+            here = os.path.dirname(os.path.abspath(__file__))
+            path = os.path.normpath(os.path.join(here, "..", "data", "maplights.bin"))
+        return rebake_map_lights(args.data, path)
+    if args.check is not None:
+        path = args.check
+        if path == "__default__":
+            here = os.path.dirname(os.path.abspath(__file__))
+            path = os.path.normpath(os.path.join(here, "..", "data", "maplights.bin"))
+        return check_map_lights(args.data, path)
     if args.retarget:
         return retarget_cards(args.cache, args.retarget, args.output or args.retarget)
     order = archive_order(args.data)

@@ -1,5 +1,7 @@
 #include "engine_lights.h"
 
+#include "client_lights.h"
+
 #include <windows.h>
 
 #include <algorithm>
@@ -350,7 +352,13 @@ bool SelectLocalPointLight(LocalLightInputs& out, const LocalPointLight& light, 
     LocalPointLight candidate = light;
     UploadedPointLightColor(candidate.color, upload, candidate.uploadedColor);
     candidate.cutoff = PointLightCutoff(candidate.uploadedColor, candidate.attenuation);
-    const double limit = candidate.cutoff + kMaxLocalPointLightRadius;
+    float pad = kMaxLocalPointLightRadius;
+    if (ClientLightNode(candidate.nativeId))
+    {
+        candidate.cutoff = ClientNodeFogCutoff();
+        pad = 0.0f;
+    }
+    const double limit = static_cast<double>(candidate.cutoff) + pad;
     if (candidate.cutoff <= 0.0f || SquaredDistance(candidate.position, cameraPosition) > limit * limit)
         return false;
     uint32_t index = 0;

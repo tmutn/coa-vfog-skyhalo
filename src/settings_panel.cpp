@@ -214,18 +214,19 @@ bool DrawLight(Config& c)
                       "in the sixteen. A torched file light on the client list leaves these seats. Off: only the "
                       "lights the client is already running.");
     changed |= Toggle("Torched file lights", c.torchedFileLights,
-                      "File lamps in Duskwood, Elwynn Forest, and Stormwind City join the client's point-light list, "
-                      "so characters, creatures, and the fog treat them as torches. Stormwind includes the harbor "
-                      "and every district. Each model keeps the client's four nearest lights. Off: those lamps "
-                      "stay on the file seats only.");
+                      "The nearest marked file lamps around you join the client's point-light list, so characters, "
+                      "creatures, and the fog treat them as torches in the lamp's own colour. Each model keeps the "
+                      "client's four nearest lights. Reach still scales every file lamp's fog. Off: no client links, "
+                      "and file fog returns to its stored reach.");
     changed |= Slider("Torched file intensity", c.torchedFileIntensity, 0.0f, 4.0f, "%.2f",
-                      "Brightness of torched file lights. 1 keeps the file colour. This lights characters and "
-                      "creatures, and it scales the fog those lamps add. Local light intensity scales that fog "
-                      "again. It does not change which four lights a character keeps, or the light grid.");
+                      "Brightness of marked file lamps. 1 keeps the file colour, so a blue lamp stays blue. This "
+                      "lights characters and creatures, and it scales the fog those lamps add. Local light intensity "
+                      "scales that fog again. It does not change which four lights a character keeps, or the light "
+                      "grid.");
     changed |= Slider("Torched file reach", c.torchedFileReach, 0.25f, 2.0f, "%.2f",
-                      "How far torched file lights fall off. 1 keeps the file falloff. 2 stretches it to about "
-                      "twice the distance, on characters and in the fog. It does not change which four lights a "
-                      "character keeps, or the light grid.");
+                      "How far file lamps fall off. 1 keeps today's reach for an unmarked lamp, and a 20 yard fog "
+                      "ball for a marked lamp. 2 stretches either to about twice the distance, on characters and in "
+                      "the fog. It does not change which four lights a character keeps, or the light grid.");
     changed |= SliderInt("Radius seats", c.proximityLights, 0, 8,
                          "How many file lamps that cover you are seated before the sixteen view seats. 0 leaves "
                          "that set empty.");

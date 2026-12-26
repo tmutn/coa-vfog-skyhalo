@@ -63,43 +63,121 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
 {
     ClearDuskwoodClientState();
     const float darkshire[3] = {-10560.0f, -1200.0f, 50.0f};
-    const MapLight post = DuskLamp(0, darkshire[0], darkshire[1], darkshire[2], false);
-    Check(DuskwoodClientLamp(post, 0, darkshire), "a Duskwood outdoor lamp joins the client list");
-    const MapLight storm = DuskLamp(0, -8800.0f, 800.0f, 50.0f, false);
-    const MapLight goldshire = DuskLamp(0, -9460.0f, 60.0f, 50.0f, false);
-    const MapLight harbor = DuskLamp(0, -8050.0f, 1418.0f, 5.0f, false);
-    const MapLight northHarbor = DuskLamp(0, -8500.0f, 1600.0f, 5.0f, false);
-    const MapLight sentinel = DuskLamp(0, -10630.0f, 1040.0f, 50.0f, false);
-    const MapLight lakeshire = DuskLamp(0, -9194.0f, -2313.0f, 50.0f, false);
-    Check(DuskwoodClientLamp(storm, 0, darkshire) && DuskwoodClientLamp(goldshire, 0, darkshire) &&
-              DuskwoodClientLamp(harbor, 0, darkshire) && DuskwoodClientLamp(northHarbor, 0, darkshire),
-          "Stormwind, its harbor, and Goldshire join the client list");
-    Check(!DuskwoodClientLamp(sentinel, 0, darkshire) && !DuskwoodClientLamp(lakeshire, 0, darkshire),
-          "Sentinel Hill and Lakeshire stay off the client list");
+    MapLight post = DuskLamp(0, darkshire[0], darkshire[1], darkshire[2], false);
+    post.torch = true;
+    Check(DuskwoodClientLamp(post, 0, darkshire), "a marked lamp joins the client list");
+    MapLight clear = post;
+    clear.torch = false;
+    const MapLight auberdine = DuskLamp(1, 6422.0f, 515.0f, 20.0f, false);
+    MapLight markedFar = auberdine;
+    markedFar.torch = true;
+    Check(DuskwoodClientLamp(markedFar, 1, auberdine.position) && !DuskwoodClientLamp(clear, 0, darkshire),
+          "a marked lamp outside the old rectangles is eligible and a clear lamp inside Duskwood is not");
     MapLight copy = post;
     copy.mapId = 4418;
     Check(!DuskwoodClientLamp(copy, 0, darkshire) && !DuskwoodClientLamp(post, 1, darkshire),
           "the other Azeroth copy and another map stay off the client list");
-    const MapLight edge = DuskLamp(0, kDuskwoodMinX, kDuskwoodMaxY, 0.0f, false);
-    const MapLight past = DuskLamp(0, -11000.0f, kDuskwoodMinY - 1.0f, 0.0f, false);
-    Check(DuskwoodClientLamp(edge, 0, edge.position) && !DuskwoodClientLamp(past, 0, past.position),
-          "the Duskwood box includes its far edges and excludes the next yard");
-    const MapLight elwynnEdge = DuskLamp(0, kElwynnMinX, kElwynnMaxY, 0.0f, false);
-    const MapLight pastElwynn = DuskLamp(0, kElwynnMinX - 1.0f, kElwynnMaxY, 0.0f, false);
-    Check(DuskwoodClientLamp(elwynnEdge, 0, elwynnEdge.position) &&
-              !DuskwoodClientLamp(pastElwynn, 0, pastElwynn.position),
-          "the Elwynn box includes its far edge and excludes the next yard");
-    const MapLight stormEdge = DuskLamp(0, kStormwindMinX, kStormwindMaxY, 0.0f, false);
-    const MapLight pastStorm = DuskLamp(0, kStormwindMinX, kStormwindMaxY + 1.0f, 0.0f, false);
-    Check(DuskwoodClientLamp(stormEdge, 0, stormEdge.position) && !DuskwoodClientLamp(pastStorm, 0, pastStorm.position),
-          "the Stormwind box includes its far edge and excludes the next yard");
-
-    const MapLight indoor = DuskLamp(0, darkshire[0], darkshire[1], darkshire[2], true);
+    MapLight indoor = DuskLamp(0, darkshire[0], darkshire[1], darkshire[2], true);
+    indoor.torch = true;
     Check(DuskwoodClientLamp(indoor, 0, darkshire) && DuskwoodClientLamp(post, 0, darkshire),
-          "an interior Duskwood lamp joins the client list with the outdoor lamps");
+          "an interior marked lamp joins the client list with the outdoor lamps");
     const float stormCamera[3] = {-8800.0f, 800.0f, 20.0f};
     Check(DuskwoodClientLamp(post, 0, stormCamera),
-          "a Duskwood lamp stays on the client list while the camera is in Stormwind");
+          "a marked lamp stays eligible while the camera is in Stormwind");
+
+    MapLightSet crowd;
+    for (int i = 1; i <= 50; ++i)
+    {
+        MapLight lamp = DuskLamp(0, static_cast<float>(i), 0.0f, 0.0f, false);
+        lamp.torch = true;
+        crowd.lights.push_back(lamp);
+    }
+    MapLight distant = DuskLamp(0, 61.0f, 0.0f, 0.0f, false);
+    distant.torch = true;
+    crowd.lights.push_back(distant);
+    const float origin[3] = {};
+    uint32_t linked[kTorchedLinkCap];
+    const uint32_t linkedCount = GatherTorchedFileLinks(crowd, 0, origin, linked, kTorchedLinkCap);
+    bool sawFortyNine = false;
+    bool sawSixtyOne = false;
+    float farthest = 0.0f;
+    for (uint32_t i = 0; i < linkedCount; ++i)
+    {
+        const float x = crowd.lights[linked[i]].position[0];
+        if (x > farthest)
+            farthest = x;
+        sawFortyNine = sawFortyNine || x == 49.0f;
+        sawSixtyOne = sawSixtyOne || x == 61.0f;
+    }
+    Check(linkedCount == kTorchedLinkCap && farthest == 48.0f && !sawFortyNine && !sawSixtyOne,
+          "the nearest 48 marked lamps inside 60 yards are linked, and the 49th and the 61 yard lamp stay out");
+
+    MapLight blue = DuskLamp(0, 0.0f, 0.0f, 0.0f, false);
+    blue.torch = true;
+    blue.radius = 40.0f;
+    blue.color[0] = 0.281f;
+    blue.color[1] = 0.774f;
+    blue.color[2] = 0.933f;
+    MapLightSet one;
+    one.lights.push_back(blue);
+    FrameInputs blueView = DuskView(0);
+    PointLightUpload blueUpload;
+    blueUpload.linear = false;
+    blueUpload.intensity = 4.0f;
+    MapLightHold blueHold;
+    SelectSharedPointLights(blueView, true, true, one, blueUpload, blueHold, 8, true, 2.0f, 1.0f, 1.0f);
+    const LocalPointLight* blueSeat = blueView.localLights.pointLightCount > 0 ? &blueView.localLights.pointLights[0]
+                                                                               : nullptr;
+    const float blueScale = 0.281f * 2.0f;
+    Check(blueSeat != nullptr && blueSeat->cutoff == kTorchedFogChord && blueSeat->uploadedColor[0] == blueScale &&
+              blueSeat->uploadedColor[1] == 0.774f * 2.0f && blueSeat->uploadedColor[2] == 0.933f * 2.0f &&
+              MapLightRuntimeRadius(blue, blueUpload) == 40.0f,
+          "intensity 2 doubles the blue lamp and the fog chord stays off the 40 yard grid");
+
+    MapLight plain = DuskLamp(0, 0.0f, 0.0f, 0.0f, false);
+    plain.radius = 40.0f;
+    MapLightSet plainSet;
+    plainSet.lights.push_back(plain);
+    FrameInputs stretched = DuskView(0);
+    FrameInputs unchanged = DuskView(0);
+    MapLightHold stretchHold;
+    MapLightHold unchangedHold;
+    SelectSharedPointLights(stretched, true, true, plainSet, {}, stretchHold, 8, true, 1.0f, 2.0f, 1.0f);
+    SelectSharedPointLights(unchanged, true, true, plainSet, {}, unchangedHold, 8, false, 1.0f, 2.0f, 1.0f);
+    const float stretchedCutoff =
+        stretched.localLights.pointLightCount > 0 ? stretched.localLights.pointLights[0].cutoff : 0.0f;
+    const float unchangedCutoff =
+        unchanged.localLights.pointLightCount > 0 ? unchanged.localLights.pointLights[0].cutoff : 0.0f;
+    const float plainBase = MapLightRuntimeRadius(plain, {});
+    Check(plainBase == 40.0f && stretchedCutoff == plainBase * 2.0f && unchangedCutoff == plainBase &&
+              stretched.localLights.pointLights[0].attenuation[1] == kMapLightAttenuation1 / 2.0f,
+          "reach 2 doubles an unmarked file fog radius, and reach is ignored while torched file lights are off");
+
+    const Config saved = GlobalConfig().Get();
+    Config reached = saved;
+    reached.torchedFileLights = true;
+    reached.torchedFileReach = 2.0f;
+    GlobalConfig().Override(reached);
+    LocalPointLight owned = {};
+    owned.position[0] = 10.0f;
+    owned.color[0] = owned.color[1] = owned.color[2] = 1.0f;
+    owned.attenuation[0] = kMapLightAttenuation0;
+    owned.attenuation[1] = kMapLightAttenuation1;
+    owned.attenuation[2] = kMapLightAttenuation2;
+    owned.enabled = 1;
+    owned.nativeId = 0x30000;
+    SetClientLightNodes(&owned.nativeId, 1);
+    LocalLightInputs captured;
+    const float captureCam[3] = {};
+    Check(engine::SelectLocalPointLight(captured, owned, captureCam, {}) && captured.pointLightCount == 1 &&
+              captured.pointLights[0].cutoff == kTorchedFogChord * 2.0f,
+          "reach 2 doubles the fog chord of a captured node we own");
+    owned.position[0] = 41.0f;
+    LocalLightInputs outside;
+    Check(!engine::SelectLocalPointLight(outside, owned, captureCam, {}),
+          "a captured node past the doubled chord does not take a fog slot");
+    GlobalConfig().Override(saved);
+    ClearDuskwoodClientState();
 
     MapLightSet set;
     set.lights.push_back(DuskLamp(0, 0.0f, 0.0f, 0.0f, false));

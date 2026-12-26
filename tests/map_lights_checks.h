@@ -601,6 +601,8 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
               versionedSet.rooms[0].minCorner[0] == 1.0f && versionedSet.rooms[0].maxCorner[0] == 7.0f &&
               versionedSet.rooms[0].minCorner[2] == 3.0f && versionedSet.rooms[0].maxCorner[2] == 9.0f,
           "version 2 keeps the interior bit and orders the room corners");
+    Check(versionedSet.lights[1].torch && !versionedSet.lights[0].torch,
+          "version 2 keeps the torch mark on flags 2 and leaves flags 1 clear");
 
     const std::string countedPath = NarrowPath(FullPath(outDir + L"\\counted-maplights.bin"));
     std::FILE* counted = std::fopen(countedPath.c_str(), "wb");

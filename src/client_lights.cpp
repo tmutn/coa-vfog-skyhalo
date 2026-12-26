@@ -5,11 +5,13 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <unordered_map>
 #include <vector>
 
 namespace
@@ -214,10 +216,11 @@ void PublishUnsafe()
         return;
     const int mapId = ReadValue<int>(kCurrentMap);
     const MapLightSet& lights = GlobalMapLights();
+    uint32_t chosen[kTorchedLinkCap];
+    const uint32_t chosenCount = GatherTorchedFileLinks(lights, mapId, camera, chosen, kTorchedLinkCap);
     std::vector<uint8_t> wanted(lights.lights.size(), 0);
-    for (uint32_t index = 0; index < lights.lights.size(); ++index)
-        if (DuskwoodClientLamp(lights.lights[index], mapId, camera))
-            wanted[index] = 1;
+    for (uint32_t i = 0; i < chosenCount; ++i)
+        wanted[chosen[i]] = 1;
 
     std::vector<char> drop(g_held.size(), 1);
     for (uint32_t i = 0; i < g_held.size(); ++i)
@@ -331,20 +334,170 @@ void TorchedFileShading(const float sourceColor[3], const float sourceAttenuatio
     }
 }
 
-static bool InsideClientLampBox(float x, float y, float minX, float maxX, float minY, float maxY)
-{
-    return x >= minX && x <= maxX && y >= minY && y <= maxY;
-}
-
 bool DuskwoodClientLamp(const MapLight& light, int mapId, const float camera[3])
 {
-    if (light.mapId < 0 || mapId < 0 || light.mapId != mapId || !Finite3(light.position) || !Finite3(camera))
-        return false;
-    const float x = light.position[0];
-    const float y = light.position[1];
-    return InsideClientLampBox(x, y, kDuskwoodMinX, kDuskwoodMaxX, kDuskwoodMinY, kDuskwoodMaxY) ||
-           InsideClientLampBox(x, y, kElwynnMinX, kElwynnMaxX, kElwynnMinY, kElwynnMaxY) ||
-           InsideClientLampBox(x, y, kStormwindMinX, kStormwindMaxX, kStormwindMinY, kStormwindMaxY);
+    return light.torch && light.mapId >= 0 && mapId >= 0 && light.mapId == mapId && Finite3(light.position) &&
+           Finite3(camera);
+}
+
+namespace
+{
+constexpr float kLinkCell = 64.0f;
+
+struct LinkCell
+{
+    int mapId = 0;
+    int x = 0;
+    int y = 0;
+    int z = 0;
+    bool operator==(const LinkCell& other) const
+    {
+        return mapId == other.mapId && x == other.x && y == other.y && z == other.z;
+    }
+};
+
+struct LinkCellHash
+{
+    size_t operator()(const LinkCell& cell) const
+    {
+        size_t value = static_cast<size_t>(cell.mapId);
+        value ^= static_cast<size_t>(cell.x) * 0x9E3779B1u;
+        value ^= static_cast<size_t>(cell.y) * 0x85EBCA77u;
+        value ^= static_cast<size_t>(cell.z) * 0xC2B2AE3Du;
+        return value;
+    }
+};
+
+struct LinkGrid
+{
+    const MapLight* data = nullptr;
+    uint32_t count = 0;
+    std::unordered_map<LinkCell, std::vector<uint32_t>, LinkCellHash> cells;
+};
+
+int CellCoord(float value)
+{
+    return static_cast<int>(std::floor(value / kLinkCell));
+}
+
+LinkGrid& TorchGrid()
+{
+    static LinkGrid grid;
+    return grid;
+}
+
+void ResetTorchGrid()
+{
+    LinkGrid& grid = TorchGrid();
+    grid.data = nullptr;
+    grid.count = 0;
+    grid.cells.clear();
+}
+
+void EnsureTorchGrid(const MapLightSet& lights)
+{
+    LinkGrid& grid = TorchGrid();
+    const MapLight* data = lights.lights.empty() ? nullptr : lights.lights.data();
+    const auto count = static_cast<uint32_t>(lights.lights.size());
+    if (grid.data == data && grid.count == count)
+        return;
+    grid.cells.clear();
+    grid.data = data;
+    grid.count = count;
+    for (uint32_t index = 0; index < count; ++index)
+    {
+        const MapLight& light = lights.lights[index];
+        if (!light.torch || !Finite3(light.position))
+            continue;
+        LinkCell cell;
+        cell.mapId = light.mapId;
+        cell.x = CellCoord(light.position[0]);
+        cell.y = CellCoord(light.position[1]);
+        cell.z = CellCoord(light.position[2]);
+        grid.cells[cell].push_back(index);
+    }
+}
+
+struct LinkPick
+{
+    float distanceSq = 0.0f;
+    uint32_t index = 0;
+};
+
+bool CloserPick(const LinkPick& a, const LinkPick& b)
+{
+    if (a.distanceSq != b.distanceSq)
+        return a.distanceSq < b.distanceSq;
+    return a.index < b.index;
+}
+}
+
+uint32_t GatherTorchedFileLinks(const MapLightSet& lights, int mapId, const float camera[3], uint32_t* chosen,
+                                uint32_t capacity)
+{
+    if (chosen == nullptr || capacity == 0 || !Finite3(camera))
+        return 0;
+    EnsureTorchGrid(lights);
+    const float limit = kTorchedLinkSearch * kTorchedLinkSearch;
+    const int cx = CellCoord(camera[0]);
+    const int cy = CellCoord(camera[1]);
+    const int cz = CellCoord(camera[2]);
+    std::vector<LinkPick> picks;
+    const LinkGrid& grid = TorchGrid();
+    for (int dx = -1; dx <= 1; ++dx)
+    {
+        for (int dy = -1; dy <= 1; ++dy)
+        {
+            for (int dz = -1; dz <= 1; ++dz)
+            {
+                LinkCell cell;
+                cell.mapId = mapId;
+                cell.x = cx + dx;
+                cell.y = cy + dy;
+                cell.z = cz + dz;
+                const auto found = grid.cells.find(cell);
+                if (found == grid.cells.end())
+                    continue;
+                for (uint32_t index : found->second)
+                {
+                    if (index >= lights.lights.size())
+                        continue;
+                    const MapLight& light = lights.lights[index];
+                    if (!DuskwoodClientLamp(light, mapId, camera))
+                        continue;
+                    const float ox = light.position[0] - camera[0];
+                    const float oy = light.position[1] - camera[1];
+                    const float oz = light.position[2] - camera[2];
+                    const float distanceSq = ox * ox + oy * oy + oz * oz;
+                    if (distanceSq > limit)
+                        continue;
+                    LinkPick pick;
+                    pick.distanceSq = distanceSq;
+                    pick.index = index;
+                    picks.push_back(pick);
+                }
+            }
+        }
+    }
+    const uint32_t keep = std::min(capacity, std::min(kTorchedLinkCap, static_cast<uint32_t>(picks.size())));
+    std::partial_sort(picks.begin(), picks.begin() + keep, picks.end(), CloserPick);
+    for (uint32_t i = 0; i < keep; ++i)
+        chosen[i] = picks[i].index;
+    return keep;
+}
+
+void ResetTorchedLinkGrid()
+{
+    ResetTorchGrid();
+}
+
+float ClientNodeFogCutoff()
+{
+    const Config& cfg = GlobalConfig().Get();
+    if (!cfg.torchedFileLights)
+        return 0.0f;
+    const float span = std::isfinite(cfg.torchedFileReach) && cfg.torchedFileReach > 0.0f ? cfg.torchedFileReach : 1.0f;
+    return kTorchedFogChord * span;
 }
 
 void SetClientLightClaims(const uint8_t* claimed, uint32_t count)

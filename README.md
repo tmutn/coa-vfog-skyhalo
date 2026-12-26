@@ -26,12 +26,13 @@ wave spectra and foam textures.
   then follow the view: a lamp stays while its ball still meets the view, the nearest of those win, and turning
   does not reshuffle them. Live lights in view keep seats inside those sixteen, so a torch cannot take one of
   the eight.
-  `TorchedFileLights` (on when the key is absent) puts each eligible file lamp in Duskwood, Elwynn Forest,
-  and Stormwind City on that same client list. Stormwind includes the harbor and every district on the city
-  map. Characters and creatures then take the client's four nearest lights, and the fog reads the lamps
-  the way it reads a torch. `TorchedFileIntensity` (1, range 0..4) scales the colour of those client lights.
-  `TorchedFileReach` (1, range 0.25..2) stretches their falloff; 2 reaches about twice as far. Neither changes
-  which four lights a character keeps, and neither changes the light grid. A lamp that is actually linked is
+  `TorchedFileLights` (on when the key is absent) puts the nearest marked file lamps around the camera on
+  that same client list. Characters and creatures then take the client's four nearest lights, and the fog
+  reads those lamps the way it reads a torch, in the lamp's own colour. `TorchedFileIntensity` (1, range 0..4)
+  scales the colour of marked lamps. `TorchedFileReach` (1, range 0.25..2) stretches the fog of every file
+  lamp; 2 reaches about twice as far. At reach 1 a marked lamp fogs for 20 yards and an unmarked lamp keeps
+  its stored reach. Neither slider changes which four lights a character keeps, or the light grid. A lamp
+  that is actually linked is
   left out of the file fog seats, so the fog
   does not add it twice. One that loses the sixteen fog seats still lights characters and the light grid.
   The lamps are unlinked on a map change before the client
@@ -685,9 +686,9 @@ describe every key. In the game, `Ctrl+F7` opens the same settings in a window (
 | `LocalLights`, `LocalLightIntensity` | 1, 1 | Scatter up to sixteen nearby world point lights; intensity 0..8 |
 | `LocalLightPhase` | 0.3 | Henyey–Greenstein g of every point light in the fog, −0.9..0.9 (a calibration) |
 | `MapLights` | 0 | Eight file lamps whose reach covers the camera, then sixteen whose reach still meets the view. Nearest first. Live lights stay in the sixteen. A linked torched file light leaves these seats. Off: only lights the client is running. A missing file leaves those lights alone |
-| `TorchedFileLights` | 1 | File lamps in Duskwood, Elwynn Forest, and Stormwind City join the client's point-light list. Stormwind includes the harbor and every district. Characters and creatures keep that client's four nearest lights, and the fog reads the linked lamps as torches. A map change unlinks them. An absent key stays on |
-| `TorchedFileIntensity` | 1 | Brightness of those client lights, 0..4. 1 keeps the file colour. Characters, creatures, and the fog use it. An absent key is 1 |
-| `TorchedFileReach` | 1 | Falloff stretch of those client lights, 0.25..2. 1 keeps the file falloff. 2 reaches about twice as far. An absent key is 1 |
+| `TorchedFileLights` | 1 | The nearest marked file lamps around you join the client's point-light list. Characters and creatures keep that client's four nearest lights, and the fog reads the linked lamps as torches in the lamp's own colour. Reach still scales every file lamp's fog. A map change unlinks them. An absent key stays on |
+| `TorchedFileIntensity` | 1 | Brightness of marked file lamps, 0..4. 1 keeps the file colour. Characters, creatures, and the fog use it. An absent key is 1 |
+| `TorchedFileReach` | 1 | Falloff stretch of every file lamp, 0.25..2. 1 keeps an unmarked lamp's stored reach and gives a marked lamp a 20 yard fog ball. 2 reaches about twice as far. An absent key is 1 |
 | `ProximityLights` | 8 | How many of those eight radius seats are filled, 0..8. 0 leaves the set empty |
 | `GroundTint` | 0 | Multiplies the scene by the light grid, 0..2. 0 leaves surfaces alone. Characters and creatures already in the scene are brightened too |
 | `GroundCell` | 8 | Grid cell size in yards, 4..16. The grid is 32 cells across. Larger cells are softer |

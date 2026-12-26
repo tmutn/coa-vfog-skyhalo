@@ -13,6 +13,8 @@ constexpr float kMapLightAttenuation0 = 0.0f;
 constexpr float kMapLightAttenuation1 = 0.7f;
 constexpr float kMapLightAttenuation2 = 0.03f;
 constexpr float kMapLightIncumbentScale = 1.25f;
+constexpr float kTorchedFogChord = 20.0f;
+constexpr uint32_t kMapLightTorchFlag = 2u;
 
 struct MapLight
 {
@@ -22,6 +24,7 @@ struct MapLight
     float attenuation[3] = {kMapLightAttenuation0, kMapLightAttenuation1, kMapLightAttenuation2};
     float radius = 0.0f;
     bool interior = false;
+    bool torch = false;
 };
 
 struct MapLightRoomBox
@@ -50,4 +53,6 @@ MapLightSet& GlobalMapLights();
 float MapLightRuntimeRadius(const MapLight& light, const PointLightUpload& upload);
 
 void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLights, const MapLightSet& lights,
-                             const PointLightUpload& upload, MapLightHold& hold, int proximityLights);
+                             const PointLightUpload& upload, MapLightHold& hold, int proximityLights,
+                             bool torchedLights = false, float torchedIntensity = 1.0f, float torchedReach = 1.0f,
+                             float localIntensity = 1.0f);

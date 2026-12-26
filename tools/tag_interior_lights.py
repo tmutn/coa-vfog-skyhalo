@@ -243,12 +243,24 @@ def read_v1(path):
     if len(blob) < 12:
         return None
     magic, version, count = struct.unpack_from("<4sII", blob, 0)
-    if magic != b"VML1" or version != 1 or count > ex.RECORD_CAP or 12 + count * 44 != len(blob):
+    if magic != b"VML1" or count > ex.RECORD_CAP:
         return None
     rows = []
+    if version == 1:
+        if 12 + count * 44 != len(blob):
+            return None
+        for index in range(count):
+            raw = blob[12 + index * 44:12 + (index + 1) * 44]
+            fields = struct.unpack("<i10f", raw) + (0,)
+            rows.append((raw, fields))
+        return rows
+    if version != 2 or len(blob) < 16 + count * 48:
+        return None
     for index in range(count):
-        raw = blob[12 + index * 44:12 + (index + 1) * 44]
-        fields = struct.unpack("<i10f", raw)
+        start = 16 + index * 48
+        raw = blob[start:start + 44]
+        flag = struct.unpack_from("<I", blob, start + 44)[0]
+        fields = struct.unpack("<i10f", raw) + (flag,)
         rows.append((raw, fields))
     return rows
 
@@ -432,15 +444,16 @@ def main(argv=None):
                         elif second is None or distance < second[0]:
                             second = (distance, record)
         limit = MATCH_YARDS * MATCH_YARDS
+        kept = int(fields[11]) & ~1
         if nearest is None or nearest[0] > limit or (second is not None and abs(second[0] - nearest[0]) <= 1.0e-4):
             unmatched += 1
-            flags.append(0)
+            flags.append(kept)
             continue
         if nearest[1][1]:
             interior_rows += 1
-            flags.append(1)
+            flags.append(kept | 1)
         else:
-            flags.append(0)
+            flags.append(kept)
     street_points = {}
     street_origins = [record for record in doodads_by_map.get(0, []) if record[2] == "STORMWIND_STREETLAMP_02.M2"]
     street_nearest = []
@@ -509,7 +522,7 @@ def main(argv=None):
     map0_boxes = boxes_by_map.get(0, [])
     outside_box = 0
     for index, flag in enumerate(flags):
-        if flag == 0 or rows[index][1][0] != 0:
+        if (flag & 1) == 0 or rows[index][1][0] != 0:
             continue
         point = rows[index][1][1:4]
         if not inside_any(map0_boxes, point, BOX_NEAR_YARDS):
@@ -518,7 +531,7 @@ def main(argv=None):
     street_inside = 0
     street_tagged = 0
     for index in street_rows:
-        if flags[index]:
+        if flags[index] & 1:
             street_tagged += 1
         point = rows[index][1][1:4]
         if inside_any(map0_boxes, point, 0.0):
@@ -526,7 +539,7 @@ def main(argv=None):
     print("street lamp rows %d tagged %d inside a room box %d" % (len(street_rows), street_tagged, street_inside))
     mage_hits = 0
     for index, flag in enumerate(flags):
-        if flag == 0 or rows[index][1][0] != 0:
+        if (flag & 1) == 0 or rows[index][1][0] != 0:
             continue
         point = rows[index][1][1:4]
         if inside_any(mage_by_map.get(0, []), point, BOX_NEAR_YARDS):

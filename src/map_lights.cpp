@@ -134,18 +134,56 @@ void KeepLiveLightsInView(LocalLightInputs& lights, const FrameInputs& frame)
     lights.mapLightCount = 0;
 }
 
-void AppendMapLight(LocalLightInputs& lights, const MapLight& source, uint32_t index, float radius,
-                    const PointLightUpload& upload)
+struct FileFog
+{
+    float radius = 0.0f;
+    float color[3] = {};
+    float attenuation[3] = {};
+    PointLightUpload upload;
+};
+
+float TorchedSpan(float reach)
+{
+    return std::isfinite(reach) && reach > 0.0f ? reach : 1.0f;
+}
+
+FileFog ShadeFileFog(const MapLight& source, const PointLightUpload& mapUpload, bool torchedLights,
+                     float torchedIntensity, float torchedReach, float localIntensity)
+{
+    FileFog fog;
+    fog.upload = mapUpload;
+    std::memcpy(fog.color, source.color, sizeof(fog.color));
+    std::memcpy(fog.attenuation, source.attenuation, sizeof(fog.attenuation));
+    const float span = TorchedSpan(torchedReach);
+    if (!torchedLights)
+    {
+        fog.radius = MapLightRuntimeRadius(source, mapUpload);
+        return fog;
+    }
+    if (source.torch)
+    {
+        TorchedFileShading(source.color, source.attenuation, torchedIntensity, span, fog.color, fog.attenuation);
+        fog.upload.intensity = std::isfinite(localIntensity) && localIntensity > 0.0f ? localIntensity : 0.0f;
+        fog.radius = kTorchedFogChord * span;
+        return fog;
+    }
+    float kept[3];
+    TorchedFileShading(source.color, source.attenuation, 1.0f, span, kept, fog.attenuation);
+    fog.radius = MapLightRuntimeRadius(source, mapUpload) * span;
+    return fog;
+}
+
+void AppendMapLight(LocalLightInputs& lights, const MapLight& source, uint32_t index, const FileFog& fog)
 {
     if (lights.pointLightCount >= kMaxLocalPointLights)
         return;
     LocalPointLight& light = lights.pointLights[lights.pointLightCount];
     light = {};
     std::memcpy(light.position, source.position, sizeof(light.position));
-    std::memcpy(light.color, source.color, sizeof(light.color));
-    std::memcpy(light.attenuation, source.attenuation, sizeof(light.attenuation));
-    engine::UploadedPointLightColor(light.color, upload, light.uploadedColor);
-    light.cutoff = radius;
+    std::memcpy(light.color, fog.color, sizeof(light.color));
+    std::memcpy(light.attenuation, fog.attenuation, sizeof(light.attenuation));
+    engine::UploadedPointLightColor(light.color, fog.upload, light.uploadedColor);
+    light.cutoff = fog.radius;
     light.enabled = 1;
     light.nativeId = index;
     ++lights.pointLightCount;
@@ -153,7 +191,8 @@ void AppendMapLight(LocalLightInputs& lights, const MapLight& source, uint32_t i
 }
 
 void PublishChosen(LocalLightInputs& lights, const std::vector<Candidate>& chosen, const MapLightSet& file,
-                   const PointLightUpload& upload, MapLightHold& hold)
+                   const PointLightUpload& upload, MapLightHold& hold, bool torchedLights, float torchedIntensity,
+                   float torchedReach, float localIntensity)
 {
     hold.count = 0;
     for (const Candidate& candidate : chosen)
@@ -161,16 +200,21 @@ void PublishChosen(LocalLightInputs& lights, const std::vector<Candidate>& chose
         if (hold.count >= kMaxLocalPointLights || lights.pointLightCount >= kMaxLocalPointLights)
             break;
         hold.index[hold.count++] = candidate.index;
-        AppendMapLight(lights, file.lights[candidate.index], candidate.index, candidate.radius, upload);
+        const MapLight& source = file.lights[candidate.index];
+        const FileFog fog =
+            ShadeFileFog(source, upload, torchedLights, torchedIntensity, torchedReach, localIntensity);
+        AppendMapLight(lights, source, candidate.index, fog);
     }
 }
 
 void ChooseMapLights(LocalLightInputs& lights, const std::vector<Candidate>& candidates, uint32_t spare,
-                     const MapLightSet& file, const PointLightUpload& upload, MapLightHold& hold)
+                     const MapLightSet& file, const PointLightUpload& upload, MapLightHold& hold, bool torchedLights,
+                     float torchedIntensity, float torchedReach, float localIntensity)
 {
     if (candidates.size() <= spare)
     {
-        PublishChosen(lights, candidates, file, upload, hold);
+        PublishChosen(lights, candidates, file, upload, hold, torchedLights, torchedIntensity, torchedReach,
+                      localIntensity);
         return;
     }
 
@@ -216,7 +260,7 @@ void ChooseMapLights(LocalLightInputs& lights, const std::vector<Candidate>& can
         chosen[static_cast<size_t>(weakest)] = candidate;
     }
 
-    PublishChosen(lights, chosen, file, upload, hold);
+    PublishChosen(lights, chosen, file, upload, hold, torchedLights, torchedIntensity, torchedReach, localIntensity);
 }
 
 float DistanceSquared(const float* a, const float* b)
@@ -248,6 +292,7 @@ bool RejectMapLights(std::FILE* file, MapLightSet& out, const char* path)
 {
     out.lights.clear();
     out.rooms.clear();
+    ResetTorchedLinkGrid();
     if (file)
         std::fclose(file);
     VF_LOG_ERROR("map lights %s rejected", path);
@@ -268,6 +313,7 @@ void KeepDiskLight(const DiskRecord& disk, uint32_t flags, MapLightSet& out)
     std::memcpy(light.attenuation, disk.attenuation, sizeof(light.attenuation));
     light.radius = std::min(disk.radius, kMapLightRadiusCap);
     light.interior = (flags & kMapLightInteriorFlag) != 0;
+    light.torch = (flags & kMapLightTorchFlag) != 0;
     out.lights.push_back(light);
 }
 }
@@ -335,6 +381,7 @@ bool LoadMapLights(const std::string& path, MapLightSet& out)
         out.rooms.push_back(box);
     }
     std::fclose(file);
+    ResetTorchedLinkGrid();
     VF_LOG_INFO("map lights: %u records, %u rooms from %s", static_cast<unsigned>(out.lights.size()),
                 static_cast<unsigned>(out.rooms.size()), path.c_str());
     return true;
@@ -359,7 +406,8 @@ float MapLightRuntimeRadius(const MapLight& light, const PointLightUpload& uploa
 }
 
 void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLights, const MapLightSet& lights,
-                             const PointLightUpload& upload, MapLightHold& hold, int proximityLights)
+                             const PointLightUpload& upload, MapLightHold& hold, int proximityLights,
+                             bool torchedLights, float torchedIntensity, float torchedReach, float localIntensity)
 {
     if (!localLights)
     {
@@ -410,16 +458,17 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
             continue;
         if (ClientLightClaimed(index))
             continue;
-        const float radius = MapLightRuntimeRadius(source, upload);
-        if (!(radius > 0.0f))
+        const FileFog fog =
+            ShadeFileFog(source, upload, torchedLights, torchedIntensity, torchedReach, localIntensity);
+        if (!(fog.radius > 0.0f))
             continue;
         const float distanceSq = DistanceSquared(source.position, frame.camPos);
-        if (distanceSq > radius * radius)
+        if (distanceSq > fog.radius * fog.radius)
             continue;
         ProximityLamp lamp;
         lamp.index = index;
         lamp.distanceSq = distanceSq;
-        lamp.radius = radius;
+        lamp.radius = fog.radius;
         covering.push_back(lamp);
     }
     std::sort(covering.begin(), covering.end(), CloserLamp);
@@ -446,7 +495,9 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
         const MapLight& source = lights.lights[index];
         if (source.mapId < 0 || source.mapId != frame.mapId)
             continue;
-        const float radius = MapLightRuntimeRadius(source, upload);
+        const FileFog fog =
+            ShadeFileFog(source, upload, torchedLights, torchedIntensity, torchedReach, localIntensity);
+        const float radius = fog.radius;
         if (!(radius > 0.0f))
             continue;
         float view[3];
@@ -464,7 +515,13 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
     const uint32_t spare = frame.localLights.pointLightCount < kMaxLivePointLights
                                ? kMaxLivePointLights - frame.localLights.pointLightCount
                                : 0;
-    ChooseMapLights(frame.localLights, candidates, spare, lights, upload, hold);
+    ChooseMapLights(frame.localLights, candidates, spare, lights, upload, hold, torchedLights, torchedIntensity,
+                    torchedReach, localIntensity);
     for (const ProximityLamp& lamp : covering)
-        AppendMapLight(frame.localLights, lights.lights[lamp.index], lamp.index, lamp.radius, upload);
+    {
+        const MapLight& source = lights.lights[lamp.index];
+        const FileFog fog =
+            ShadeFileFog(source, upload, torchedLights, torchedIntensity, torchedReach, localIntensity);
+        AppendMapLight(frame.localLights, source, lamp.index, fog);
+    }
 }
