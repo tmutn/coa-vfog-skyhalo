@@ -206,14 +206,20 @@ float IntervalScattering(LocalLight light, float3 attenuation, float2 interval, 
 {
     if (SkipDistantStep(distant, oddStep, light.chord.x, interval.x))
         return 0;
+    if (distant)
+    {
+        float along = 0.5 * (interval.x + interval.y);
+        return LightSampleScattering(light, attenuation, ray.viewDirection, along,
+                                     SampleDensity(ray, along, layerMask, densityScales), 0) *
+               (interval.y - interval.x);
+    }
     float quadrature = 0;
     [loop] for (int sample = 0; sample < 2; ++sample)
     {
-        float fraction = distant ? 0.5 : QuadratureFraction(sample);
-        float distanceAlongRay = lerp(interval.x, interval.y, fraction);
+        float distanceAlongRay = lerp(interval.x, interval.y, QuadratureFraction(sample));
         quadrature += LightSampleScattering(light, attenuation, ray.viewDirection, distanceAlongRay,
                                             SampleDensity(ray, distanceAlongRay, layerMask, densityScales),
-                                            distant ? 0 : LocalLightPhaseG());
+                                            LocalLightPhaseG());
     }
     return 0.5 * quadrature * (interval.y - interval.x);
 }
@@ -266,29 +272,31 @@ float3 WholeStepLightScattering(ChordCoverage coverage, float4 stepLayers, float
         else
             atSecond = density;
     }
-    float atMiddle = SampleDensity(ray, 0.5 * (step.x + step.y), stepLayers, densityScales);
     float3 scattering = 0;
     [loop] for (int index = coverage.firstLight; index < coverage.lightEnd; ++index)
     {
         LocalLight light = LoadLocalLight(index, ray.viewDirection);
-        [branch] if (ChordCoversStep(light.chord, step))
+        if (!ChordCoversStep(light.chord, step))
+            continue;
+        float4 texel = LocalLightParameter(index * 3 + 1);
+        bool distant = texel.a > 0.5;
+        if (SkipDistantStep(distant, oddStep, light.chord.x, step.x))
+            continue;
+        float3 attenuation = LocalLightAttenuation(index);
+        if (distant)
         {
-            float4 texel = LocalLightParameter(index * 3 + 1);
-            bool distant = texel.a > 0.5;
-            [branch] if (!SkipDistantStep(distant, oddStep, light.chord.x, step.x))
-            {
-                float3 attenuation = LocalLightAttenuation(index);
-                float distance0 = distant ? 0.5 * (step.x + step.y) : first;
-                float distance1 = distant ? 0.5 * (step.x + step.y) : second;
-                float density0 = distant ? atMiddle : atFirst;
-                float density1 = distant ? atMiddle : atSecond;
-                float phaseG = distant ? 0 : LocalLightPhaseG();
-                scattering += texel.rgb *
-                              (LightSampleScattering(light, attenuation, ray.viewDirection, distance0, density0,
-                                                     phaseG) +
-                               LightSampleScattering(light, attenuation, ray.viewDirection, distance1, density1,
-                                                     phaseG));
-            }
+            float along = 0.5 * (step.x + step.y);
+            float density = SampleDensity(ray, along, stepLayers, densityScales);
+            scattering += texel.rgb * 2 *
+                          LightSampleScattering(light, attenuation, ray.viewDirection, along, density, 0);
+        }
+        else
+        {
+            scattering += texel.rgb *
+                          (LightSampleScattering(light, attenuation, ray.viewDirection, first, atFirst,
+                                                 LocalLightPhaseG()) +
+                           LightSampleScattering(light, attenuation, ray.viewDirection, second, atSecond,
+                                                 LocalLightPhaseG()));
         }
     }
     return 0.5 * (step.y - step.x) * scattering;

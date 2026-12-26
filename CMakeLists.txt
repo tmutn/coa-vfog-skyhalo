@@ -39,9 +39,13 @@ function(vf_shader name source profile)
         set(includes ${VF_INCLUDES})
     endif()
     set(out ${SHADER_OUT}/${name}.h)
+    set(flow_flags)
+    if(name MATCHES "_lit_")
+        set(flow_flags /Gfp)
+    endif()
     add_custom_command(
         OUTPUT ${out}
-        COMMAND "${FXC}" /nologo /O3 /T ${profile} /E main /Vn g_${name} ${ARGN}
+        COMMAND "${FXC}" /nologo /O3 ${flow_flags} /T ${profile} /E main /Vn g_${name} ${ARGN}
                 /Fh ${out} /Fc ${SHADER_OUT}/${name}.asm ${SHADER_DIR}/${source}
         DEPENDS ${SHADER_DIR}/${source} ${includes}
         COMMENT "fxc ${name}"
