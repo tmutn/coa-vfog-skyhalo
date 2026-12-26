@@ -56,7 +56,7 @@ bool DistantMarch(int light)
 
 bool SkipDistantStep(bool distant, int stepIndex, float chordStart, float stepStart)
 {
-    return distant && (stepIndex & 1) != 0 && chordStart < stepStart;
+    return distant && frac(stepIndex * 0.5) > 0.0 && chordStart < stepStart;
 }
 
 float3 LocalLightAttenuation(int light)
