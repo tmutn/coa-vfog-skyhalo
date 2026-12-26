@@ -95,6 +95,7 @@ private:
     void Advect(float dt);
     void Decay(float dt, float rate);
     void Push(float x, float y, float vx, float vy, float radius, float stir, float dt, float scale);
+    void CarveSheet(float x, float y, float vx, float vy, float radius, float stir, float dt, float scale);
     void ClampWakes();
     void NoteLanding(const GroundMistDrive& drive);
     void ApplyBurst(float dt);
@@ -105,8 +106,22 @@ private:
                        const std::vector<float>& floors);
     bool SeaAt(int ix, int iy, float& sea) const;
 
+    struct StirMark
+    {
+        float x = 0.0f;
+        float y = 0.0f;
+        float vx = 0.0f;
+        float vy = 0.0f;
+        float radius = 0.0f;
+        float stir = 0.0f;
+        float dt = 0.0f;
+        float scale = 0.0f;
+    };
+
     Grid m_grid[2];
     int m_front = 0;
+    StirMark m_marks[1 + kMaxGroundMistMovers] = {};
+    int m_markCount = 0;
     Track m_track[kMaxGroundMistMovers] = {};
     float m_originX = 0.0f;
     float m_originY = 0.0f;

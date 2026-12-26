@@ -98,6 +98,7 @@ void CheckGroundMist(const std::wstring& outDir, const std::wstring& shippedIni)
         pushed.Advance(MistDriveAt(0.2f * static_cast<float>(step + 1), 0.0f, 0.05f));
     const float dent = pushed.WakeAt(0.8f, 0.0f);
     Check(dent < -0.15f, "a moving player dents the ground mist");
+    Check(std::fabs(dent + 0.727804f) < 1.0e-6f, "the locked eight-step dent stays -0.727804");
 
     pushed.Advance(MistDriveAt(30.0f, 0.0f, 0.05f));
     Check(pushed.WakeAt(0.8f, 0.0f) < dent * 0.5f, "scrolling keeps a wake on its world cell");
@@ -381,6 +382,14 @@ void CheckGroundMist(const std::wstring& outDir, const std::wstring& shippedIni)
         walked.Advance(MistDriveAt(patchX + 0.4f * static_cast<float>(step + 1), patchY, 0.05f));
     Check(walked.SheetAt(patchX + 1.0f, patchY) < beforeWalk * 0.55f,
           "a moving player clears the sheet under the path");
+    Check(walked.SheetAt(patchX + 1.0f, patchY) < 0.05f, "the walked sheet stays below the old same-frame refill");
+    const float endX = patchX + 4.0f;
+    Check(walked.SheetAt(endX, patchY) == 0.0f, "the cell under the last step uploads an empty sheet");
+    GroundMistField centered;
+    centered.Advance(MistDriveAt(39.0f, 41.0f, 0.05f));
+    centered.Advance(MistDriveAt(41.0f, 41.0f, 0.05f));
+    Check(centered.SheetAt(41.0f, 41.0f) == 0.0f && std::fabs(centered.WakeAt(41.0f, 41.0f)) < 1.0e-6f,
+          "a body on a cell center clears that sheet cell and leaves its wake alone");
     GroundMistField jumpedSheet;
     GroundMistDrive fall = MistDriveAt(patchX, patchY, 0.05f);
     fall.playerHasZ = true;

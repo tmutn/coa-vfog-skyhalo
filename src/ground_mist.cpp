@@ -18,7 +18,6 @@ constexpr float kSheetSpeed = 6.0f;
 constexpr float kWave = 6.0f;
 constexpr float kSheetDrag = 1.2f;
 constexpr float kSheetRefill = 0.25f;
-constexpr float kSheetBlur = 0.08f;
 constexpr float kLandSpeed = 3.0f;
 constexpr float kLandMaxDrop = 12.0f;
 constexpr float kBurstLife = 0.6f;
@@ -157,6 +156,7 @@ void GroundMistField::Reset()
     m_prevZ = 0.0f;
     m_prevVz = 0.0f;
     m_active = false;
+    m_markCount = 0;
     m_originX = 0.0f;
     m_originY = 0.0f;
     for (Track& track : m_track)
@@ -328,6 +328,19 @@ void GroundMistField::Push(float x, float y, float vx, float vy, float radius, f
     const float speed = std::sqrt(vx * vx + vy * vy);
     if (!std::isfinite(speed) || !(speed >= kMinSpeed) || !(dt > 0.0f) || !(radius > 0.0f) || !(stir > 0.0f))
         return;
+    if (m_markCount < 1 + kMaxGroundMistMovers)
+    {
+        StirMark& mark = m_marks[m_markCount];
+        mark.x = x;
+        mark.y = y;
+        mark.vx = vx;
+        mark.vy = vy;
+        mark.radius = radius;
+        mark.stir = stir;
+        mark.dt = dt;
+        mark.scale = scale;
+        m_markCount += 1;
+    }
     const float push = std::min(speed / kFullSpeed, 1.0f) * stir * scale;
     const float mx = vx / speed;
     const float my = vy / speed;
@@ -363,11 +376,6 @@ void GroundMistField::Push(float x, float y, float vx, float vy, float radius, f
                 cellVx *= inv;
                 cellVy *= inv;
             }
-            float& fog = grid.fog[index];
-            const float cover = (ix == cx && iy == cy) ? 1.0f : fall;
-            fog *= (1.0f - cover);
-            if (fog < 0.0f)
-                fog = 0.0f;
             const float ox = dx / dist;
             const float oy = dy / dist;
             float& sheetVx = grid.sx[index];
@@ -376,6 +384,44 @@ void GroundMistField::Push(float x, float y, float vx, float vy, float radius, f
             sheetVx += (mx * 0.65f + ox * 0.35f) * shove;
             sheetVy += (my * 0.65f + oy * 0.35f) * shove;
             CapSpeed(sheetVx, sheetVy, kSheetSpeed);
+        }
+    }
+}
+
+void GroundMistField::CarveSheet(float x, float y, float vx, float vy, float radius, float stir, float dt, float scale)
+{
+    const float speed = std::sqrt(vx * vx + vy * vy);
+    if (!std::isfinite(speed) || !std::isfinite(scale) || !(speed >= kMinSpeed) || !(dt > 0.0f) || !(radius > 0.0f) ||
+        !(stir > 0.0f))
+        return;
+    const int reach = static_cast<int>(std::ceil(radius / kGroundMistTexel)) + 1;
+    const int cx = static_cast<int>(std::floor((x - m_originX) / kGroundMistTexel));
+    const int cy = static_cast<int>(std::floor((y - m_originY) / kGroundMistTexel));
+    Grid& grid = m_grid[m_front];
+    for (int iy = cy - reach; iy <= cy + reach; ++iy)
+    {
+        for (int ix = cx - reach; ix <= cx + reach; ++ix)
+        {
+            if (ix < 0 || iy < 0 || ix >= kGrid || iy >= kGrid)
+                continue;
+            const float wx = m_originX + (static_cast<float>(ix) + 0.5f) * kGroundMistTexel;
+            const float wy = m_originY + (static_cast<float>(iy) + 0.5f) * kGroundMistTexel;
+            const float dx = wx - x;
+            const float dy = wy - y;
+            const float dist = std::sqrt(dx * dx + dy * dy);
+            if (!(dist < radius))
+                continue;
+            float& fog = grid.fog[static_cast<size_t>(CellIndex(ix, iy))];
+            if (dist < 1.0e-3f)
+            {
+                fog = 0.0f;
+                continue;
+            }
+            const float fall = 1.0f - dist / radius;
+            const float cover = (ix == cx && iy == cy) ? 1.0f : fall;
+            fog *= (1.0f - cover);
+            if (fog < 0.0f)
+                fog = 0.0f;
         }
     }
 }
@@ -458,6 +504,7 @@ void GroundMistField::StirPlayer(const GroundMistDrive& drive, float dt)
 
 bool GroundMistField::Advance(const GroundMistDrive& drive)
 {
+    m_markCount = 0;
     const bool run = drive.enabled && drive.inZone && !drive.inLiquid && drive.interior < 1.0f &&
                      std::isfinite(drive.strength) && drive.strength > 0.0f && std::isfinite(drive.playerX) &&
                      std::isfinite(drive.playerY);
@@ -504,6 +551,14 @@ bool GroundMistField::Advance(const GroundMistDrive& drive)
     ClampWakes();
     NoteLanding(drive);
     SettleSheet(dt);
+    const int carved = m_markCount;
+    for (int mark = 0; mark < carved; ++mark)
+    {
+        const StirMark& stirred = m_marks[mark];
+        CarveSheet(stirred.x, stirred.y, stirred.vx, stirred.vy, stirred.radius, stirred.stir, stirred.dt,
+                   stirred.scale);
+    }
+    m_markCount = 0;
     ApplyBurst(dt);
     m_active = true;
     return true;
@@ -640,8 +695,6 @@ void GroundMistField::SettleSheet(float dt)
             CapSpeed(vx, vy, kSheetSpeed);
             float fog = src.fog[index];
             fog -= fog * div * dt;
-            const float around = (left + right + down + up) * 0.25f;
-            fog += (around - fog) * kSheetBlur;
             const float wx = m_originX + (static_cast<float>(x) + 0.5f) * kGroundMistTexel;
             const float wy = m_originY + (static_cast<float>(y) + 0.5f) * kGroundMistTexel;
             const float rest = GroundMistPatch(wx, wy);
