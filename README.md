@@ -21,20 +21,20 @@ wave spectra and foam textures.
 - **Local lights**: up to sixteen nearby native point lights scatter into the medium with the client's constant,
   linear and quadratic attenuation. Light/ray intersections preserve small light volumes between march samples.
   Every light scatters with one shared phase (`LocalLightPhase`), and one brighter than 1 keeps its intensity.
-  `MapLights` (off by default) adds file lamps from `maplights.bin` on top of those sixteen. Eight seats go
-  first to the file lamps whose own reach, capped at 40, covers the camera, nearest first. Sixteen more seats
-  then follow the view: a lamp stays while its ball still meets the view, the nearest of those win, and turning
-  does not reshuffle them. Live lights in view keep seats inside those sixteen, so a torch cannot take one of
-  the eight.
-  `TorchedFileLights` (on when the key is absent) puts the nearest marked file lamps around the camera on
-  that same client list. Characters and creatures then take the client's four nearest lights, and the fog
-  reads those lamps the way it reads a torch, in the lamp's own colour. `TorchedFileIntensity` (1, range 0..4)
-  scales the colour of marked lamps. `TorchedFileReach` (1, range 0.25..2) stretches the fog of every file
-  lamp; 2 reaches about twice as far. At reach 1 a marked lamp fogs for 20 yards and an unmarked lamp keeps
-  its stored reach. Neither slider changes which four lights a character keeps, or the light grid. A lamp
-  that is actually linked is
-  left out of the file fog seats, so the fog
-  does not add it twice. One that loses the sixteen fog seats still lights characters and the light grid.
+  `FileLights` (off by default) adds file lamps from `maplights.bin` on top of those sixteen and links the
+  marked ones onto the client list. Eight seats go first to the file lamps whose own reach, capped at 40,
+  covers the camera, nearest first. Sixteen more seats then follow the view: a lamp stays while its ball
+  still meets the view, the nearest of those win, and turning does not reshuffle them. Live lights in view
+  keep seats inside those sixteen, so a torch cannot take one of the eight. Marked lamps are the glow, flame,
+  and lantern rows. Up to 48 of them within 60 yards join the client's point-light list. Characters and
+  creatures then take the client's four nearest lights. `FileLightIntensity` (1, range 0..4) scales every file
+  lamp. A marked lamp is multiplied by `FileLightEqualize` (1.52, range 0..8, ini only) first, which lifts the
+  median stored glow colour to the median authored colour. Unmarked rows already store a model light colour,
+  skip that scale, and stay off the client list. `TorchedFileReach` (1, range 0.25..2) stretches the fog of
+  every file lamp; 2 reaches about twice as far. At reach 1 a marked lamp fogs for 20 yards and an unmarked
+  lamp keeps its stored reach. The intensity and the reach do not change which four lights a character keeps,
+  or the light grid. A lamp that is linked is left out of the file fog seats, so the fog does not add it twice.
+  One that loses the sixteen fog seats still lights characters and the light grid.
   The lamps are unlinked on a map change before the client
   frees the list. Cobbles and building walls stay on their baked colour and on the grid. A
   seated light is still a sphere: walls do not block it. The file holds authored M2 point lights plus one light
@@ -44,7 +44,7 @@ wave spectra and foam textures.
   Cobbles, walls, terrain, and characters already in that scene pick up the colour of the lamps nearby. Each
   cell is the sum of those lamp colours, wide and nearly flat, clamped so a row of posts does not go white.
   The grid does not read the fog seats, does not cast shadows, and does not use the torch falloff.
-  `MapLightIntensity` does not scale it.
+  `FileLightIntensity` does not scale it.
 - **Interior transitions**: the camera's native WMO blend reduces outdoor layers and sunlight while preserving
   the interior's native fog colour and range.
 - **Authored noise**: drifting fog banks where the Classic layers carry the modern client's noise, mostly in
@@ -685,9 +685,9 @@ describe every key. In the game, `Ctrl+F7` opens the same settings in a window (
 | `ClassicPhase` | 0 | Classic sun and moon scattering: 0 phase peaks at 1 toward the light, 1 energy-normalised |
 | `LocalLights`, `LocalLightIntensity` | 1, 1 | Scatter up to sixteen nearby world point lights; intensity 0..8 |
 | `LocalLightPhase` | 0.3 | Henyey–Greenstein g of every point light in the fog, −0.9..0.9 (a calibration) |
-| `MapLights` | 0 | Eight file lamps whose reach covers the camera, then sixteen whose reach still meets the view. Nearest first. Live lights stay in the sixteen. A linked torched file light leaves these seats. Off: only lights the client is running. A missing file leaves those lights alone |
-| `TorchedFileLights` | 1 | The nearest marked file lamps around you join the client's point-light list. Characters and creatures keep that client's four nearest lights, and the fog reads the linked lamps as torches in the lamp's own colour. Reach still scales every file lamp's fog. A map change unlinks them. An absent key stays on |
-| `TorchedFileIntensity` | 1 | Brightness of marked file lamps, 0..4. 1 keeps the file colour. Characters, creatures, and the fog use it. An absent key is 1 |
+| `FileLights` | 0 | File lamps from maplights.bin. Eight whose reach covers the camera, then sixteen whose reach still meets the view. Nearest first. Live lights stay in the sixteen. Marked lamps within 60 yards also join the client list, up to 48, and leave the file fog seats. Off: no file fog seats and no client links. An absent key follows MapLights, which stays off when absent. A missing file leaves the lights the client is running alone |
+| `FileLightIntensity` | 1 | Brightness of every file lamp, 0..4. A marked lamp is scaled by FileLightEqualize first. Characters, creatures, and that lamp's fog use the product; LocalLightIntensity scales the fog again. An unmarked lamp uses this alone. An absent key follows TorchedFileIntensity, then MapLightIntensity, then 1 |
+| `FileLightEqualize` | 1.52 | Colour scale on marked file lamps only, 0..8. 1.52 lifts the median stored glow colour to the median authored colour. It is not a window slider. An absent key is 1.52 |
 | `TorchedFileReach` | 1 | Falloff stretch of every file lamp, 0.25..2. 1 keeps an unmarked lamp's stored reach and gives a marked lamp a 20 yard fog ball. 2 reaches about twice as far. An absent key is 1 |
 | `ProximityLights` | 8 | How many of those eight radius seats are filled, 0..8. 0 leaves the set empty |
 | `GroundTint` | 0 | Multiplies the scene by the light grid, 0..2. 0 leaves surfaces alone. Characters and creatures already in the scene are brightened too |

@@ -263,7 +263,7 @@ void CheckGroundTint(const std::wstring& outDir, const std::wstring& shippedIni)
                                                     brightUpload);
     Check(brightCount == 1 && unitCount == 1 && gathered[0].color[0] == unitSample.color[0] &&
               gathered[0].radius == unitSample.radius && gathered[0].radius == kMapLightRadiusCap,
-          "MapLightIntensity does not change a grid cell's colour or reach");
+          "file light intensity does not change a grid cell's colour or reach");
     LocalPointLight live = {};
     live.position[0] = 6.0f;
     live.color[0] = 0.25f;

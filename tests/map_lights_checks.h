@@ -192,39 +192,57 @@ void SelectNear(FrameInputs& frame, bool mapLights, const MapLightSet& lights, M
 
 void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
 {
-    Check(!Config().mapLights && Config().mapLightIntensity == 1.0f, "map lights default off at intensity 1");
+    Check(!Config().fileLights && Config().fileLightIntensity == 1.0f && Config().fileLightEqualize == 1.52f,
+          "file lights default off at intensity 1 and equalize 1.52");
     const std::string shippedText = ReadText(shippedIni);
-    Check(shippedText.find("MapLights=0") != std::string::npos &&
-              shippedText.find("MapLightIntensity=1") != std::string::npos,
-          "the shipped ini documents MapLights=0 and MapLightIntensity=1");
+    Check(shippedText.find("FileLights=0") != std::string::npos &&
+              shippedText.find("FileLightIntensity=1") != std::string::npos &&
+              shippedText.find("FileLightEqualize=1.52") != std::string::npos,
+          "the shipped ini documents FileLights=0, FileLightIntensity=1 and FileLightEqualize=1.52");
 
     const std::wstring mapIni = FullPath(outDir + L"\\map-lights.ini");
     Check(CopyFileW(shippedIni.c_str(), mapIni.c_str(), FALSE) != FALSE, "shipped CoAVolFog.ini copied for map lights");
     ConfigStore documented;
     documented.Load(NarrowPath(mapIni));
-    Check(!documented.Get().mapLights, "MapLights=0 stays off");
-    WritePrivateProfileStringW(L"CoAVolFog", L"MapLights", nullptr, mapIni.c_str());
+    Check(!documented.Get().fileLights && documented.Get().fileLightIntensity == 1.0f &&
+              documented.Get().fileLightEqualize == 1.52f,
+          "FileLights=0 stays off at intensity 1 and equalize 1.52");
+    WritePrivateProfileStringW(L"CoAVolFog", L"FileLights", nullptr, mapIni.c_str());
     documented.Load(NarrowPath(mapIni));
-    Check(!documented.Get().mapLights, "an absent MapLights key stays off");
+    Check(!documented.Get().fileLights, "an absent FileLights key stays off when MapLights is also absent");
     WritePrivateProfileStringW(L"CoAVolFog", L"MapLights", L"2", mapIni.c_str());
     documented.Load(NarrowPath(mapIni));
-    Check(documented.Get().mapLights, "MapLights=2 clamps on");
-    Check(documented.Get().mapLightIntensity == 1.0f, "MapLightIntensity=1 stays 1");
-    WritePrivateProfileStringW(L"CoAVolFog", L"MapLightIntensity", nullptr, mapIni.c_str());
+    Check(documented.Get().fileLights, "an absent FileLights key follows MapLights, and 2 clamps on");
+    WritePrivateProfileStringW(L"CoAVolFog", L"FileLights", L"0", mapIni.c_str());
     documented.Load(NarrowPath(mapIni));
-    Check(documented.Get().mapLightIntensity == 1.0f, "an absent MapLightIntensity key stays 1");
-    WritePrivateProfileStringW(L"CoAVolFog", L"MapLightIntensity", L"9", mapIni.c_str());
+    Check(!documented.Get().fileLights, "FileLights=0 stays off while MapLights=2 is still present");
+    WritePrivateProfileStringW(L"CoAVolFog", L"FileLightIntensity", nullptr, mapIni.c_str());
+    WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileIntensity", L"2", mapIni.c_str());
     documented.Load(NarrowPath(mapIni));
-    Check(documented.Get().mapLightIntensity == 4.0f, "MapLightIntensity=9 clamps to 4");
+    Check(documented.Get().fileLightIntensity == 2.0f, "an absent FileLightIntensity key follows TorchedFileIntensity");
+    WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileIntensity", nullptr, mapIni.c_str());
+    WritePrivateProfileStringW(L"CoAVolFog", L"MapLightIntensity", L"3", mapIni.c_str());
+    documented.Load(NarrowPath(mapIni));
+    Check(documented.Get().fileLightIntensity == 3.0f,
+          "with FileLightIntensity and TorchedFileIntensity absent, MapLightIntensity is used");
+    WritePrivateProfileStringW(L"CoAVolFog", L"FileLightIntensity", L"9", mapIni.c_str());
+    documented.Load(NarrowPath(mapIni));
+    Check(documented.Get().fileLightIntensity == 4.0f, "FileLightIntensity=9 clamps to 4");
+    WritePrivateProfileStringW(L"CoAVolFog", L"FileLightEqualize", L"9", mapIni.c_str());
+    documented.Load(NarrowPath(mapIni));
+    Check(documented.Get().fileLightEqualize == 8.0f, "FileLightEqualize=9 clamps to 8");
+    WritePrivateProfileStringW(L"CoAVolFog", L"FileLightEqualize", nullptr, mapIni.c_str());
+    documented.Load(NarrowPath(mapIni));
+    Check(documented.Get().fileLightEqualize == 1.52f, "an absent FileLightEqualize key stays 1.52");
     Config off;
     Config on = off;
-    on.mapLights = true;
-    Check(!SameFogSettings(off, on) && SettingChanges(off, on) == "MapLights 0 -> 1",
-          "map lights discard fog history and log MapLights 0 -> 1");
+    on.fileLights = true;
+    Check(!SameFogSettings(off, on) && SettingChanges(off, on) == "FileLights 0 -> 1",
+          "file lights discard fog history and log FileLights 0 -> 1");
     Config brighter;
-    brighter.mapLightIntensity = 2.0f;
-    Check(!SameFogSettings(Config(), brighter) && SettingChanges(Config(), brighter) == "MapLightIntensity 1 -> 2",
-          "MapLightIntensity defaults to 1, discards fog history and logs its change");
+    brighter.fileLightIntensity = 2.0f;
+    Check(!SameFogSettings(Config(), brighter) && SettingChanges(Config(), brighter) == "FileLightIntensity 1 -> 2",
+          "FileLightIntensity defaults to 1, discards fog history and logs its change");
 
     const std::string missingPath = NarrowPath(FullPath(outDir + L"\\missing-maplights.bin"));
     MapLightSet missing;
@@ -269,20 +287,20 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     Check(dimCutoff > 0.0f && dimCutoff < dim.radius && dimRuntime == dimCutoff,
           "a dim lamp uses PointLightCutoff when that is smaller than the stored radius");
     const float quietReach = MapLightRuntimeRadius(loaded.lights[0], {false, 0.25f});
-    Check(quietReach == runtimeTen, "MapLightIntensity does not change a map lamp's reach");
+    Check(quietReach == runtimeTen, "file light intensity does not change a map lamp's reach");
     MapLightSet scaledSet;
     scaledSet.lights.push_back(MapLamp(0, 0.0f, 0.0f, 800.0f, 10.0f));
     FrameInputs half = MapView(0, 1000.0f);
     FrameInputs full = MapView(0, 1000.0f);
     MapLightHold halfHold;
     MapLightHold fullHold;
-    SelectSharedPointLights(half, true, true, scaledSet, {false, 0.5f}, halfHold, 0);
-    SelectSharedPointLights(full, true, true, scaledSet, {false, 1.0f}, fullHold, 0);
+    SelectSharedPointLights(half, true, true, scaledSet, {false, 4.0f}, halfHold, 0, 0.5f, 1.52f);
+    SelectSharedPointLights(full, true, true, scaledSet, {false, 4.0f}, fullHold, 0, 1.0f, 1.52f);
     Check(half.localLights.mapLightCount == 1 && full.localLights.mapLightCount == 1 &&
               half.localLights.pointLights[0].cutoff == full.localLights.pointLights[0].cutoff &&
               half.localLights.pointLights[0].uploadedColor[0] == 0.5f &&
               full.localLights.pointLights[0].uploadedColor[0] == 1.0f,
-          "MapLightIntensity scales file-lamp colour and leaves its reach alone");
+          "FileLightIntensity scales an unmarked lamp and equalize 1.52 does not");
 
     std::vector<MapDiskRecord> rejected;
     rejected.push_back(MapDisk(0, 0.0f, 0.0f, 1.0f, 10.0f, 1.0f, 0.0f));
@@ -562,7 +580,7 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     SelectMap(flaggedOff, false, indoorLights, offHold);
     Check(flaggedOff.localLights.pointLightCount == 1 && flaggedOff.localLights.mapLightCount == 0 &&
               flaggedOff.localLights.mapRecordCount == 1 && LiveNative(flaggedOff, 5) && offHold.count == 0,
-          "MapLights=0 uploads only the live light that passes the frustum");
+          "FileLights=0 uploads only the live light that passes the frustum");
 
     FrameInputs open = MapView(0, 1000.0f);
     open.glProjection[11] = 0.0f;

@@ -42,13 +42,12 @@ struct Config
     float exposure = 1.0f;
     float classicExposure = 1.0f;
     bool localLights = true;
-    bool mapLights = false;
-    bool torchedFileLights = true;
-    float torchedFileIntensity = 1.0f;
+    bool fileLights = false;
+    float fileLightIntensity = 1.0f;
+    float fileLightEqualize = 1.52f;
     float torchedFileReach = 1.0f;
     float localLightIntensity = 1.0f;
     float localLightPhase = 0.3f;
-    float mapLightIntensity = 1.0f;
     float groundTint = 0.0f;
     int proximityLights = 8;
     float groundCell = 8.0f;

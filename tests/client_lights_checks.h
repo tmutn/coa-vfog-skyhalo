@@ -87,7 +87,7 @@ bool OfferOwnedNodes(const LocalPointLight* lights, int count)
 void SelectOwnedFrame(FrameInputs& frame, MapLightHold& hold)
 {
     frame = DuskView(0);
-    SelectSharedPointLights(frame, true, true, MapLightSet{}, {}, hold, 0, true, 1.0f, 1.0f, 1.0f);
+    SelectSharedPointLights(frame, true, true, MapLightSet{}, {}, hold, 0);
 }
 }
 
@@ -157,7 +157,7 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     blueUpload.linear = false;
     blueUpload.intensity = 4.0f;
     MapLightHold blueHold;
-    SelectSharedPointLights(blueView, true, true, one, blueUpload, blueHold, 8, true, 2.0f, 1.0f, 1.0f);
+    SelectSharedPointLights(blueView, true, true, one, blueUpload, blueHold, 8, 2.0f, 1.0f, 1.0f, 1.0f);
     const LocalPointLight* blueSeat = blueView.localLights.pointLightCount > 0 ? &blueView.localLights.pointLights[0]
                                                                                : nullptr;
     const float blueScale = 0.281f * 2.0f;
@@ -165,6 +165,56 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
               blueSeat->uploadedColor[1] == 0.774f * 2.0f && blueSeat->uploadedColor[2] == 0.933f * 2.0f &&
               MapLightRuntimeRadius(blue, blueUpload) == 40.0f,
           "intensity 2 doubles the blue lamp and the fog chord stays off the 40 yard grid");
+
+    MapLight median = DuskLamp(0, 0.0f, 0.0f, 0.0f, false);
+    median.torch = true;
+    median.color[0] = 0.611f;
+    median.color[1] = 0.611f;
+    median.color[2] = 0.611f;
+    MapLightSet medianSet;
+    medianSet.lights.push_back(median);
+    FrameInputs equalized = DuskView(0);
+    MapLightHold equalHold;
+    PointLightUpload gammaUpload;
+    gammaUpload.linear = false;
+    gammaUpload.intensity = 4.0f;
+    SelectSharedPointLights(equalized, true, true, medianSet, gammaUpload, equalHold, 8, 1.0f, 1.52f, 1.0f, 1.0f);
+    const float lifted = 0.611f * 1.52f;
+    const LocalPointLight* equalSeat =
+        equalized.localLights.pointLightCount > 0 ? &equalized.localLights.pointLights[0] : nullptr;
+    Check(equalSeat != nullptr && equalSeat->uploadedColor[0] == lifted && equalSeat->uploadedColor[1] == lifted &&
+              equalSeat->uploadedColor[2] == lifted && equalSeat->cutoff == kTorchedFogChord,
+          "equalize 1.52 lifts a marked peak of 0.611 before local intensity, and the fog chord stays 20 yards");
+    float nodeColor[3] = {};
+    float nodeAtten[3] = {};
+    TorchedFileShading(median.color, median.attenuation, 1.52f, 1.0f, nodeColor, nodeAtten);
+    Check(nodeColor[0] == lifted && nodeColor[1] == lifted && nodeColor[2] == lifted &&
+              nodeAtten[1] == kMapLightAttenuation1,
+          "the client node colour is the stored colour times 1.52 at intensity 1 and reach 1");
+    FrameInputs localFog = DuskView(0);
+    MapLightHold localHold;
+    SelectSharedPointLights(localFog, true, true, medianSet, gammaUpload, localHold, 8, 1.0f, 1.52f, 1.0f, 2.0f);
+    const LocalPointLight* localSeat =
+        localFog.localLights.pointLightCount > 0 ? &localFog.localLights.pointLights[0] : nullptr;
+    Check(localSeat != nullptr && localSeat->uploadedColor[0] == lifted * 2.0f,
+          "local light intensity scales a marked lamp's fog after the equalized colour");
+
+    MapLight plainBright = DuskLamp(0, 0.0f, 0.0f, 0.0f, false);
+    plainBright.color[0] = 0.5f;
+    plainBright.color[1] = 0.25f;
+    plainBright.color[2] = 0.0f;
+    MapLightSet plainBrightSet;
+    plainBrightSet.lights.push_back(plainBright);
+    FrameInputs doubled = DuskView(0);
+    MapLightHold doubledHold;
+    SelectSharedPointLights(doubled, true, true, plainBrightSet, gammaUpload, doubledHold, 8, 2.0f, 1.52f, 1.0f, 2.0f);
+    const LocalPointLight* doubledSeat =
+        doubled.localLights.pointLightCount > 0 ? &doubled.localLights.pointLights[0] : nullptr;
+    const float plainRadius = MapLightRuntimeRadius(plainBright, gammaUpload);
+    Check(doubledSeat != nullptr && doubledSeat->uploadedColor[0] == 0.5f * 2.0f &&
+              doubledSeat->uploadedColor[1] == 0.25f * 2.0f && doubledSeat->uploadedColor[2] == 0.0f &&
+              doubledSeat->cutoff == plainRadius,
+          "an unmarked lamp at intensity 2 doubles and does not take equalize or local light intensity");
 
     MapLight plain = DuskLamp(0, 0.0f, 0.0f, 0.0f, false);
     plain.radius = 40.0f;
@@ -174,20 +224,18 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     FrameInputs unchanged = DuskView(0);
     MapLightHold stretchHold;
     MapLightHold unchangedHold;
-    SelectSharedPointLights(stretched, true, true, plainSet, {}, stretchHold, 8, true, 1.0f, 2.0f, 1.0f);
-    SelectSharedPointLights(unchanged, true, true, plainSet, {}, unchangedHold, 8, false, 1.0f, 2.0f, 1.0f);
+    SelectSharedPointLights(stretched, true, true, plainSet, {}, stretchHold, 8, 1.0f, 1.0f, 2.0f, 1.0f);
+    SelectSharedPointLights(unchanged, true, false, plainSet, {}, unchangedHold, 8, 1.0f, 1.0f, 2.0f, 1.0f);
     const float stretchedCutoff =
         stretched.localLights.pointLightCount > 0 ? stretched.localLights.pointLights[0].cutoff : 0.0f;
-    const float unchangedCutoff =
-        unchanged.localLights.pointLightCount > 0 ? unchanged.localLights.pointLights[0].cutoff : 0.0f;
     const float plainBase = MapLightRuntimeRadius(plain, {});
-    Check(plainBase == 40.0f && stretchedCutoff == plainBase * 2.0f && unchangedCutoff == plainBase &&
+    Check(plainBase == 40.0f && stretchedCutoff == plainBase * 2.0f && unchanged.localLights.mapLightCount == 0 &&
               stretched.localLights.pointLights[0].attenuation[1] == kMapLightAttenuation1 / 2.0f,
-          "reach 2 doubles an unmarked file fog radius, and reach is ignored while torched file lights are off");
+          "reach 2 doubles an unmarked file fog radius, and file lights off upload no file seat");
 
     const Config saved = GlobalConfig().Get();
     Config reached = saved;
-    reached.torchedFileLights = true;
+    reached.fileLights = true;
     reached.torchedFileReach = 2.0f;
     GlobalConfig().Override(reached);
     LocalPointLight owned = {};
@@ -214,7 +262,7 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
 
     const Config savedFog = GlobalConfig().Get();
     Config fogCfg = savedFog;
-    fogCfg.torchedFileLights = true;
+    fogCfg.fileLights = true;
     fogCfg.torchedFileReach = 1.0f;
     GlobalConfig().Override(fogCfg);
     ClearClientFogCandidates();
@@ -392,48 +440,57 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
               shadedAttenuation[2] == kMapLightAttenuation2 / (0.25f * 0.25f),
           "intensity 0 blacks the colour and reach 0.25 shortens the falloff");
 
-    Check(Config().torchedFileLights && Config().torchedFileIntensity == 1.0f && Config().torchedFileReach == 1.0f,
-          "torched file lights default on at intensity 1 and reach 1");
+    Check(!Config().fileLights && Config().fileLightIntensity == 1.0f && Config().fileLightEqualize == 1.52f &&
+              Config().torchedFileReach == 1.0f,
+          "file lights default off at intensity 1, equalize 1.52, and reach 1");
     Config tuned;
-    tuned.torchedFileLights = false;
-    Check(!SameFogSettings(Config(), tuned) && SettingChanges(Config(), tuned) == "TorchedFileLights 1 -> 0",
-          "torched file lights default on, discard fog history, and log the change");
+    tuned.fileLights = true;
+    Check(!SameFogSettings(Config(), tuned) && SettingChanges(Config(), tuned) == "FileLights 0 -> 1",
+          "file lights default off, discard fog history, and log the change");
     tuned = Config();
-    tuned.torchedFileIntensity = 2.0f;
-    Check(SettingChanges(Config(), tuned) == "TorchedFileIntensity 1 -> 2",
-          "torched file intensity logs its change");
+    tuned.fileLightIntensity = 2.0f;
+    Check(SettingChanges(Config(), tuned) == "FileLightIntensity 1 -> 2", "file light intensity logs its change");
+    tuned = Config();
+    tuned.fileLightEqualize = 3.0f;
+    Check(SettingChanges(Config(), tuned) == "FileLightEqualize 1.52 -> 3", "file light equalize logs its change");
     tuned = Config();
     tuned.torchedFileReach = 0.5f;
     Check(SettingChanges(Config(), tuned) == "TorchedFileReach 1 -> 0.5", "torched file reach logs its change");
     const std::wstring duskIni = FullPath(outDir + L"\\duskwood-lights.ini");
-    Check(CopyFileW(shippedIni.c_str(), duskIni.c_str(), FALSE) != FALSE, "shipped ini copied for torched file lights");
+    Check(CopyFileW(shippedIni.c_str(), duskIni.c_str(), FALSE) != FALSE, "shipped ini copied for file lights");
     const std::string shipped = ReadText(shippedIni);
-    Check(shipped.find("TorchedFileLights=1") != std::string::npos &&
-              shipped.find("TorchedFileIntensity=1") != std::string::npos &&
+    Check(shipped.find("FileLights=0") != std::string::npos &&
+              shipped.find("FileLightIntensity=1") != std::string::npos &&
+              shipped.find("FileLightEqualize=1.52") != std::string::npos &&
               shipped.find("TorchedFileReach=1") != std::string::npos,
-          "the shipped ini documents the torched file light settings");
+          "the shipped ini documents the file light settings");
     ConfigStore store;
     store.Load(NarrowPath(duskIni));
-    Check(store.Get().torchedFileLights && store.Get().torchedFileIntensity == 1.0f &&
-              store.Get().torchedFileReach == 1.0f,
-          "TorchedFileLights=1 stays on at intensity 1 and reach 1");
-    WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileLights", nullptr, duskIni.c_str());
-    WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileIntensity", nullptr, duskIni.c_str());
+    Check(!store.Get().fileLights && store.Get().fileLightIntensity == 1.0f &&
+              store.Get().fileLightEqualize == 1.52f && store.Get().torchedFileReach == 1.0f,
+          "FileLights=0 stays off at intensity 1, equalize 1.52, and reach 1");
+    WritePrivateProfileStringW(L"CoAVolFog", L"FileLights", nullptr, duskIni.c_str());
+    WritePrivateProfileStringW(L"CoAVolFog", L"FileLightIntensity", nullptr, duskIni.c_str());
+    WritePrivateProfileStringW(L"CoAVolFog", L"FileLightEqualize", nullptr, duskIni.c_str());
     WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileReach", nullptr, duskIni.c_str());
     store.Load(NarrowPath(duskIni));
-    Check(store.Get().torchedFileLights && store.Get().torchedFileIntensity == 1.0f &&
-              store.Get().torchedFileReach == 1.0f,
-          "absent torched file light keys stay on at intensity 1 and reach 1");
-    WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileLights", L"0", duskIni.c_str());
+    Check(!store.Get().fileLights && store.Get().fileLightIntensity == 1.0f &&
+              store.Get().fileLightEqualize == 1.52f && store.Get().torchedFileReach == 1.0f,
+          "absent file light keys stay off at intensity 1, equalize 1.52, and reach 1");
+    WritePrivateProfileStringW(L"CoAVolFog", L"MapLights", L"1", duskIni.c_str());
     store.Load(NarrowPath(duskIni));
-    Check(!store.Get().torchedFileLights, "TorchedFileLights=0 turns the client list off");
-    WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileLights", L"2", duskIni.c_str());
-    WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileIntensity", L"9", duskIni.c_str());
+    Check(store.Get().fileLights, "an absent FileLights key follows MapLights");
+    WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileIntensity", L"2", duskIni.c_str());
+    store.Load(NarrowPath(duskIni));
+    Check(store.Get().fileLightIntensity == 2.0f, "an absent FileLightIntensity key follows TorchedFileIntensity");
+    WritePrivateProfileStringW(L"CoAVolFog", L"FileLights", L"2", duskIni.c_str());
+    WritePrivateProfileStringW(L"CoAVolFog", L"FileLightIntensity", L"9", duskIni.c_str());
+    WritePrivateProfileStringW(L"CoAVolFog", L"FileLightEqualize", L"9", duskIni.c_str());
     WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileReach", L"9", duskIni.c_str());
     store.Load(NarrowPath(duskIni));
-    Check(store.Get().torchedFileLights && store.Get().torchedFileIntensity == 4.0f &&
+    Check(store.Get().fileLights && store.Get().fileLightIntensity == 4.0f && store.Get().fileLightEqualize == 8.0f &&
               store.Get().torchedFileReach == 2.0f,
-          "TorchedFileLights=2 clamps on, intensity 9 clamps to 4, and reach 9 clamps to 2");
+          "FileLights=2 clamps on, intensity 9 clamps to 4, equalize 9 clamps to 8, and reach 9 clamps to 2");
     WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileReach", L"0", duskIni.c_str());
     store.Load(NarrowPath(duskIni));
     Check(store.Get().torchedFileReach == 0.25f, "TorchedFileReach=0 clamps to 0.25");

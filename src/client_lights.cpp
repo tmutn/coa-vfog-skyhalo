@@ -202,7 +202,7 @@ void PublishUnsafe()
         return;
     }
     const Config& cfg = GlobalConfig().Get();
-    if (!cfg.mapLights || !cfg.torchedFileLights)
+    if (!cfg.fileLights)
     {
         if (!g_held.empty())
             RetireAll(scene);
@@ -256,6 +256,7 @@ void PublishUnsafe()
     g_scene = scene;
 
     const uint32_t stamp = ReadValue<uint32_t>(scene + kSceneFrameStamp);
+    const float markedScale = cfg.fileLightIntensity * cfg.fileLightEqualize;
     for (uint32_t index = 0; index < wanted.size(); ++index)
     {
         if (wanted[index] != 1)
@@ -263,7 +264,7 @@ void PublishUnsafe()
         auto* node = static_cast<NativePointLight*>(std::calloc(1, sizeof(NativePointLight)));
         if (node == nullptr)
             break;
-        FillNode(node, lights.lights[index], scene, stamp, cfg.torchedFileIntensity, cfg.torchedFileReach);
+        FillNode(node, lights.lights[index], scene, stamp, markedScale, cfg.torchedFileReach);
         HeldClientLight held;
         held.fileIndex = index;
         held.node = node;
@@ -278,8 +279,8 @@ void PublishUnsafe()
     {
         if (held.node == nullptr || held.fileIndex >= lights.lights.size())
             continue;
-        TorchedFileShading(lights.lights[held.fileIndex].color, lights.lights[held.fileIndex].attenuation,
-                           cfg.torchedFileIntensity, cfg.torchedFileReach, held.node->color, held.node->attenuation);
+        TorchedFileShading(lights.lights[held.fileIndex].color, lights.lights[held.fileIndex].attenuation, markedScale,
+                           cfg.torchedFileReach, held.node->color, held.node->attenuation);
     }
     RememberClaims();
 }
@@ -495,7 +496,7 @@ void ResetTorchedLinkGrid()
 float ClientNodeFogCutoff()
 {
     const Config& cfg = GlobalConfig().Get();
-    if (!cfg.torchedFileLights)
+    if (!cfg.fileLights)
         return 0.0f;
     const float span = std::isfinite(cfg.torchedFileReach) && cfg.torchedFileReach > 0.0f ? cfg.torchedFileReach : 1.0f;
     return kTorchedFogChord * span;
