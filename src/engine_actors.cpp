@@ -322,4 +322,133 @@ bool CaptureWaterContacts(const float centre[3], WaterContactFrame& out)
     out = {};
     return false;
 }
+
+struct GroundMistGather
+{
+    GroundMistMover movers[kMaxGroundMistMovers] = {};
+    int count = 0;
+    float centre[2] = {};
+    float range = 0.0f;
+};
+
+bool PlausibleMover(const GroundMistMover& mover)
+{
+    return FiniteWithin(mover.x, -kMaxWorldCoordinate, kMaxWorldCoordinate) &&
+           FiniteWithin(mover.y, -kMaxWorldCoordinate, kMaxWorldCoordinate) && mover.guid != 0;
+}
+
+double MoverDistance2(const GroundMistMover& mover, const float centre[2])
+{
+    const double dx = static_cast<double>(mover.x) - centre[0];
+    const double dy = static_cast<double>(mover.y) - centre[1];
+    return dx * dx + dy * dy;
+}
+
+bool MoverPrecedes(const GroundMistMover& a, const GroundMistMover& b, const float centre[2])
+{
+    const double aDistance = MoverDistance2(a, centre);
+    const double bDistance = MoverDistance2(b, centre);
+    if (aDistance != bDistance)
+        return aDistance < bDistance;
+    return a.guid < b.guid;
+}
+
+bool ReadGroundMistMover(uintptr_t object, GroundMistMover& mover)
+{
+    if (!IsUnit(object))
+        return false;
+    const bool onTransport = Read<uint64_t>(object + kUnitTransportGuid) != 0;
+    const uintptr_t entity = Read<uintptr_t>(object + kObjectWorldEntity);
+    if (onTransport && !ValidPointer(entity, kEntitySize))
+        return false;
+    const uintptr_t position = onTransport ? entity + kEntityWorldPosition : object + kUnitPosition;
+    float xyz[3] = {};
+    std::memcpy(xyz, reinterpret_cast<const void*>(position), sizeof(xyz));
+    mover.guid = Read<uint64_t>(object + kObjectGuid);
+    mover.x = xyz[0];
+    mover.y = xyz[1];
+    mover.radius = Read<float>(object + kUnitCollisionRadius);
+    if (!std::isfinite(mover.radius) || mover.radius <= 0.0f || mover.radius > kMaxCollisionRadius)
+        mover.radius = 0.5f;
+    return PlausibleMover(mover);
+}
+
+bool SelectGroundMistMover(GroundMistGather& frame, const GroundMistMover& mover)
+{
+    if (frame.count > kMaxGroundMistMovers || !PlausibleMover(mover))
+        return false;
+    if (MoverDistance2(mover, frame.centre) > static_cast<double>(frame.range) * frame.range)
+        return false;
+    int index = 0;
+    while (index < frame.count && !MoverPrecedes(mover, frame.movers[index], frame.centre))
+        ++index;
+    if (index == kMaxGroundMistMovers)
+        return false;
+    const int count = std::min(frame.count + 1, kMaxGroundMistMovers);
+    for (int i = count - 1; i > index; --i)
+        frame.movers[i] = frame.movers[i - 1];
+    frame.movers[index] = mover;
+    frame.count = count;
+    return true;
+}
+
+bool WalkGroundMistUnsafe(uintptr_t manager, GroundMistGather& out)
+{
+    if (!ValidPointer(manager, kObjectManagerSize) ||
+        Read<uint32_t>(manager + kManagerVisibleLinkOffset) != kVisibleListLinkOffset)
+        return false;
+    uintptr_t previousLink = manager + kManagerVisibleHead;
+    uintptr_t object = Read<uintptr_t>(manager + kManagerVisibleFirst);
+    for (uint32_t visited = 0; object && !(object & kListEndMarker); ++visited)
+    {
+        if (visited == kMaxVisibleObjects)
+            return true;
+        if (!ValidPointer(object, kObjectNext + sizeof(uintptr_t)) ||
+            Read<uintptr_t>(object + kObjectPreviousLink) != previousLink)
+            return false;
+        GroundMistMover mover;
+        if (ReadGroundMistMover(object, mover))
+            SelectGroundMistMover(out, mover);
+        previousLink = object + kObjectPreviousLink;
+        object = Read<uintptr_t>(object + kObjectNext);
+    }
+    return true;
+}
+
+bool WalkGroundMist(uintptr_t manager, GroundMistGather& out)
+{
+    __try
+    {
+        return WalkGroundMistUnsafe(manager, out);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return false;
+    }
+}
+
+bool CaptureGroundMistMovers(const float centre[2], float range, GroundMistMover* out, int& count)
+{
+    count = 0;
+    if (!out || !(range > 0.0f) || !std::isfinite(range) || !std::isfinite(centre[0]) || !std::isfinite(centre[1]))
+        return false;
+    uintptr_t manager = 0;
+    if (!WaterContactsSupported() || !ReadObjectManager(manager))
+        return false;
+    if (!manager)
+        return true;
+    GroundMistGather gathered;
+    gathered.centre[0] = centre[0];
+    gathered.centre[1] = centre[1];
+    gathered.range = range;
+    if (!WalkGroundMist(manager, gathered))
+        return false;
+    uintptr_t after = 0;
+    if (!ReadObjectManager(after) || after != manager)
+        return false;
+    for (int i = 0; i < gathered.count; ++i)
+        out[i] = gathered.movers[i];
+    count = gathered.count;
+    return true;
+}
 }

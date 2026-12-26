@@ -5,6 +5,7 @@
 #include "fog_data.h"
 #include "fog_model.h"
 #include "gpu_timing.h"
+#include "ground_mist.h"
 #include "msaa_depth.h"
 #include "transparent_fog.h"
 
@@ -106,6 +107,9 @@ private:
                       const D3DSURFACE_DESC& depthDesc, const FrameInputs& in, const Config& cfg, FogPass pass);
     IDirect3DTexture9* ApplyGroundTint(IDirect3DDevice9* dev, IDirect3DTexture9* depthTexture, const FrameInputs& in,
                                        const Config& cfg, bool linear);
+    void DrawGroundMist(IDirect3DDevice9* dev, IDirect3DTexture9* depthTexture, IDirect3DSurface9* target,
+                        const D3DVIEWPORT9& vp, const FrameInputs& in, const Config& cfg, const FogParams& fog,
+                        long long now, uint32_t lightCount);
 
     IDirect3DVertexShader9* m_vs = nullptr;
     IDirect3DDevice9* m_unsupportedShaderDevice = nullptr;
@@ -131,6 +135,7 @@ private:
     IDirect3DPixelShader9* m_rayBlur = nullptr;
     IDirect3DPixelShader9* m_rayComposite = nullptr;
     IDirect3DPixelShader9* m_groundTint = nullptr;
+    IDirect3DPixelShader9* m_groundMist = nullptr;
     IDirect3DPixelShader9* m_probe = nullptr;
     IDirect3DVertexDeclaration9* m_decl = nullptr;
     IDirect3DStateBlock9* m_state = nullptr;
@@ -143,6 +148,9 @@ private:
     IDirect3DTexture9* m_groundTintTarget = nullptr;
     IDirect3DVolumeTexture9* m_groundGrid = nullptr;
     IDirect3DTexture9* m_localLightData = nullptr;
+    IDirect3DTexture9* m_groundMistTex = nullptr;
+    GroundMistField m_groundMistField;
+    bool m_groundMistNoted = false;
     IDirect3DVolumeTexture9* m_densityNoise = nullptr;
     IDirect3DVolumeTexture9* m_authoredNoise = nullptr;
     AuthoredNoiseScroll m_noiseScroll;

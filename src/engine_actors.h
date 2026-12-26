@@ -26,10 +26,21 @@ struct WaterContactFrame
 float WaterContactDepth(const WaterContact& contact);
 float ClientRippleDepthLimit(float height);
 
+constexpr int kMaxGroundMistMovers = 12;
+
+struct GroundMistMover
+{
+    uint64_t guid = 0;
+    float x = 0.0f;
+    float y = 0.0f;
+    float radius = 0.0f;
+};
+
 namespace engine
 {
 bool SelectWaterContact(WaterContactFrame& frame, const WaterContact& contact, const float centre[3]);
 bool CaptureWaterContactsFrom(uintptr_t objectManager, const float centre[3], WaterContactFrame& out);
 bool WaterContactsSupported();
 bool CaptureWaterContacts(const float centre[3], WaterContactFrame& out);
+bool CaptureGroundMistMovers(const float centre[2], float range, GroundMistMover* out, int& count);
 }

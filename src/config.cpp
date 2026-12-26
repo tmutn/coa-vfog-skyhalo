@@ -85,6 +85,12 @@ const FloatSetting kFloatSettings[] = {
     {"NoiseAmount", &Config::noiseAmount, 0.0f, 1.0f},
     {"NoiseScale", &Config::noiseScale, 0.001f, 1.0f},
     {"NoiseWindSpeed", &Config::noiseWindSpeed, 0.0f, 10.0f},
+    {"GroundMistStrength", &Config::groundMistStrength, 0.0f, 4.0f},
+    {"GroundMistRadius", &Config::groundMistRadius, 1.0f, 16.0f},
+    {"GroundMistHeight", &Config::groundMistHeight, 2.0f, 24.0f},
+    {"GroundMistDecay", &Config::groundMistDecay, 0.05f, 4.0f},
+    {"GroundMistStir", &Config::groundMistStir, 0.0f, 4.0f},
+    {"GroundMistUnits", &Config::groundMistUnits, 0.0f, 40.0f},
     {"GodRays", &Config::godRays, 0.0f, 4.0f},
     {"FarClipMax", &Config::farClipMax, 0.0f, kEngineFarClipMax},
     {"MaxDistance", &Config::maxDistance, 200.0f, 5000.0f},
@@ -111,6 +117,7 @@ const BoolSetting kBoolSettings[] = {
     {"SunMarker", &Config::sunMarker},
     {"Water", &Config::water},                       {"Multisampling", &Config::multisampling},
     {"ClassicNoise", &Config::classicNoise},       {"TransparentFog", &Config::transparentFog},
+    {"InteractiveGroundFog", &Config::interactiveGroundFog},
 };
 
 const BoolSetting kWaterBoolSettings[] = {

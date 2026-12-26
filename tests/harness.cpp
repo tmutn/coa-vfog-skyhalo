@@ -1788,6 +1788,7 @@ void CheckSettingsWindowKeepsItsSize(Harness& h, const PanelRect& expected, cons
 #include "fog_integration_checks.h"
 #include "local_lights_checks.h"
 #include "map_lights_checks.h"
+#include "ground_mist_checks.h"
 #include "ground_tint_checks.h"
 #include "client_lights_checks.h"
 #include "noise_variation_checks.h"
@@ -1895,6 +1896,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     transparent_fog_checks::CheckTransparentFogSetting(outDir, FullPath(iniPath));
     CheckLocalLightFog(FullPath(iniPath));
     CheckMapLights(outDir, FullPath(iniPath));
+    CheckGroundMist(outDir, FullPath(iniPath));
     CheckGroundTint(outDir, FullPath(iniPath));
     CheckDuskwoodClientLights(outDir, FullPath(iniPath));
 

@@ -65,8 +65,9 @@ wave spectra and foam textures.
 - **Multisampling**: the game's Multisampling option is kept where the DLL can copy the multisampled depth
   (`Multisampling`); fog and water edges are resolved per sample.
 - **Opt-in** (all off by default): Forever's per-light glow amount (`ForeverGlow`) and colour curve (`ColorGrading`)
-  where Classic lights cover the camera, see-through effects fogged at their own distance (`TransparentFog`), and an
-  energy-normalised phase for the Classic layers' sun and moon scattering (`ClassicPhase`).
+  where Classic lights cover the camera, see-through effects fogged at their own distance (`TransparentFog`), an
+  energy-normalised phase for the Classic layers' sun and moon scattering (`ClassicPhase`), and a reactive ground
+  sheet in eighteen outdoor zones (`InteractiveGroundFog`).
 
 ## How it renders
 
@@ -162,6 +163,37 @@ and 571 at 791.66 yd; the engine allows 1583.33 and instances use it. With `FarC
 to the clamp lift that cap. Terrain loading, the chunk pool, the WDL horizon and the fog follow the far clip;
 placed objects keep their own size-class culling (`environmentDetail`), and creatures the server's visibility
 distance.
+
+## Interactive ground fog
+
+The Ocarina of Time remake's low fog is a mesh sheet whose vertices move with noise and a two-dimensional fluid,
+stirred by the player. This mode keeps that idea and leaves the volumetric march unchanged.
+
+A 128 by 128 density and velocity grid covers 96 yards around the player, 0.75 yards a texel. Each frame the field
+advects, the velocity decays, and density settles back toward a full sheet. The player's ground position and speed
+carve a hole and add a swirl. Nearby units, within `GroundMistUnits` yards, add a weaker push. Their positions come
+from the same object-manager reads the water wakes already use (`object + 0x798`, or the transport entity at
+`entity + 0x6C`). The client exposes no reliable attack or swing offset, so a sword swing is approximated by speed.
+A step slower than about 0.15 yards a second leaves the field alone.
+
+The sheet is a full-resolution pass after the fog composite, added onto the scene color, before late god rays. It
+rebuilds the world position from the depth buffer, samples the grid, and fades across `GroundMistHeight` around the
+same height reference the ground mist uses. It fades again a few yards below that height. It does not follow terrain
+slopes. The same local-light texture that lights the volumetric fog lights this sheet, with a short isotropic
+falloff, so a torch, a spell, and a file lamp tint the mist. The shipping march shaders are left as they are: a
+density fetch inside the lit composite does not fit pixel shader 3.0's 32 temporary registers.
+
+The pass runs only while `InteractiveGroundFog` is on, strength is above 0, the camera is above water, and the
+camera stands in one of these zones: Wetlands, Dustwallow Marsh, Darkshore, Duskwood, Silverpine Forest, Westfall,
+Elwynn Forest, Swamp of Sorrows, Arathi Highlands, Hillsbrad Foothills, Mulgore, the Barrens, Stranglethorn Vale,
+Un'Goro Crater, Tirisfal Glades, Ashenvale, Western Plaguelands, and Eastern Plaguelands. The gate is the world-map
+rectangle of each zone. Stormwind, Undercity, and Orgrimmar are subtracted where those city rectangles overlap
+Elwynn, Tirisfal, and the eastern Barrens. Northshire Valley and Deathknell lie inside the Elwynn and Tirisfal
+rectangles, so they are included. A full interior skips the sheet, and a partial interior blend fades it. Turning
+the mode off skips both the simulation and the draw. The fog GPU timer, logged at info, includes the pass.
+
+The grid stays 128 squared. The CPU update is one advection of those cells, and only while the mode is on in a
+listed zone.
 
 ## Classic fog data
 
@@ -678,6 +710,13 @@ describe every key. In the game, `Ctrl+F7` opens the same settings in a window (
 | `NoiseScale` | 0.025 | Inverse feature size of the variation |
 | `NoiseWindSpeed` | 0.5 | Drift of the variation along world +X in yd/s |
 | `ClassicNoise` | 1 | The modern client's authored noise on the Classic layers that carry it (mostly storms); 0 = off |
+| `InteractiveGroundFog` | 0 | Reactive ground sheet in the eighteen outdoor zones listed above. 0 skips the simulation and the pass |
+| `GroundMistStrength` | 0.45 | Brightness of that sheet, 0..4. 0 hides it |
+| `GroundMistRadius` | 5 | Yards a step carves, 1..16 |
+| `GroundMistHeight` | 8 | Yards the sheet reaches above the ground reference, 2..24 |
+| `GroundMistDecay` | 0.6 | How fast the mist refills and the swirl slows, 0.05..4 |
+| `GroundMistStir` | 1 | How hard movement pushes the field, 0..4 |
+| `GroundMistUnits` | 24 | Yards around you where other units also push. 0 reads no units. 0..40 |
 | `StockFog` | 1 | 1 replaces the stock fog with the distance fog, 0 keeps it |
 | `TransparentFog` | 0 | 1 fogs see-through effects at their own distance, 0 at the scene behind (see Transparent fog) |
 | `DataMode` | 1 | 1 Classic layers where available, 0 derived layers everywhere |

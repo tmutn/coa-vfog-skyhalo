@@ -75,6 +75,7 @@ vf_shader(ps_lit_composite_low vf_composite.hlsl ps_3_0 /DSTEPS=16 /DLOCAL_LIGHT
 vf_shader(ps_lit_composite_mid vf_composite.hlsl ps_3_0 /DSTEPS=24 /DLOCAL_LIGHTS=1)
 vf_shader(ps_lit_composite_high vf_composite.hlsl ps_3_0 /DSTEPS=32 /DLOCAL_LIGHTS=1)
 vf_shader(ps_ground_tint vf_ground_tint.hlsl ps_3_0)
+vf_shader(ps_ground_mist vf_ground_mist.hlsl ps_3_0)
 vf_shader(ps_split_composite_low vf_composite_split.hlsl ps_3_0 /DSTEPS=16 /DLOCAL_LIGHTS=0)
 vf_shader(ps_split_composite_mid vf_composite_split.hlsl ps_3_0 /DSTEPS=24 /DLOCAL_LIGHTS=0)
 vf_shader(ps_split_composite_high vf_composite_split.hlsl ps_3_0 /DSTEPS=32 /DLOCAL_LIGHTS=0)
@@ -135,6 +136,7 @@ add_library(CoAVolFog SHARED
     src/fog_data.cpp
     src/fog_model.cpp
     src/forever_look.cpp
+    src/ground_mist.cpp
     src/ground_tint.cpp
     src/gpu_timing.cpp
     src/grading_renderer.cpp
@@ -168,7 +170,7 @@ target_compile_definitions(version PRIVATE WIN32_LEAN_AND_MEAN)
 add_executable(vfog_harness tests/harness.cpp src/client_lights.cpp src/client_ripple_sprites.cpp src/config.cpp
                src/engine_actors.cpp
                src/engine_lights.cpp src/map_lights.cpp
-               src/fog_data.cpp src/fog_model.cpp src/ground_tint.cpp src/gpu_timing.cpp src/log.cpp
+               src/fog_data.cpp src/fog_model.cpp src/ground_mist.cpp src/ground_tint.cpp src/gpu_timing.cpp src/log.cpp
                src/noise_volume.cpp
                src/transparent_fog.cpp src/water_contacts.cpp src/water_data.cpp src/water_spectrum.cpp
                src/water_fft.cpp src/water_ripples.cpp src/status_log.cpp)

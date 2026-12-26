@@ -66,6 +66,13 @@ struct Config
     float noiseScale = 0.025f;
     float noiseWindSpeed = 0.5f;
     bool classicNoise = true;
+    bool interactiveGroundFog = false;
+    float groundMistStrength = 0.45f;
+    float groundMistRadius = 5.0f;
+    float groundMistHeight = 8.0f;
+    float groundMistDecay = 0.6f;
+    float groundMistStir = 1.0f;
+    float groundMistUnits = 24.0f;
     float godRays = 0.0f;
     bool glowCompensation = true;
     int foreverGlow = 0;
