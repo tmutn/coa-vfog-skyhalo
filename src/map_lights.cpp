@@ -405,6 +405,136 @@ float MapLightRuntimeRadius(const MapLight& light, const PointLightUpload& uploa
     return std::min(light.radius, cutoff);
 }
 
+namespace
+{
+bool LiveIdHeld(const MapLightHold& hold, uintptr_t id)
+{
+    if (id == 0)
+        return false;
+    for (uint32_t i = 0; i < hold.liveCount && i < kMaxLivePointLights; ++i)
+        if (hold.liveId[i] == id)
+            return true;
+    return false;
+}
+
+struct LiveRank
+{
+    const std::vector<LocalPointLight>* pool;
+    const float* camera;
+
+    bool operator()(uint32_t a, uint32_t b) const
+    {
+        return engine::Precedes((*pool)[a], (*pool)[b], camera);
+    }
+};
+
+void RememberLiveSeats(MapLightHold& hold, const LocalLightInputs& lights)
+{
+    hold.liveCount = 0;
+    const uint32_t live = std::min(lights.pointLightCount, kMaxLivePointLights);
+    for (uint32_t i = 0; i < live; ++i)
+    {
+        const uintptr_t id = lights.pointLights[i].nativeId;
+        if (id == 0 || hold.liveCount >= kMaxLivePointLights)
+            continue;
+        bool seen = false;
+        for (uint32_t j = 0; j < hold.liveCount; ++j)
+            seen = seen || hold.liveId[j] == id;
+        if (!seen)
+            hold.liveId[hold.liveCount++] = id;
+    }
+}
+
+void SeatLiveFog(LocalLightInputs& lights, const FrameInputs& frame, MapLightHold& hold)
+{
+    std::vector<LocalPointLight> pool;
+    pool.reserve(static_cast<size_t>(kMaxLivePointLights) + kTorchedLinkCap);
+    for (uint32_t i = 0; i < lights.pointLightCount && i < kMaxLivePointLights; ++i)
+        pool.push_back(lights.pointLights[i]);
+
+    LocalPointLight noted[kTorchedLinkCap] = {};
+    const uint32_t notedCount = TakeClientFogCandidates(noted, kTorchedLinkCap);
+    for (uint32_t i = 0; i < notedCount; ++i)
+    {
+        const LocalPointLight& light = noted[i];
+        if (light.nativeId != 0)
+        {
+            bool duplicate = false;
+            for (const LocalPointLight& kept : pool)
+                duplicate = duplicate || kept.nativeId == light.nativeId;
+            if (duplicate)
+                continue;
+        }
+        float view[3];
+        ViewOffset(light.position, frame.camPos, frame.cameraRelativeView, view);
+        if (!SphereInView(view, light.cutoff, frame.glProjection, frame.farClip))
+            continue;
+        pool.push_back(light);
+    }
+
+    std::vector<uint32_t> chosen;
+    chosen.reserve(kMaxLivePointLights);
+    const LiveRank rank{&pool, frame.camPos};
+    if (pool.size() <= kMaxLivePointLights)
+    {
+        for (uint32_t i = 0; i < static_cast<uint32_t>(pool.size()); ++i)
+            chosen.push_back(i);
+    }
+    else
+    {
+        std::vector<uint32_t> incumbents;
+        std::vector<uint32_t> newcomers;
+        incumbents.reserve(pool.size());
+        newcomers.reserve(pool.size());
+        for (uint32_t i = 0; i < static_cast<uint32_t>(pool.size()); ++i)
+            (LiveIdHeld(hold, pool[i].nativeId) ? incumbents : newcomers).push_back(i);
+        std::sort(incumbents.begin(), incumbents.end(), rank);
+        std::sort(newcomers.begin(), newcomers.end(), rank);
+        for (uint32_t index : incumbents)
+        {
+            if (chosen.size() >= kMaxLivePointLights)
+                break;
+            chosen.push_back(index);
+        }
+        for (uint32_t index : newcomers)
+        {
+            if (chosen.size() >= kMaxLivePointLights)
+                break;
+            chosen.push_back(index);
+        }
+        for (uint32_t index : newcomers)
+        {
+            if (chosen.empty())
+                break;
+            bool already = false;
+            for (uint32_t kept : chosen)
+                already = already || kept == index;
+            if (already)
+                continue;
+            uint32_t weakest = 0;
+            for (uint32_t n = 1; n < static_cast<uint32_t>(chosen.size()); ++n)
+                if (engine::Precedes(pool[chosen[weakest]], pool[chosen[n]], frame.camPos))
+                    weakest = n;
+            const double challenger = engine::LightPriority(pool[index], frame.camPos);
+            const double seated = engine::LightPriority(pool[chosen[weakest]], frame.camPos);
+            if (!(challenger > seated * static_cast<double>(kMapLightIncumbentScale)))
+                continue;
+            chosen[weakest] = index;
+        }
+    }
+
+    std::sort(chosen.begin(), chosen.end(), rank);
+    lights.pointLightCount = 0;
+    for (uint32_t index : chosen)
+    {
+        if (lights.pointLightCount >= kMaxLivePointLights)
+            break;
+        lights.pointLights[lights.pointLightCount++] = pool[index];
+    }
+    RememberLiveSeats(hold, lights);
+}
+}
+
 void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLights, const MapLightSet& lights,
                              const PointLightUpload& upload, MapLightHold& hold, int proximityLights,
                              bool torchedLights, float torchedIntensity, float torchedReach, float localIntensity)
@@ -415,6 +545,8 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
         frame.localLights.mapLightCount = 0;
         frame.localLights.mapRecordCount = 0;
         hold.count = 0;
+        hold.liveCount = 0;
+        ClearClientFogCandidates();
         return;
     }
     frame.localLights.mapLightCount = 0;
@@ -423,13 +555,16 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
     {
         hold.mapId = frame.mapId;
         hold.count = 0;
+        hold.liveCount = 0;
     }
     if (!UsableProjection(frame.glProjection) || !Finite3(frame.camPos))
     {
         hold.count = 0;
+        ClearClientFogCandidates();
         return;
     }
     KeepLiveLightsInView(frame.localLights, frame);
+    SeatLiveFog(frame.localLights, frame, hold);
     for (const MapLight& light : lights.lights)
     {
         if (light.mapId < 0 || light.mapId != frame.mapId)

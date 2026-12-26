@@ -57,6 +57,38 @@ void ClearDuskwoodClientState()
     SetClientLightClaims(nullptr, 0);
     SetClientLightNodes(nullptr, 0);
 }
+
+LocalPointLight OwnedFogNode(float x, float z, float peak, uintptr_t id)
+{
+    LocalPointLight light = {};
+    light.position[0] = x;
+    light.position[2] = z;
+    light.color[0] = peak;
+    light.color[1] = peak;
+    light.color[2] = peak;
+    light.attenuation[0] = kMapLightAttenuation0;
+    light.attenuation[1] = kMapLightAttenuation1;
+    light.attenuation[2] = kMapLightAttenuation2;
+    light.enabled = 1;
+    light.nativeId = id;
+    return light;
+}
+
+bool OfferOwnedNodes(const LocalPointLight* lights, int count)
+{
+    ClearClientFogCandidates();
+    const float camera[3] = {};
+    bool offered = true;
+    for (int i = 0; i < count; ++i)
+        offered = offered && engine::OfferClientFogNode(lights[i], camera, {});
+    return offered;
+}
+
+void SelectOwnedFrame(FrameInputs& frame, MapLightHold& hold)
+{
+    frame = DuskView(0);
+    SelectSharedPointLights(frame, true, true, MapLightSet{}, {}, hold, 0, true, 1.0f, 1.0f, 1.0f);
+}
 }
 
 void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& shippedIni)
@@ -174,9 +206,111 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
           "reach 2 doubles the fog chord of a captured node we own");
     owned.position[0] = 41.0f;
     LocalLightInputs outside;
-    Check(!engine::SelectLocalPointLight(outside, owned, captureCam, {}),
-          "a captured node past the doubled chord does not take a fog slot");
+    Check(engine::SelectLocalPointLight(outside, owned, captureCam, {}) && outside.pointLightCount == 1 &&
+              outside.pointLights[0].cutoff == kTorchedFogChord * 2.0f,
+          "a captured node 41 yards out keeps the doubled fog chord");
     GlobalConfig().Override(saved);
+    ClearDuskwoodClientState();
+
+    const Config savedFog = GlobalConfig().Get();
+    Config fogCfg = savedFog;
+    fogCfg.torchedFileLights = true;
+    fogCfg.torchedFileReach = 1.0f;
+    GlobalConfig().Override(fogCfg);
+    ClearClientFogCandidates();
+
+    LocalPointLight pair[2] = {OwnedFogNode(0.0f, 22.0f, 1.0f, 0x32000), OwnedFogNode(0.0f, -40.0f, 1.0f, 0x32001)};
+    const uintptr_t pairIds[] = {pair[0].nativeId, pair[1].nativeId};
+    SetClientLightNodes(pairIds, 2);
+    FrameInputs seatView;
+    MapLightHold seatHold;
+    Check(OfferOwnedNodes(pair, 2), "an owned lamp in front and one behind the camera are both offered");
+    SelectOwnedFrame(seatView, seatHold);
+    Check(seatView.localLights.pointLightCount == 1 && DuskSeated(seatView, pair[0].nativeId) &&
+              !DuskSeated(seatView, pair[1].nativeId) &&
+              seatView.localLights.pointLights[0].cutoff == kTorchedFogChord,
+          "a lamp 22 yards ahead keeps a fog seat and a lamp behind the camera does not");
+
+    LocalPointLight crowd[17];
+    uintptr_t crowdIds[17];
+    for (int i = 0; i < 16; ++i)
+    {
+        crowd[i] = OwnedFogNode(static_cast<float>(i), -40.0f, 1.0f, static_cast<uintptr_t>(0x32400 + i));
+        crowdIds[i] = crowd[i].nativeId;
+    }
+    crowd[16] = OwnedFogNode(0.0f, 22.0f, 1.0f, 0x32420);
+    crowdIds[16] = crowd[16].nativeId;
+    SetClientLightNodes(crowdIds, 17);
+    FrameInputs crowdView;
+    MapLightHold crowdHold;
+    const bool crowdOffered = OfferOwnedNodes(crowd, 17);
+    SelectOwnedFrame(crowdView, crowdHold);
+    bool crowdBlocked = false;
+    for (int i = 0; i < 16; ++i)
+        crowdBlocked = crowdBlocked || DuskSeated(crowdView, crowd[i].nativeId);
+    Check(crowdOffered && crowdView.localLights.pointLightCount == 1 && DuskSeated(crowdView, crowd[16].nativeId) &&
+              !crowdBlocked,
+          "sixteen owned lamps outside the view leave the fog seat for the lamp in front");
+
+    LocalPointLight held[16];
+    uintptr_t heldIds[18];
+    for (int i = 0; i < 15; ++i)
+    {
+        held[i] = OwnedFogNode(static_cast<float>(i), 8.0f, 1.0f, static_cast<uintptr_t>(0x32200 + i));
+        heldIds[i] = held[i].nativeId;
+    }
+    held[15] = OwnedFogNode(0.0f, 22.0f, 1.0f, 0x3220F);
+    heldIds[15] = held[15].nativeId;
+    LocalPointLight mild = OwnedFogNode(0.0f, 22.0f, 1.1f, 0x33000);
+    LocalPointLight strong = OwnedFogNode(0.0f, 22.0f, 1.3f, 0x33001);
+    heldIds[16] = mild.nativeId;
+    heldIds[17] = strong.nativeId;
+    SetClientLightNodes(heldIds, 18);
+    LocalPointLight under[17];
+    LocalPointLight over[17];
+    for (int i = 0; i < 16; ++i)
+    {
+        under[i] = held[i];
+        over[i] = held[i];
+    }
+    under[16] = mild;
+    over[16] = strong;
+    FrameInputs fullView;
+    MapLightHold ratioHold;
+    Check(OfferOwnedNodes(held, 16), "sixteen in-view owned lamps are offered");
+    SelectOwnedFrame(fullView, ratioHold);
+    const bool filled = fullView.localLights.pointLightCount == kMaxLivePointLights &&
+                        DuskSeated(fullView, held[15].nativeId);
+    FrameInputs underView;
+    Check(filled && OfferOwnedNodes(under, 17), "a milder newcomer is offered against the seated lamps");
+    SelectOwnedFrame(underView, ratioHold);
+    Check(underView.localLights.pointLightCount == kMaxLivePointLights && DuskSeated(underView, held[15].nativeId) &&
+              !DuskSeated(underView, mild.nativeId),
+          "an owned lamp already in view keeps its seat when the newcomer stays under 1.25 times its priority");
+    FrameInputs overView;
+    Check(OfferOwnedNodes(over, 17), "a brighter newcomer is offered against the seated lamps");
+    SelectOwnedFrame(overView, ratioHold);
+    Check(overView.localLights.pointLightCount == kMaxLivePointLights && DuskSeated(overView, strong.nativeId) &&
+              !DuskSeated(overView, held[15].nativeId),
+          "an owned lamp yields its seat when the newcomer is above 1.25 times its priority");
+
+    LocalPointLight tracked = OwnedFogNode(0.0f, 22.0f, 1.0f, 0x32300);
+    SetClientLightNodes(&tracked.nativeId, 1);
+    FrameInputs trackedView;
+    MapLightHold trackedHold;
+    Check(OfferOwnedNodes(&tracked, 1), "a lamp 22 yards ahead is offered for a second frame");
+    SelectOwnedFrame(trackedView, trackedHold);
+    const bool trackedSeated = trackedView.localLights.pointLightCount == 1 &&
+                               DuskSeated(trackedView, tracked.nativeId);
+    tracked.position[2] = -40.0f;
+    FrameInputs goneView;
+    Check(trackedSeated && OfferOwnedNodes(&tracked, 1), "the same lamp is offered again from behind the camera");
+    SelectOwnedFrame(goneView, trackedHold);
+    Check(goneView.localLights.pointLightCount == 0 && !DuskSeated(goneView, tracked.nativeId),
+          "an owned lamp that leaves the view is absent on the next frame");
+
+    GlobalConfig().Override(savedFog);
+    ClearClientFogCandidates();
     ClearDuskwoodClientState();
 
     MapLightSet set;

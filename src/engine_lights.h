@@ -57,8 +57,11 @@ namespace engine
 {
 void UploadedPointLightColor(const float captured[3], const PointLightUpload& upload, float uploaded[3]);
 float PointLightCutoff(const float color[3], const float attenuation[3]);
+double LightPriority(const LocalPointLight& light, const float cameraPosition[3]);
+bool Precedes(const LocalPointLight& a, const LocalPointLight& b, const float cameraPosition[3]);
 bool SelectLocalPointLight(LocalLightInputs& out, const LocalPointLight& light, const float cameraPosition[3],
                            const PointLightUpload& upload);
+bool OfferClientFogNode(const LocalPointLight& light, const float cameraPosition[3], const PointLightUpload& upload);
 const char* LocalLightCaptureName(LocalLightCapture capture);
 LocalLightCapture CapturePointLightTable(uintptr_t sceneSlot, const float cameraPosition[3],
                                          const PointLightUpload& upload, LocalLightInputs& out);

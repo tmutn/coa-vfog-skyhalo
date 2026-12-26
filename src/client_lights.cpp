@@ -55,6 +55,7 @@ struct HeldClientLight
 
 std::vector<uint8_t> g_claims;
 std::vector<uintptr_t> g_nodes;
+std::vector<LocalPointLight> g_fogCandidates;
 std::vector<HeldClientLight> g_held;
 uintptr_t g_scene = 0;
 bool g_publishReady = false;
@@ -533,6 +534,28 @@ bool ClientLightNode(uintptr_t nativeId)
         if (id == nativeId)
             return true;
     return false;
+}
+
+void ClearClientFogCandidates()
+{
+    g_fogCandidates.clear();
+}
+
+bool NoteClientFogCandidate(const LocalPointLight& light)
+{
+    if (g_fogCandidates.size() >= kTorchedLinkCap)
+        return false;
+    g_fogCandidates.push_back(light);
+    return true;
+}
+
+uint32_t TakeClientFogCandidates(LocalPointLight* out, uint32_t capacity)
+{
+    const uint32_t count = std::min(capacity, static_cast<uint32_t>(g_fogCandidates.size()));
+    for (uint32_t i = 0; i < count; ++i)
+        out[i] = g_fogCandidates[i];
+    g_fogCandidates.clear();
+    return count;
 }
 
 bool ClientLightPublishReady()

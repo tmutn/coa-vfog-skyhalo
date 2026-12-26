@@ -45,6 +45,8 @@ struct MapLightHold
     int mapId = -1;
     uint32_t count = 0;
     uint32_t index[kMaxLocalPointLights] = {};
+    uint32_t liveCount = 0;
+    uintptr_t liveId[kMaxLivePointLights] = {};
 };
 
 bool LoadMapLights(const std::string& path, MapLightSet& out);

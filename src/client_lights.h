@@ -33,6 +33,10 @@ bool ClientLightClaimed(uint32_t index);
 void SetClientLightNodes(const uintptr_t* nodes, uint32_t count);
 bool ClientLightNode(uintptr_t nativeId);
 
+void ClearClientFogCandidates();
+bool NoteClientFogCandidate(const LocalPointLight& light);
+uint32_t TakeClientFogCandidates(LocalPointLight* out, uint32_t capacity);
+
 bool ClientLightPublishReady();
 void NoteClientLightPublishReady(bool ready);
 bool ClientLightCodeMatches();
