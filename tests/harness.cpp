@@ -9,6 +9,7 @@
 #include "grading_renderer.h"
 #include "log.h"
 #include "map_lights.h"
+#include "ground_mist.h"
 #include "ground_tint.h"
 #include "client_lights.h"
 #include "msaa_depth.h"
