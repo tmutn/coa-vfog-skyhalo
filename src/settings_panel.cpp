@@ -208,27 +208,34 @@ bool DrawLight(Config& c)
                       "Scatter and blend in linear light like the modern client, with a soft highlight roll-off. "
                       "Off: gamma");
     changed |= Toggle("Local lights", c.localLights, "Scatter nearby point lights from the world into the fog");
-    changed |= Toggle("File lights", c.fileLights,
-                      "Marked file lamps within 60 yards join the client's point-light list, and every file lamp can "
-                      "take a fog seat. Eight lamps whose reach covers you are seated first, then sixteen whose ball "
-                      "still meets the view. A linked lamp leaves the file seats. Off: no client links and no file "
-                      "fog seats.");
-    changed |= Slider("File light intensity", c.fileLightIntensity, 0.0f, 4.0f, "%.2f",
-                      "Brightness of every file lamp. 1 keeps an unmarked lamp's stored colour. A marked lamp is "
-                      "lifted by the equalize scale first. Characters, creatures, and that lamp's fog use the "
-                      "product. Local light intensity scales the fog of a marked lamp again. It does not change "
-                      "reach or the light grid.");
-    changed |= Slider("File light reach", c.torchedFileReach, 0.25f, 2.0f, "%.2f",
-                      "How far file lamps fall off. 1 keeps an unmarked lamp's stored reach, and a 20 yard fog ball "
-                      "for a marked lamp. 2 stretches either to about twice the distance, on characters and in the "
-                      "fog. It does not change which four lights a character keeps, or the light grid.");
+    changed |= Toggle("Map lights", c.mapLights,
+                      "File lamps take fog seats. Eight whose ball covers you stay reserved, then twenty-four whose "
+                      "ball meets the view. A held torch or a spell uses eight seats of its own and does not take "
+                      "those. Off: no file fog and no client links.");
+    changed |= Toggle("Torched file lights", c.torchedFileLights,
+                      "The nearest marked file lamps join the client's point-light list, so characters and creatures "
+                      "treat them as torches in the lamp's colour. File fog stays while Map lights is on. Off: no "
+                      "links.");
+    changed |= Slider("Torched file intensity", c.torchedFileIntensity, 0.0f, 4.0f, "%.2f",
+                      "Brightness of marked file lamps. Equalize is applied first. Characters, creatures, and that "
+                      "lamp's fog use the product. Local light intensity scales the fog again. Unmarked rows skip it.");
+    changed |= Slider("File light equalize", c.fileLightEqualize, 0.0f, 8.0f, "%.2f",
+                      "Colour scale on marked file lamps only, before Torched file intensity. 1.52 lifts the median "
+                      "marked colour to the median authored colour. Unmarked rows skip it.");
+    changed |= Slider("Map light intensity", c.mapLightIntensity, 0.0f, 4.0f, "%.2f",
+                      "Brightness of unmarked file lamps in the fog. It does not scale marked lamps, reach, or the "
+                      "light grid.");
+    changed |= Slider("Torched file reach", c.torchedFileReach, 0.25f, 2.0f, "%.2f",
+                      "How far every file lamp's fog ball reaches. 1 is 20 yards. 2 is about twice that, on "
+                      "characters and in the fog. It does not change which four lights a character keeps, or the "
+                      "light grid.");
     changed |= SliderInt("Radius seats", c.proximityLights, 0, 8,
-                         "How many file lamps that cover you are seated before the sixteen view seats. 0 leaves "
-                         "that set empty.");
+                         "How many of the eight around-you seats are filled. Those are the file lamps whose fog ball "
+                         "contains you. 0 leaves that set empty.");
     changed |= Slider("Ground tint", c.groundTint, 0.0f, 2.0f, "%.2f",
                       "Multiplies the scene by a light grid around you. 0 leaves surfaces as the client drew them. "
                       "Each cell sums nearby lamp colours, wide and nearly flat, and stops at the ceiling. Cobbles, "
-                      "walls, terrain, and characters already drawn are brightened. File light intensity does not "
+                      "walls, terrain, and characters already drawn are brightened. Map light intensity does not "
                       "scale this.");
     changed |= Slider("Grid cell", c.groundCell, 4.0f, 16.0f, "%.0f yd",
                       "Size of one light-grid cell in yards. The grid is 32 cells across and recentres on you. "

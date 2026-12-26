@@ -54,7 +54,7 @@ MapLightSet& GlobalMapLights();
 
 float MapLightRuntimeRadius(const MapLight& light, const PointLightUpload& upload);
 
-void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool fileLights, const MapLightSet& lights,
+void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLights, const MapLightSet& lights,
                              const PointLightUpload& upload, MapLightHold& hold, int proximityLights,
-                             float fileIntensity = 1.0f, float fileEqualize = 1.0f, float torchedReach = 1.0f,
-                             float localIntensity = 1.0f);
+                             float markedIntensity = 1.0f, float fileEqualize = 1.0f, float torchedReach = 1.0f,
+                             float localIntensity = 1.0f, float unmarkedIntensity = -1.0f);

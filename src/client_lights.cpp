@@ -202,7 +202,7 @@ void PublishUnsafe()
         return;
     }
     const Config& cfg = GlobalConfig().Get();
-    if (!cfg.fileLights)
+    if (!cfg.mapLights || !cfg.torchedFileLights)
     {
         if (!g_held.empty())
             RetireAll(scene);
@@ -256,7 +256,7 @@ void PublishUnsafe()
     g_scene = scene;
 
     const uint32_t stamp = ReadValue<uint32_t>(scene + kSceneFrameStamp);
-    const float markedScale = cfg.fileLightIntensity * cfg.fileLightEqualize;
+    const float markedScale = cfg.torchedFileIntensity * cfg.fileLightEqualize;
     for (uint32_t index = 0; index < wanted.size(); ++index)
     {
         if (wanted[index] != 1)
@@ -496,7 +496,7 @@ void ResetTorchedLinkGrid()
 float ClientNodeFogCutoff()
 {
     const Config& cfg = GlobalConfig().Get();
-    if (!cfg.fileLights)
+    if (!cfg.mapLights)
         return 0.0f;
     const float span = std::isfinite(cfg.torchedFileReach) && cfg.torchedFileReach > 0.0f ? cfg.torchedFileReach : 1.0f;
     return kTorchedFogChord * span;

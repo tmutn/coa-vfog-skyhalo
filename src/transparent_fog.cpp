@@ -244,7 +244,7 @@ RayPointLights PointLightsAlong(const FitPointLights& points, const float* direc
     return lit;
 }
 
-float PointLightScattering(const RayPointLights& lit, uint32_t index, float distance)
+float PointLightScattering(const RayPointLights& lit, uint32_t index, float distance, float phase)
 {
     const LocalPointLight& light = lit.points->lights[index];
     float toLight[3];
@@ -258,7 +258,7 @@ float PointLightScattering(const RayPointLights& lit, uint32_t index, float dist
                 attenuation[2] * distanceSquared);
     const float boundaryFade = std::clamp(
         (light.cutoff - lightDistance) * kLightBoundaryFadeRate / std::max(light.cutoff, kMinLightRadius), 0.0f, 1.0f);
-    return falloff * boundaryFade * PhaseHG(lit.points->phase, Dot3(toLight, lit.direction) / lightDistance);
+    return falloff * boundaryFade * PhaseHG(phase, Dot3(toLight, lit.direction) / lightDistance);
 }
 
 float PortionDensity(const StepLayers& stepLayers, float distance)
@@ -312,7 +312,7 @@ float QuadratureFraction(int sample)
 }
 
 void AccumulatePointLightPiece(const StepLayers& stepLayers, const RayPointLights& lit, float from, float to,
-                               float* radiance)
+                               int stepIndex, float* radiance)
 {
     const float length = to - from;
     const float middle = from + 0.5f * length;
@@ -325,9 +325,16 @@ void AccumulatePointLightPiece(const StepLayers& stepLayers, const RayPointLight
         if (!ChordCovers(lit.chords[i], middle))
             continue;
         const uint32_t light = lit.chords[i].light;
+        const bool distant = lit.points->lights[light].farStep != 0;
+        if (distant && (stepIndex & 1) != 0 && lit.chords[i].start < from)
+            continue;
         float scattering = 0.0f;
-        for (int sample = 0; sample < kQuadratureSamples; ++sample)
-            scattering += PointLightScattering(lit, light, from + length * QuadratureFraction(sample));
+        if (distant)
+            scattering = 2.0f * PointLightScattering(lit, light, middle, 0.0f);
+        else
+            for (int node = 0; node < kQuadratureSamples; ++node)
+                scattering += PointLightScattering(lit, light, from + length * QuadratureFraction(node),
+                                                   lit.points->phase);
         const float* colour = lit.points->lights[light].uploadedColor;
         for (int c = 0; c < 3; ++c)
             radiance[c] += colour[c] * weightedDensity * scattering * kLocalLightFogGain;
@@ -335,7 +342,7 @@ void AccumulatePointLightPiece(const StepLayers& stepLayers, const RayPointLight
 }
 
 void AccumulatePointLights(const StepLayers& stepLayers, const RayPointLights& lit, float stepStart, float stepEnd,
-                           float* radiance)
+                           int stepIndex, float* radiance)
 {
     if (stepLayers.count == 0 || !ChordsMeetStep(lit, stepStart, stepEnd))
         return;
@@ -343,7 +350,7 @@ void AccumulatePointLights(const StepLayers& stepLayers, const RayPointLights& l
     const int cutCount = PieceCuts(stepLayers, lit, stepStart, stepEnd, cuts);
     for (int piece = 0; piece + 1 < cutCount; ++piece)
         if (cuts[piece + 1] > cuts[piece])
-            AccumulatePointLightPiece(stepLayers, lit, cuts[piece], cuts[piece + 1], radiance);
+            AccumulatePointLightPiece(stepLayers, lit, cuts[piece], cuts[piece + 1], stepIndex, radiance);
 }
 
 void IntegrateRay(const FogParams& fog, const FitPointLights& points, const FitRay& fitRay, const FrameInputs& in,
@@ -364,7 +371,7 @@ void IntegrateRay(const FogParams& fog, const FitPointLights& points, const FitR
         StepLayers stepLayers;
         for (const FogLayer& layer : fog.layers)
             AccumulateLayer(layer, ray, stepStart, stepEnd, radiance, opticalDepth, stepLayers);
-        AccumulatePointLights(stepLayers, lit, stepStart, stepEnd, radiance);
+        AccumulatePointLights(stepLayers, lit, stepStart, stepEnd, step, radiance);
         if (opticalDepth > 0.0f)
         {
             const float opacity = StepOpacity(opticalDepth);

@@ -543,9 +543,9 @@ WorldFogInputs ReadWorldFogInputs(const Config& cfg)
     WorldFogInputs world = {};
     world.valid = g_worldClient->frameInputs(world.in, cfg.localLights, LocalLightUpload(cfg));
     if (world.valid)
-        SelectSharedPointLights(world.in, cfg.localLights, cfg.fileLights, GlobalMapLights(), MapLightUpload(cfg),
-                                g_mapLightHold, cfg.proximityLights, cfg.fileLightIntensity, cfg.fileLightEqualize,
-                                cfg.torchedFileReach, cfg.localLightIntensity);
+        SelectSharedPointLights(world.in, cfg.localLights, cfg.mapLights, GlobalMapLights(), MapLightUpload(cfg),
+                                g_mapLightHold, cfg.proximityLights, cfg.torchedFileIntensity, cfg.fileLightEqualize,
+                                cfg.torchedFileReach, cfg.localLightIntensity, cfg.mapLightIntensity);
     if (g_stockFogPushed)
         UseClientFogRangeInsteadOfPushed(world.in);
     UseDeliveredGlow(world.in);

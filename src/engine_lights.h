@@ -3,11 +3,16 @@
 #include <cstdint>
 
 constexpr uint32_t kMaxLivePointLights = 16;
+constexpr uint32_t kClientFogLights = 8;
+constexpr uint32_t kViewMapLights = 24;
 constexpr uint32_t kProximityMapLights = 8;
-constexpr uint32_t kMaxLocalPointLights = kMaxLivePointLights + kProximityMapLights;
+constexpr uint32_t kMaxLocalPointLights = kClientFogLights + kViewMapLights + kProximityMapLights;
 constexpr uint32_t kLocalLightTextureWidth = 128;
+constexpr float kFarFogLodYards = 80.0f;
+constexpr float kFileLiveYieldYards = 2.0f;
 static_assert(kMaxLocalPointLights * 3 <= kLocalLightTextureWidth,
               "each selected point light occupies three texels");
+static_assert(kViewMapLights % 3 == 0, "view seats split into three equal depth bands");
 constexpr float kLocalPointLightContributionCutoff = 1.0f / 256.0f;
 constexpr float kMaxLocalPointLightRadius = 200.0f;
 constexpr float kLocalLightGamma = 2.2f;
@@ -26,6 +31,7 @@ struct LocalPointLight
     float uploadedColor[3] = {};
     float cutoff = 0.0f;
     uint32_t enabled = 1;
+    uint32_t farStep = 0;
     uintptr_t nativeId = 0;
 };
 

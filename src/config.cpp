@@ -69,7 +69,8 @@ const FloatSetting kFloatSettings[] = {
     {"ClassicExposure", &Config::classicExposure, 0.0f, 10.0f},
     {"LocalLightIntensity", &Config::localLightIntensity, 0.0f, 8.0f},
     {"LocalLightPhase", &Config::localLightPhase, -0.9f, 0.9f},
-    {"FileLightIntensity", &Config::fileLightIntensity, 0.0f, 4.0f},
+    {"TorchedFileIntensity", &Config::torchedFileIntensity, 0.0f, 4.0f},
+    {"MapLightIntensity", &Config::mapLightIntensity, 0.0f, 4.0f},
     {"FileLightEqualize", &Config::fileLightEqualize, 0.0f, 8.0f},
     {"TorchedFileReach", &Config::torchedFileReach, 0.25f, 2.0f},
     {"GroundTint", &Config::groundTint, 0.0f, 2.0f},
@@ -103,7 +104,7 @@ const FloatSetting kWaterFloatSettings[] = {
 
 const BoolSetting kBoolSettings[] = {
     {"GlowCompensation", &Config::glowCompensation}, {"LocalLights", &Config::localLights},
-    {"FileLights", &Config::fileLights},
+    {"MapLights", &Config::mapLights},               {"TorchedFileLights", &Config::torchedFileLights},
     {"GroundLive", &Config::groundLive},
     {"InteriorAware", &Config::interiorAware},
     {"Underwater", &Config::underwater},             {"LiquidDepth", &Config::liquidDepth},
@@ -528,15 +529,12 @@ Config ConfigStore::ReadFile() const
     ForEachIntSetting([&](const IntSetting& s) { c.*s.value = ReadInt(p, s.key, c.*s.value, s.lo, s.hi); });
     ForEachFloatSetting([&](const FloatSetting& s) { c.*s.value = ReadFloat(p, s.key, c.*s.value, s.lo, s.hi); });
     ForEachBoolSetting([&](const BoolSetting& s) { c.*s.value = ReadInt(p, s.key, c.*s.value ? 1 : 0, 0, 1) != 0; });
-    if (!ProfileKeyPresent(p, "FileLights") && ProfileKeyPresent(p, "MapLights"))
-        c.fileLights = ReadInt(p, "MapLights", 0, 0, 1) != 0;
-    if (!ProfileKeyPresent(p, "FileLightIntensity"))
-    {
-        if (ProfileKeyPresent(p, "TorchedFileIntensity"))
-            c.fileLightIntensity = ReadFloat(p, "TorchedFileIntensity", c.fileLightIntensity, 0.0f, 4.0f);
-        else if (ProfileKeyPresent(p, "MapLightIntensity"))
-            c.fileLightIntensity = ReadFloat(p, "MapLightIntensity", c.fileLightIntensity, 0.0f, 4.0f);
-    }
+    if (!ProfileKeyPresent(p, "MapLights") && ProfileKeyPresent(p, "FileLights"))
+        c.mapLights = ReadInt(p, "FileLights", 0, 0, 1) != 0;
+    if (!ProfileKeyPresent(p, "TorchedFileIntensity") && ProfileKeyPresent(p, "FileLightIntensity"))
+        c.torchedFileIntensity = ReadFloat(p, "FileLightIntensity", c.torchedFileIntensity, 0.0f, 4.0f);
+    if (!ProfileKeyPresent(p, "MapLightIntensity") && ProfileKeyPresent(p, "FileLightIntensity"))
+        c.mapLightIntensity = ReadFloat(p, "FileLightIntensity", c.mapLightIntensity, 0.0f, 4.0f);
     ClampLiveSettings(c);
     return c;
 }

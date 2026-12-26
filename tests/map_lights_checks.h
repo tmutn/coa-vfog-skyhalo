@@ -170,6 +170,22 @@ bool UploadedNative(const FrameInputs& frame, uintptr_t nativeId)
     return false;
 }
 
+uint32_t UploadedFarStep(const FrameInputs& frame, uintptr_t nativeId)
+{
+    const uint32_t begin = frame.localLights.pointLightCount - frame.localLights.mapLightCount;
+    for (uint32_t i = begin; i < frame.localLights.pointLightCount; ++i)
+        if (frame.localLights.pointLights[i].nativeId == nativeId)
+            return frame.localLights.pointLights[i].farStep;
+    return 2;
+}
+
+void PaintLivePeak(FrameInputs& frame, uint32_t slot, float peak)
+{
+    LocalPointLight& light = frame.localLights.pointLights[slot];
+    light.color[0] = light.color[1] = light.color[2] = peak;
+    light.uploadedColor[0] = light.uploadedColor[1] = light.uploadedColor[2] = peak;
+}
+
 bool LiveNative(const FrameInputs& frame, uintptr_t nativeId)
 {
     const uint32_t end = frame.localLights.pointLightCount - frame.localLights.mapLightCount;
@@ -192,42 +208,44 @@ void SelectNear(FrameInputs& frame, bool mapLights, const MapLightSet& lights, M
 
 void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
 {
-    Check(!Config().fileLights && Config().fileLightIntensity == 1.0f && Config().fileLightEqualize == 1.52f,
-          "file lights default off at intensity 1 and equalize 1.52");
+    Check(!Config().mapLights && Config().torchedFileLights && Config().torchedFileIntensity == 1.0f &&
+              Config().mapLightIntensity == 1.0f && Config().fileLightEqualize == 1.52f,
+          "map lights default off, torched file lights on, both intensities 1, and equalize 1.52");
     const std::string shippedText = ReadText(shippedIni);
-    Check(shippedText.find("FileLights=0") != std::string::npos &&
-              shippedText.find("FileLightIntensity=1") != std::string::npos &&
+    Check(shippedText.find("MapLights=0") != std::string::npos &&
+              shippedText.find("TorchedFileIntensity=1") != std::string::npos &&
+              shippedText.find("MapLightIntensity=1") != std::string::npos &&
               shippedText.find("FileLightEqualize=1.52") != std::string::npos,
-          "the shipped ini documents FileLights=0, FileLightIntensity=1 and FileLightEqualize=1.52");
+          "the shipped ini documents MapLights=0, both intensities at 1, and FileLightEqualize=1.52");
 
     const std::wstring mapIni = FullPath(outDir + L"\\map-lights.ini");
     Check(CopyFileW(shippedIni.c_str(), mapIni.c_str(), FALSE) != FALSE, "shipped CoAVolFog.ini copied for map lights");
     ConfigStore documented;
     documented.Load(NarrowPath(mapIni));
-    Check(!documented.Get().fileLights && documented.Get().fileLightIntensity == 1.0f &&
-              documented.Get().fileLightEqualize == 1.52f,
-          "FileLights=0 stays off at intensity 1 and equalize 1.52");
-    WritePrivateProfileStringW(L"CoAVolFog", L"FileLights", nullptr, mapIni.c_str());
+    Check(!documented.Get().mapLights && documented.Get().torchedFileIntensity == 1.0f &&
+              documented.Get().mapLightIntensity == 1.0f && documented.Get().fileLightEqualize == 1.52f,
+          "MapLights=0 stays off at both intensities 1 and equalize 1.52");
+    WritePrivateProfileStringW(L"CoAVolFog", L"MapLights", nullptr, mapIni.c_str());
     documented.Load(NarrowPath(mapIni));
-    Check(!documented.Get().fileLights, "an absent FileLights key stays off when MapLights is also absent");
-    WritePrivateProfileStringW(L"CoAVolFog", L"MapLights", L"2", mapIni.c_str());
+    Check(!documented.Get().mapLights, "an absent MapLights key stays off when FileLights is also absent");
+    WritePrivateProfileStringW(L"CoAVolFog", L"FileLights", L"2", mapIni.c_str());
     documented.Load(NarrowPath(mapIni));
-    Check(documented.Get().fileLights, "an absent FileLights key follows MapLights, and 2 clamps on");
-    WritePrivateProfileStringW(L"CoAVolFog", L"FileLights", L"0", mapIni.c_str());
+    Check(documented.Get().mapLights, "an absent MapLights key follows FileLights, and 2 clamps on");
+    WritePrivateProfileStringW(L"CoAVolFog", L"MapLights", L"0", mapIni.c_str());
     documented.Load(NarrowPath(mapIni));
-    Check(!documented.Get().fileLights, "FileLights=0 stays off while MapLights=2 is still present");
-    WritePrivateProfileStringW(L"CoAVolFog", L"FileLightIntensity", nullptr, mapIni.c_str());
-    WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileIntensity", L"2", mapIni.c_str());
-    documented.Load(NarrowPath(mapIni));
-    Check(documented.Get().fileLightIntensity == 2.0f, "an absent FileLightIntensity key follows TorchedFileIntensity");
+    Check(!documented.Get().mapLights, "MapLights=0 stays off while FileLights=2 is still present");
     WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileIntensity", nullptr, mapIni.c_str());
-    WritePrivateProfileStringW(L"CoAVolFog", L"MapLightIntensity", L"3", mapIni.c_str());
+    WritePrivateProfileStringW(L"CoAVolFog", L"MapLightIntensity", nullptr, mapIni.c_str());
+    WritePrivateProfileStringW(L"CoAVolFog", L"FileLightIntensity", L"2", mapIni.c_str());
     documented.Load(NarrowPath(mapIni));
-    Check(documented.Get().fileLightIntensity == 3.0f,
-          "with FileLightIntensity and TorchedFileIntensity absent, MapLightIntensity is used");
-    WritePrivateProfileStringW(L"CoAVolFog", L"FileLightIntensity", L"9", mapIni.c_str());
+    Check(documented.Get().torchedFileIntensity == 2.0f && documented.Get().mapLightIntensity == 2.0f,
+          "absent intensity keys follow FileLightIntensity");
+    WritePrivateProfileStringW(L"CoAVolFog", L"FileLightIntensity", nullptr, mapIni.c_str());
+    WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileIntensity", L"9", mapIni.c_str());
+    WritePrivateProfileStringW(L"CoAVolFog", L"MapLightIntensity", L"9", mapIni.c_str());
     documented.Load(NarrowPath(mapIni));
-    Check(documented.Get().fileLightIntensity == 4.0f, "FileLightIntensity=9 clamps to 4");
+    Check(documented.Get().torchedFileIntensity == 4.0f && documented.Get().mapLightIntensity == 4.0f,
+          "TorchedFileIntensity=9 and MapLightIntensity=9 clamp to 4");
     WritePrivateProfileStringW(L"CoAVolFog", L"FileLightEqualize", L"9", mapIni.c_str());
     documented.Load(NarrowPath(mapIni));
     Check(documented.Get().fileLightEqualize == 8.0f, "FileLightEqualize=9 clamps to 8");
@@ -236,13 +254,13 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     Check(documented.Get().fileLightEqualize == 1.52f, "an absent FileLightEqualize key stays 1.52");
     Config off;
     Config on = off;
-    on.fileLights = true;
-    Check(!SameFogSettings(off, on) && SettingChanges(off, on) == "FileLights 0 -> 1",
-          "file lights discard fog history and log FileLights 0 -> 1");
+    on.mapLights = true;
+    Check(!SameFogSettings(off, on) && SettingChanges(off, on) == "MapLights 0 -> 1",
+          "map lights discard fog history and log MapLights 0 -> 1");
     Config brighter;
-    brighter.fileLightIntensity = 2.0f;
-    Check(!SameFogSettings(Config(), brighter) && SettingChanges(Config(), brighter) == "FileLightIntensity 1 -> 2",
-          "FileLightIntensity defaults to 1, discards fog history and logs its change");
+    brighter.torchedFileIntensity = 2.0f;
+    Check(!SameFogSettings(Config(), brighter) && SettingChanges(Config(), brighter) == "TorchedFileIntensity 1 -> 2",
+          "TorchedFileIntensity defaults to 1, discards fog history and logs its change");
 
     const std::string missingPath = NarrowPath(FullPath(outDir + L"\\missing-maplights.bin"));
     MapLightSet missing;
@@ -300,7 +318,7 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
               half.localLights.pointLights[0].cutoff == full.localLights.pointLights[0].cutoff &&
               half.localLights.pointLights[0].uploadedColor[0] == 0.5f &&
               full.localLights.pointLights[0].uploadedColor[0] == 1.0f,
-          "FileLightIntensity scales an unmarked lamp and equalize 1.52 does not");
+          "the intensity scales an unmarked lamp and equalize 1.52 does not");
 
     std::vector<MapDiskRecord> rejected;
     rejected.push_back(MapDisk(0, 0.0f, 0.0f, 1.0f, 10.0f, 1.0f, 0.0f));
@@ -351,7 +369,7 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     Check(grazeFrame.localLights.mapLightCount == 4 && UploadedNative(grazeFrame, 0) &&
               UploadedNative(grazeFrame, 1) && UploadedNative(grazeFrame, 2) && UploadedNative(grazeFrame, 3) &&
               !UploadedNative(grazeFrame, 4),
-          "a 40-yard ball that still meets the view is kept, and one that misses the view stays out");
+          "a 20 yard fog ball that still meets the view is kept, and one that misses the view stays out");
 
     MapLightSet tunnel;
     tunnel.lights.push_back(MapLamp(0, -4.0f, 0.0f, 12.0f, 40.0f));
@@ -362,9 +380,9 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     FrameInputs tunnelFrame = MapView(0, 1000.0f);
     MapLightHold tunnelHold;
     SelectMap(tunnelFrame, true, tunnel, tunnelHold);
-    Check(tunnelFrame.localLights.mapLightCount == 16 && UploadedNative(tunnelFrame, 0) &&
+    Check(tunnelFrame.localLights.mapLightCount == 2 && UploadedNative(tunnelFrame, 0) &&
               UploadedNative(tunnelFrame, 1) && !UploadedNative(tunnelFrame, 22),
-          "tunnel brackets keep their seats, covering balls fill the rest, and a miss stays out");
+          "tunnel brackets keep their seats, and a ball that misses the view stays out");
 
     MapLightSet spread;
     const float cell[4] = {-75.0f, -25.0f, 25.0f, 75.0f};
@@ -386,8 +404,8 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
         }
         columns = columns && found;
     }
-    Check(spreadFrame.localLights.mapLightCount == 16 && columns && !UploadedNative(spreadFrame, 16),
-          "seventeen spread lamps upload sixteen and the dropped lamp is not an entire edge");
+    Check(spreadFrame.localLights.mapLightCount == 17 && columns && UploadedNative(spreadFrame, 16),
+          "seventeen spread lamps all meet the view and all upload");
 
     MapLightSet pairOnly;
     pairOnly.lights.push_back(MapLamp(0, 0.0f, 0.0f, 80.0f, 10.0f));
@@ -396,7 +414,7 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     MapLightHold pairHold;
     SelectMap(pairFrame, true, pairOnly, pairHold);
     Check(pairFrame.localLights.mapLightCount == 2 && UploadedNative(pairFrame, 0) && UploadedNative(pairFrame, 1),
-          "two lamps on the same point both upload when they fit in the sixteen");
+          "two lamps on the same point both upload when they fit in the view seats");
 
     MapLightSet crowded;
     crowded.lights.push_back(MapLamp(0, -75.0f, -75.0f, 100.0f, 10.0f));
@@ -410,9 +428,9 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     FrameInputs crowdedFrame = MapView(0, 1000.0f);
     MapLightHold crowdedHold;
     SelectMap(crowdedFrame, true, crowded, crowdedHold);
-    Check(crowdedFrame.localLights.mapLightCount == 16 && UploadedNative(crowdedFrame, 0) &&
-              UploadedNative(crowdedFrame, 1) && !UploadedNative(crowdedFrame, 16),
-          "sixteen seats keep the nearer lamps, and the later lamp at the far corner waits");
+    Check(crowdedFrame.localLights.mapLightCount == 17 && UploadedNative(crowdedFrame, 0) &&
+              UploadedNative(crowdedFrame, 1) && UploadedNative(crowdedFrame, 16),
+          "seventeen lamps that meet the view all upload");
 
     FrameInputs room = MapView(0, 1000.0f);
     for (int i = 0; i < 12; ++i)
@@ -425,15 +443,15 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     roomLights.lights.push_back(MapLamp(0, 60.0f, -60.0f, 100.0f, 9.0f));
     MapLightHold roomHold;
     SelectMap(room, true, roomLights, roomHold);
-    const bool roomFirst = room.localLights.pointLightCount == 16 && room.localLights.mapLightCount == 4 &&
+    const bool roomFirst = room.localLights.pointLightCount == 13 && room.localLights.mapLightCount == 5 &&
                            UploadedNative(room, 0) && UploadedNative(room, 1) && UploadedNative(room, 2) &&
-                           UploadedNative(room, 3) && !UploadedNative(room, 4);
+                           UploadedNative(room, 3) && UploadedNative(room, 4);
     room = MapView(0, 1000.0f);
     for (int i = 0; i < 12; ++i)
         AddLiveTorch(room, static_cast<float>(i - 6) * 3.0f, 0.0f, 20.0f, 15.0f, static_cast<uintptr_t>(100 + i));
     SelectMap(room, true, roomLights, roomHold);
-    Check(roomFirst && room.localLights.mapLightCount == 4 && UploadedNative(room, 0) && !UploadedNative(room, 4),
-          "four spare seats keep the stronger lamps, and that incumbent keeps its seat");
+    Check(roomFirst && room.localLights.mapLightCount == 5 && UploadedNative(room, 0) && UploadedNative(room, 4),
+          "twelve live torches keep eight seats, and all five file lamps that meet the view upload");
 
     FrameInputs pile = MapView(0, 1000.0f);
     for (int i = 0; i < 14; ++i)
@@ -449,8 +467,9 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     pileHold.index[1] = 1;
     pileHold.index[2] = 2;
     SelectMap(pile, true, pileLights, pileHold);
-    Check(pile.localLights.mapLightCount == 2 && UploadedNative(pile, 0) && UploadedNative(pile, 1),
-          "two spare seats keep the earlier incumbents");
+    Check(pile.localLights.mapLightCount == 3 && UploadedNative(pile, 0) && UploadedNative(pile, 1) &&
+              UploadedNative(pile, 2),
+          "three file lamps that meet the view all upload beside the live seats");
 
     FrameInputs signedCell = MapView(0, 1000.0f);
     for (int i = 0; i < 14; ++i)
@@ -463,9 +482,9 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     signedLights.lights.push_back(MapLamp(0, 8.0f, 0.0f, -2.0f, 15.0f));
     MapLightHold signedHold;
     SelectMap(signedCell, true, signedLights, signedHold);
-    Check(signedCell.localLights.mapLightCount == 2 && UploadedNative(signedCell, 0) &&
-              UploadedNative(signedCell, 3) && !UploadedNative(signedCell, 1) && !UploadedNative(signedCell, 2),
-          "two spare seats keep the two lamps closest to the camera");
+    Check(signedCell.localLights.mapLightCount == 4 && UploadedNative(signedCell, 0) &&
+              UploadedNative(signedCell, 1) && UploadedNative(signedCell, 2) && UploadedNative(signedCell, 3),
+          "four file lamps whose 20 yard balls meet the view all upload");
 
     FrameInputs turned = MapView(0, 1000.0f);
     MapLightSet turnedLights;
@@ -476,33 +495,30 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
         turnedLights.lights.push_back(MapLamp(0, static_cast<float>(i - 8) * 8.0f, 0.0f, 50.0f, 10.0f));
     MapLightHold turnedHold;
     SelectMap(turned, true, turnedLights, turnedHold);
-    Check(turned.localLights.mapLightCount == 16 && UploadedNative(turned, 0) && UploadedNative(turned, 1) &&
+    Check(turned.localLights.mapLightCount == 18 && UploadedNative(turned, 0) && UploadedNative(turned, 1) &&
               !UploadedNative(turned, 2),
-          "a lamp behind the camera stays while its ball covers the view, and one beyond that ball stays out");
+          "lamps whose 20 yard ball meets the view upload, including one behind the camera, and one beyond it stays "
+          "out");
 
-    FrameInputs sticky = MapView(0, 1000.0f);
-    for (int i = 0; i < 15; ++i)
-        AddLiveTorch(sticky, static_cast<float>(i - 7) * 3.0f, 0.0f, 20.0f, 15.0f, static_cast<uintptr_t>(200 + i));
-    MapLightSet stickyLights;
-    stickyLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 100.0f, 10.0f));
-    MapLightHold stickyHold;
-    SelectMap(sticky, true, stickyLights, stickyHold);
-    const bool firstHeld = sticky.localLights.mapLightCount == 1 && UploadedNative(sticky, 0) && stickyHold.count == 1;
-    sticky = MapView(0, 1000.0f);
-    for (int i = 0; i < 15; ++i)
-        AddLiveTorch(sticky, static_cast<float>(i - 7) * 3.0f, 0.0f, 20.0f, 15.0f, static_cast<uintptr_t>(200 + i));
-    stickyLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 100.0f, 11.0f));
-    SelectMap(sticky, true, stickyLights, stickyHold);
-    const bool littleStays = sticky.localLights.mapLightCount == 1 && UploadedNative(sticky, 0) &&
-                             !UploadedNative(sticky, 1);
-    sticky = MapView(0, 1000.0f);
-    for (int i = 0; i < 15; ++i)
-        AddLiveTorch(sticky, static_cast<float>(i - 7) * 3.0f, 0.0f, 20.0f, 15.0f, static_cast<uintptr_t>(200 + i));
-    stickyLights.lights[1].radius = 13.0f;
-    SelectMap(sticky, true, stickyLights, stickyHold);
-    Check(firstHeld && littleStays && sticky.localLights.mapLightCount == 1 && UploadedNative(sticky, 1) &&
-              !UploadedNative(sticky, 0),
-          "an incumbent map lamp stays against a radius of 11 and drops when the newcomer reaches 13");
+    MapLightSet crowdedNear;
+    for (int i = 0; i < 30; ++i)
+        crowdedNear.lights.push_back(MapLamp(0, static_cast<float>(i) * 0.5f, 0.0f, 30.0f, 10.0f));
+    FrameInputs bandFrame = MapView(0, 1000.0f);
+    MapLightHold bandHold;
+    SelectMap(bandFrame, true, crowdedNear, bandHold);
+    const bool opened = bandFrame.localLights.mapLightCount == 24 && UploadedNative(bandFrame, 0) &&
+                        UploadedNative(bandFrame, 23) && !UploadedNative(bandFrame, 24);
+    crowdedNear.lights.push_back(MapLamp(0, 0.0f, 0.0f, 28.0f, 10.0f));
+    bandFrame = MapView(0, 1000.0f);
+    SelectMap(bandFrame, true, crowdedNear, bandHold);
+    const bool mildStays = opened && bandFrame.localLights.mapLightCount == 24 && UploadedNative(bandFrame, 0) &&
+                           UploadedNative(bandFrame, 23) && !UploadedNative(bandFrame, 30);
+    crowdedNear.lights.push_back(MapLamp(0, 0.0f, 0.0f, 10.0f, 10.0f));
+    bandFrame = MapView(0, 1000.0f);
+    SelectMap(bandFrame, true, crowdedNear, bandHold);
+    Check(mildStays && bandFrame.localLights.mapLightCount == 24 && UploadedNative(bandFrame, 0) &&
+              UploadedNative(bandFrame, 31) && !UploadedNative(bandFrame, 23) && !UploadedNative(bandFrame, 30),
+          "a full near band keeps its incumbents against a mild newcomer and yields one seat to a much closer lamp");
 
     FrameInputs moved = MapView(0, 1000.0f);
     AddLiveTorch(moved, 0.0f, 0.0f, 20.0f, 15.0f, 9);
@@ -580,7 +596,7 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     SelectMap(flaggedOff, false, indoorLights, offHold);
     Check(flaggedOff.localLights.pointLightCount == 1 && flaggedOff.localLights.mapLightCount == 0 &&
               flaggedOff.localLights.mapRecordCount == 1 && LiveNative(flaggedOff, 5) && offHold.count == 0,
-          "FileLights=0 uploads only the live light that passes the frustum");
+          "map lights off uploads only the live light that passes the frustum");
 
     FrameInputs open = MapView(0, 1000.0f);
     open.glProjection[11] = 0.0f;
@@ -714,11 +730,10 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     towerLights.rooms.push_back(RoomBox(0, -10.0f, -10.0f, 180.0f, 10.0f, 10.0f, 220.0f));
     MapLightHold towerHold;
     SelectMap(tower, true, towerLights, towerHold);
-    Check(tower.localLights.pointLightCount == 16 && tower.localLights.mapLightCount == 2 &&
-              UploadedNative(tower, 0) && UploadedNative(tower, 2) && !UploadedNative(tower, 1) &&
-              !UploadedNative(tower, 3),
-          "a lamp behind the camera whose ball meets the view shares the spare seats with the nearer lamp in "
-          "front, and the farther lamps wait");
+    Check(tower.localLights.pointLightCount == 10 && tower.localLights.mapLightCount == 2 &&
+              !UploadedNative(tower, 0) && !UploadedNative(tower, 1) && UploadedNative(tower, 2) &&
+              UploadedNative(tower, 3),
+          "two lamps behind the camera miss a 20 yard ball, and the lamp in front and the far lamp upload");
 
     FrameInputs nearest = MapView(0, 1000.0f);
     nearest.localLights.cameraInterior = true;
@@ -732,9 +747,9 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     nearestLights.rooms.push_back(RoomBox(0, -40.0f, -40.0f, -40.0f, 40.0f, 40.0f, 40.0f));
     MapLightHold nearestHold;
     SelectMap(nearest, true, nearestLights, nearestHold);
-    Check(nearest.localLights.pointLightCount == 16 && nearest.localLights.mapLightCount == 1 &&
+    Check(nearest.localLights.pointLightCount == 9 && nearest.localLights.mapLightCount == 1 &&
               UploadedNative(nearest, 0) && !UploadedNative(nearest, 1),
-          "with fifteen live lights seated, the nearer lamp whose ball meets the view takes the spare seat");
+          "eight live seats stay, and the lamp whose 20 yard ball meets the view uploads");
 
     FrameInputs unmatched = MapView(0, 1000.0f);
     unmatched.localLights.cameraInterior = true;
@@ -790,15 +805,15 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
         fullSeatLights.lights.push_back(MapLamp(0, 0.0f, static_cast<float>(i), 0.0f, 40.0f));
     MapLightHold fullSeatHold;
     SelectNear(fullSeats, true, fullSeatLights, fullSeatHold, 8);
-    bool seatsKept = fullSeats.localLights.pointLightCount == kMaxLocalPointLights &&
-                     fullSeats.localLights.mapLightCount == 8 && fullSeatHold.count == 0 &&
-                     !UploadedNative(fullSeats, 8);
-    for (int i = 0; i < 16; ++i)
+    bool seatsKept = fullSeats.localLights.pointLightCount == 17 && fullSeats.localLights.mapLightCount == 9 &&
+                     fullSeatHold.count == 1 && fullSeatHold.index[0] == 8 && UploadedNative(fullSeats, 8);
+    for (int i = 0; i < 8; ++i)
         seatsKept = seatsKept && LiveNative(fullSeats, static_cast<uintptr_t>(100 + i));
+    for (int i = 8; i < 16; ++i)
+        seatsKept = seatsKept && !LiveNative(fullSeats, static_cast<uintptr_t>(100 + i));
     for (int i = 0; i < 8; ++i)
         seatsKept = seatsKept && UploadedNative(fullSeats, static_cast<uintptr_t>(i));
-    Check(seatsKept, "sixteen live lights keep the regular seats, eight radius lamps still upload, and the ninth "
-                     "waits");
+    Check(seatsKept, "eight live seats stay, eight radius lamps upload, and the ninth takes a view seat");
 
     FrameInputs outside = MapView(0, 1000.0f);
     MapLightSet indoorPosts;
@@ -851,17 +866,18 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     rear.lights.push_back(MapLamp(0, 0.0f, 0.0f, -10.0f, 40.0f));
     MapLightHold rearHold;
     SelectNear(rearView, true, rear, rearHold, 8);
-    Check(rearView.localLights.pointLightCount == 17 && rearView.localLights.mapLightCount == 1 &&
+    Check(rearView.localLights.pointLightCount == 9 && rearView.localLights.mapLightCount == 1 &&
               UploadedNative(rearView, 0) && rearHold.count == 0,
-          "a lamp behind the camera whose reach covers the camera keeps a radius seat when the regular seats are full");
+          "a lamp behind the camera whose ball contains the camera keeps a radius seat beside the eight live seats");
 
     FrameInputs blocked = MapView(0, 1000.0f);
     for (int i = 0; i < 16; ++i)
         AddLiveTorch(blocked, 0.0f, 0.0f, 20.0f, 15.0f, static_cast<uintptr_t>(300 + i));
     MapLightHold blockedHold;
     SelectNear(blocked, true, rear, blockedHold, 0);
-    Check(blocked.localLights.pointLightCount == 16 && blocked.localLights.mapLightCount == 0,
-          "zero radius seats leave a covering lamp out when the sixteen regular seats are full");
+    Check(blocked.localLights.pointLightCount == 9 && blocked.localLights.mapLightCount == 1 &&
+              UploadedNative(blocked, 0),
+          "zero radius seats still give a covering lamp a view seat of its own");
 
     FrameInputs switchedOff = MapView(0, 1000.0f);
     MapLightHold switchedHold;
@@ -878,4 +894,124 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     Check(spell.localLights.pointLightCount == 2 && spell.localLights.mapLightCount == 1 && LiveNative(spell, 7) &&
               UploadedNative(spell, 0),
           "a live light keeps its regular seat and does not take a radius seat");
+
+    FrameInputs yield = MapView(0, 1000.0f);
+    AddLiveTorch(yield, 0.0f, 0.0f, 0.0f, 20.0f, 7);
+    MapLightSet yieldLights;
+    yieldLights.lights.push_back(MapLamp(0, 1.0f, 0.0f, 0.0f, 10.0f));
+    MapLight marked = MapLamp(0, 1.0f, 0.0f, 0.0f, 10.0f);
+    marked.torch = true;
+    yieldLights.lights.push_back(marked);
+    MapLightHold yieldHold;
+    SelectNear(yield, true, yieldLights, yieldHold, 8);
+    Check(yield.localLights.mapLightCount == 1 && !UploadedNative(yield, 0) && UploadedNative(yield, 1) &&
+              LiveNative(yield, 7),
+          "an unmarked row within 2 yards of a live seat yields, and a marked lamp there keeps its seat");
+
+    FrameInputs lost = MapView(0, 1000.0f);
+    for (int i = 0; i < 8; ++i)
+        AddLiveTorch(lost, 0.0f, 0.0f, 5.0f, 20.0f, static_cast<uintptr_t>(600 + i));
+    AddLiveTorch(lost, 1.0f, 0.0f, 0.0f, 20.0f, 610);
+    for (int i = 0; i < 8; ++i)
+        PaintLivePeak(lost, static_cast<uint32_t>(i), 1.0f);
+    PaintLivePeak(lost, 8, 0.01f);
+    MapLightSet lostLights;
+    lostLights.lights.push_back(MapLamp(0, 1.0f, 0.0f, 0.0f, 10.0f));
+    lostLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 5.0f, 10.0f));
+    MapLightHold lostHold;
+    SelectNear(lost, true, lostLights, lostHold, 8);
+    Check(lost.localLights.pointLightCount == 9 && lost.localLights.mapLightCount == 1 && UploadedNative(lost, 0) &&
+              !UploadedNative(lost, 1) && !LiveNative(lost, 610),
+          "an unmarked row returns when the live light on that spot loses the eight live seats");
+
+    FrameInputs cone = MapView(0, 1000.0f);
+    MapLightSet coneLights;
+    coneLights.lights.push_back(MapLamp(0, 30.0f, 0.0f, 10.0f, 10.0f));
+    MapLightHold coneHold;
+    SelectMap(cone, true, coneLights, coneHold);
+    const bool coneAdmitted = cone.localLights.mapLightCount == 1 && UploadedNative(cone, 0) && coneHold.count == 1;
+    coneLights.lights[0].position[0] = 40.0f;
+    cone = MapView(0, 1000.0f);
+    SelectMap(cone, true, coneLights, coneHold);
+    const bool coneHeld = coneAdmitted && cone.localLights.mapLightCount == 1 && UploadedNative(cone, 0);
+    MapLightHold coneFresh;
+    cone = MapView(0, 1000.0f);
+    SelectMap(cone, true, coneLights, coneFresh);
+    Check(coneHeld && cone.localLights.mapLightCount == 0 && coneFresh.count == 0,
+          "a view lamp stays while its ball meets the wider cone, and a fresh list drops that same lamp");
+
+    FrameInputs widen = MapView(0, 1000.0f);
+    AddLiveTorch(widen, 0.0f, 0.0f, 20.0f, 15.0f, 41);
+    MapLightHold widenHold;
+    SelectMap(widen, true, MapLightSet{}, widenHold);
+    const bool widenLit = widen.localLights.pointLightCount == 1 && LiveNative(widen, 41);
+    widen = MapView(0, 1000.0f);
+    AddLiveTorch(widen, 36.0f, 0.0f, 10.0f, 15.0f, 41);
+    SelectMap(widen, true, MapLightSet{}, widenHold);
+    const bool widenHeld = widenLit && LiveNative(widen, 41);
+    MapLightHold widenFresh;
+    widen = MapView(0, 1000.0f);
+    AddLiveTorch(widen, 36.0f, 0.0f, 10.0f, 15.0f, 41);
+    SelectMap(widen, true, MapLightSet{}, widenFresh);
+    Check(widenHeld && widen.localLights.pointLightCount == 0 && !LiveNative(widen, 41),
+          "a live torch stays while its ball meets the wider cone, and a fresh list drops that same torch");
+
+    FrameInputs ratio = MapView(0, 1000.0f);
+    for (int i = 0; i < 7; ++i)
+        AddLiveTorch(ratio, 0.0f, 0.0f, 8.0f, 40.0f, static_cast<uintptr_t>(500 + i));
+    AddLiveTorch(ratio, 0.0f, 0.0f, 22.0f, 40.0f, 520);
+    for (uint32_t i = 0; i < ratio.localLights.pointLightCount; ++i)
+        PaintLivePeak(ratio, i, 1.0f);
+    MapLightHold ratioHold;
+    SelectMap(ratio, true, MapLightSet{}, ratioHold);
+    const bool ratioFilled = ratio.localLights.pointLightCount == 8 && LiveNative(ratio, 520);
+    ratio = MapView(0, 1000.0f);
+    for (int i = 0; i < 7; ++i)
+        AddLiveTorch(ratio, 0.0f, 0.0f, 8.0f, 40.0f, static_cast<uintptr_t>(500 + i));
+    AddLiveTorch(ratio, 0.0f, 0.0f, 22.0f, 40.0f, 520);
+    AddLiveTorch(ratio, 0.0f, 0.0f, 22.0f, 40.0f, 521);
+    for (uint32_t i = 0; i < 8; ++i)
+        PaintLivePeak(ratio, i, 1.0f);
+    PaintLivePeak(ratio, 8, 1.1f);
+    SelectMap(ratio, true, MapLightSet{}, ratioHold);
+    const bool ratioMild = ratioFilled && ratio.localLights.pointLightCount == 8 && LiveNative(ratio, 520) &&
+                           !LiveNative(ratio, 521);
+    ratio = MapView(0, 1000.0f);
+    for (int i = 0; i < 7; ++i)
+        AddLiveTorch(ratio, 0.0f, 0.0f, 8.0f, 40.0f, static_cast<uintptr_t>(500 + i));
+    AddLiveTorch(ratio, 0.0f, 0.0f, 22.0f, 40.0f, 520);
+    AddLiveTorch(ratio, 0.0f, 0.0f, 22.0f, 40.0f, 522);
+    for (uint32_t i = 0; i < 8; ++i)
+        PaintLivePeak(ratio, i, 1.0f);
+    PaintLivePeak(ratio, 8, 1.3f);
+    SelectMap(ratio, true, MapLightSet{}, ratioHold);
+    Check(ratioMild && ratio.localLights.pointLightCount == 8 && LiveNative(ratio, 522) && !LiveNative(ratio, 520) &&
+              LiveNative(ratio, 500),
+          "a live seat stays against 1.1 times its priority and yields when the newcomer reaches 1.3");
+
+    MapLightSet depthLights;
+    for (int i = 0; i < 30; ++i)
+        depthLights.lights.push_back(MapLamp(0, static_cast<float>(i) * 0.5f, 0.0f, 30.0f, 10.0f));
+    for (int i = 0; i < 10; ++i)
+        depthLights.lights.push_back(MapLamp(0, static_cast<float>(i) * 0.5f, 0.0f, 200.0f, 10.0f));
+    FrameInputs depth = MapView(0, 1000.0f);
+    MapLightHold depthHold;
+    SelectMap(depth, true, depthLights, depthHold);
+    bool depthKept = depth.localLights.mapLightCount == 24 && UploadedFarStep(depth, 0) == 0 &&
+                     UploadedFarStep(depth, 30) == 1;
+    for (int i = 0; i < 14; ++i)
+        depthKept = depthKept && UploadedNative(depth, static_cast<uintptr_t>(i));
+    depthKept = depthKept && !UploadedNative(depth, 14);
+    for (int i = 30; i < 40; ++i)
+        depthKept = depthKept && UploadedNative(depth, static_cast<uintptr_t>(i));
+    Check(depthKept, "past 24 view lamps, every far lamp stays and the near band keeps the closest 14");
+
+    FrameInputs march = MapView(0, 1000.0f);
+    MapLightSet marchLights;
+    marchLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 40.0f, 10.0f));
+    marchLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 120.0f, 10.0f));
+    MapLightHold marchHold;
+    SelectMap(march, true, marchLights, marchHold);
+    Check(march.localLights.mapLightCount == 2 && UploadedFarStep(march, 0) == 0 && UploadedFarStep(march, 1) == 1,
+          "a fog ball that starts within 80 yards keeps a full step, and one farther keeps the cheap step");
 }

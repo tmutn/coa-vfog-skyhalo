@@ -210,10 +210,9 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     SelectSharedPointLights(doubled, true, true, plainBrightSet, gammaUpload, doubledHold, 8, 2.0f, 1.52f, 1.0f, 2.0f);
     const LocalPointLight* doubledSeat =
         doubled.localLights.pointLightCount > 0 ? &doubled.localLights.pointLights[0] : nullptr;
-    const float plainRadius = MapLightRuntimeRadius(plainBright, gammaUpload);
     Check(doubledSeat != nullptr && doubledSeat->uploadedColor[0] == 0.5f * 2.0f &&
               doubledSeat->uploadedColor[1] == 0.25f * 2.0f && doubledSeat->uploadedColor[2] == 0.0f &&
-              doubledSeat->cutoff == plainRadius,
+              doubledSeat->cutoff == kTorchedFogChord,
           "an unmarked lamp at intensity 2 doubles and does not take equalize or local light intensity");
 
     MapLight plain = DuskLamp(0, 0.0f, 0.0f, 0.0f, false);
@@ -229,13 +228,14 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     const float stretchedCutoff =
         stretched.localLights.pointLightCount > 0 ? stretched.localLights.pointLights[0].cutoff : 0.0f;
     const float plainBase = MapLightRuntimeRadius(plain, {});
-    Check(plainBase == 40.0f && stretchedCutoff == plainBase * 2.0f && unchanged.localLights.mapLightCount == 0 &&
+    Check(plainBase == 40.0f && stretched.localLights.pointLightCount == 1 &&
+              stretchedCutoff == kTorchedFogChord * 2.0f && unchanged.localLights.mapLightCount == 0 &&
               stretched.localLights.pointLights[0].attenuation[1] == kMapLightAttenuation1 / 2.0f,
-          "reach 2 doubles an unmarked file fog radius, and file lights off upload no file seat");
+          "reach 2 makes an unmarked fog ball 40 yards, the grid radius stays 40, and map lights off upload nothing");
 
     const Config saved = GlobalConfig().Get();
     Config reached = saved;
-    reached.fileLights = true;
+    reached.mapLights = true;
     reached.torchedFileReach = 2.0f;
     GlobalConfig().Override(reached);
     LocalPointLight owned = {};
@@ -262,7 +262,7 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
 
     const Config savedFog = GlobalConfig().Get();
     Config fogCfg = savedFog;
-    fogCfg.fileLights = true;
+    fogCfg.mapLights = true;
     fogCfg.torchedFileReach = 1.0f;
     GlobalConfig().Override(fogCfg);
     ClearClientFogCandidates();
@@ -274,10 +274,8 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     MapLightHold seatHold;
     Check(OfferOwnedNodes(pair, 2), "an owned lamp in front and one behind the camera are both offered");
     SelectOwnedFrame(seatView, seatHold);
-    Check(seatView.localLights.pointLightCount == 1 && DuskSeated(seatView, pair[0].nativeId) &&
-              !DuskSeated(seatView, pair[1].nativeId) &&
-              seatView.localLights.pointLights[0].cutoff == kTorchedFogChord,
-          "a lamp 22 yards ahead keeps a fog seat and a lamp behind the camera does not");
+    Check(seatView.localLights.pointLightCount == 0 && seatView.localLights.mapLightCount == 0,
+          "an offered client node does not take a fog seat");
 
     LocalPointLight rearNodes[17];
     uintptr_t rearIds[17];
@@ -293,69 +291,8 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     MapLightHold rearHold;
     const bool rearOffered = OfferOwnedNodes(rearNodes, 17);
     SelectOwnedFrame(rearView, rearHold);
-    bool rearBlocked = false;
-    for (int i = 0; i < 16; ++i)
-        rearBlocked = rearBlocked || DuskSeated(rearView, rearNodes[i].nativeId);
-    Check(rearOffered && rearView.localLights.pointLightCount == 1 && DuskSeated(rearView, rearNodes[16].nativeId) &&
-              !rearBlocked,
-          "sixteen owned lamps outside the view leave the fog seat for the lamp in front");
-
-    LocalPointLight held[16];
-    uintptr_t heldIds[18];
-    for (int i = 0; i < 15; ++i)
-    {
-        held[i] = OwnedFogNode(static_cast<float>(i), 8.0f, 1.0f, static_cast<uintptr_t>(0x32200 + i));
-        heldIds[i] = held[i].nativeId;
-    }
-    held[15] = OwnedFogNode(0.0f, 22.0f, 1.0f, 0x3220F);
-    heldIds[15] = held[15].nativeId;
-    LocalPointLight mild = OwnedFogNode(0.0f, 22.0f, 1.1f, 0x33000);
-    LocalPointLight strong = OwnedFogNode(0.0f, 22.0f, 1.3f, 0x33001);
-    heldIds[16] = mild.nativeId;
-    heldIds[17] = strong.nativeId;
-    SetClientLightNodes(heldIds, 18);
-    LocalPointLight under[17];
-    LocalPointLight over[17];
-    for (int i = 0; i < 16; ++i)
-    {
-        under[i] = held[i];
-        over[i] = held[i];
-    }
-    under[16] = mild;
-    over[16] = strong;
-    FrameInputs fullView;
-    MapLightHold ratioHold;
-    Check(OfferOwnedNodes(held, 16), "sixteen in-view owned lamps are offered");
-    SelectOwnedFrame(fullView, ratioHold);
-    const bool filled = fullView.localLights.pointLightCount == kMaxLivePointLights &&
-                        DuskSeated(fullView, held[15].nativeId);
-    FrameInputs underView;
-    Check(filled && OfferOwnedNodes(under, 17), "a milder newcomer is offered against the seated lamps");
-    SelectOwnedFrame(underView, ratioHold);
-    Check(underView.localLights.pointLightCount == kMaxLivePointLights && DuskSeated(underView, held[15].nativeId) &&
-              !DuskSeated(underView, mild.nativeId),
-          "an owned lamp already in view keeps its seat when the newcomer stays under 1.25 times its priority");
-    FrameInputs overView;
-    Check(OfferOwnedNodes(over, 17), "a brighter newcomer is offered against the seated lamps");
-    SelectOwnedFrame(overView, ratioHold);
-    Check(overView.localLights.pointLightCount == kMaxLivePointLights && DuskSeated(overView, strong.nativeId) &&
-              !DuskSeated(overView, held[15].nativeId),
-          "an owned lamp yields its seat when the newcomer is above 1.25 times its priority");
-
-    LocalPointLight tracked = OwnedFogNode(0.0f, 22.0f, 1.0f, 0x32300);
-    SetClientLightNodes(&tracked.nativeId, 1);
-    FrameInputs trackedView;
-    MapLightHold trackedHold;
-    Check(OfferOwnedNodes(&tracked, 1), "a lamp 22 yards ahead is offered for a second frame");
-    SelectOwnedFrame(trackedView, trackedHold);
-    const bool trackedSeated = trackedView.localLights.pointLightCount == 1 &&
-                               DuskSeated(trackedView, tracked.nativeId);
-    tracked.position[2] = -40.0f;
-    FrameInputs goneView;
-    Check(trackedSeated && OfferOwnedNodes(&tracked, 1), "the same lamp is offered again from behind the camera");
-    SelectOwnedFrame(goneView, trackedHold);
-    Check(goneView.localLights.pointLightCount == 0 && !DuskSeated(goneView, tracked.nativeId),
-          "an owned lamp that leaves the view is absent on the next frame");
+    Check(rearOffered && rearView.localLights.pointLightCount == 0 && rearView.localLights.mapLightCount == 0,
+          "seventeen offered client nodes still leave the fog seats empty");
 
     GlobalConfig().Override(savedFog);
     ClearClientFogCandidates();
@@ -369,8 +306,8 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     FrameInputs claimed = DuskView(0);
     MapLightHold claimedHold;
     SelectSharedPointLights(claimed, true, true, set, {}, claimedHold, 0);
-    Check(!DuskSeated(claimed, 0) && DuskSeated(claimed, 1) && claimed.localLights.mapLightCount == 1,
-          "a linked file lamp leaves the fog seats and the other lamp keeps one");
+    Check(DuskSeated(claimed, 0) && DuskSeated(claimed, 1) && claimed.localLights.mapLightCount == 2,
+          "a linked file lamp keeps a fog seat with the other lamp");
     ClearDuskwoodClientState();
     FrameInputs open = DuskView(0);
     MapLightHold openHold;
@@ -381,8 +318,9 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     FrameInputs radius = DuskView(0);
     MapLightHold radiusHold;
     SelectSharedPointLights(radius, true, true, set, {}, radiusHold, 8);
-    Check(!DuskSeated(radius, 0) && DuskSeated(radius, 1) && radius.localLights.mapLightCount == 1,
-          "a linked lamp is left out of the radius seats as well");
+    Check(DuskSeated(radius, 0) && DuskSeated(radius, 1) && radius.localLights.mapLightCount == 2 &&
+              radiusHold.count == 0,
+          "a linked lamp keeps a radius seat with the other lamp");
 
     const MapLight file = DuskLamp(0, 4.0f, 0.0f, 0.0f, false);
     LocalPointLight ours = {};
@@ -440,59 +378,77 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
               shadedAttenuation[2] == kMapLightAttenuation2 / (0.25f * 0.25f),
           "intensity 0 blacks the colour and reach 0.25 shortens the falloff");
 
-    Check(!Config().fileLights && Config().fileLightIntensity == 1.0f && Config().fileLightEqualize == 1.52f &&
+    Check(!Config().mapLights && Config().torchedFileLights && Config().torchedFileIntensity == 1.0f &&
+              Config().mapLightIntensity == 1.0f && Config().fileLightEqualize == 1.52f &&
               Config().torchedFileReach == 1.0f,
-          "file lights default off at intensity 1, equalize 1.52, and reach 1");
+          "map lights default off, torched file lights on, both intensities 1, equalize 1.52, and reach 1");
     Config tuned;
-    tuned.fileLights = true;
-    Check(!SameFogSettings(Config(), tuned) && SettingChanges(Config(), tuned) == "FileLights 0 -> 1",
-          "file lights default off, discard fog history, and log the change");
+    tuned.mapLights = true;
+    Check(!SameFogSettings(Config(), tuned) && SettingChanges(Config(), tuned) == "MapLights 0 -> 1",
+          "map lights default off, discard fog history, and log the change");
     tuned = Config();
-    tuned.fileLightIntensity = 2.0f;
-    Check(SettingChanges(Config(), tuned) == "FileLightIntensity 1 -> 2", "file light intensity logs its change");
+    tuned.torchedFileIntensity = 2.0f;
+    Check(SettingChanges(Config(), tuned) == "TorchedFileIntensity 1 -> 2",
+          "torched file intensity logs its change");
+    tuned = Config();
+    tuned.mapLightIntensity = 2.0f;
+    Check(SettingChanges(Config(), tuned) == "MapLightIntensity 1 -> 2", "map light intensity logs its change");
     tuned = Config();
     tuned.fileLightEqualize = 3.0f;
     Check(SettingChanges(Config(), tuned) == "FileLightEqualize 1.52 -> 3", "file light equalize logs its change");
     tuned = Config();
     tuned.torchedFileReach = 0.5f;
     Check(SettingChanges(Config(), tuned) == "TorchedFileReach 1 -> 0.5", "torched file reach logs its change");
+    tuned = Config();
+    tuned.torchedFileLights = false;
+    Check(SettingChanges(Config(), tuned) == "TorchedFileLights 1 -> 0", "torched file lights log their change");
     const std::wstring duskIni = FullPath(outDir + L"\\duskwood-lights.ini");
     Check(CopyFileW(shippedIni.c_str(), duskIni.c_str(), FALSE) != FALSE, "shipped ini copied for file lights");
     const std::string shipped = ReadText(shippedIni);
-    Check(shipped.find("FileLights=0") != std::string::npos &&
-              shipped.find("FileLightIntensity=1") != std::string::npos &&
+    Check(shipped.find("MapLights=0") != std::string::npos &&
+              shipped.find("TorchedFileLights=1") != std::string::npos &&
+              shipped.find("TorchedFileIntensity=1") != std::string::npos &&
+              shipped.find("MapLightIntensity=1") != std::string::npos &&
               shipped.find("FileLightEqualize=1.52") != std::string::npos &&
               shipped.find("TorchedFileReach=1") != std::string::npos,
           "the shipped ini documents the file light settings");
     ConfigStore store;
     store.Load(NarrowPath(duskIni));
-    Check(!store.Get().fileLights && store.Get().fileLightIntensity == 1.0f &&
-              store.Get().fileLightEqualize == 1.52f && store.Get().torchedFileReach == 1.0f,
-          "FileLights=0 stays off at intensity 1, equalize 1.52, and reach 1");
-    WritePrivateProfileStringW(L"CoAVolFog", L"FileLights", nullptr, duskIni.c_str());
-    WritePrivateProfileStringW(L"CoAVolFog", L"FileLightIntensity", nullptr, duskIni.c_str());
-    WritePrivateProfileStringW(L"CoAVolFog", L"FileLightEqualize", nullptr, duskIni.c_str());
-    WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileReach", nullptr, duskIni.c_str());
+    Check(!store.Get().mapLights && store.Get().torchedFileLights && store.Get().torchedFileIntensity == 1.0f &&
+              store.Get().mapLightIntensity == 1.0f && store.Get().fileLightEqualize == 1.52f &&
+              store.Get().torchedFileReach == 1.0f,
+          "MapLights=0 stays off, torched file lights stay on, both intensities are 1, equalize is 1.52, reach is 1");
+    WritePrivateProfileStringW(L"CoAVolFog", L"MapLights", nullptr, duskIni.c_str());
     store.Load(NarrowPath(duskIni));
-    Check(!store.Get().fileLights && store.Get().fileLightIntensity == 1.0f &&
-              store.Get().fileLightEqualize == 1.52f && store.Get().torchedFileReach == 1.0f,
-          "absent file light keys stay off at intensity 1, equalize 1.52, and reach 1");
-    WritePrivateProfileStringW(L"CoAVolFog", L"MapLights", L"1", duskIni.c_str());
-    store.Load(NarrowPath(duskIni));
-    Check(store.Get().fileLights, "an absent FileLights key follows MapLights");
-    WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileIntensity", L"2", duskIni.c_str());
-    store.Load(NarrowPath(duskIni));
-    Check(store.Get().fileLightIntensity == 2.0f, "an absent FileLightIntensity key follows TorchedFileIntensity");
+    Check(!store.Get().mapLights, "an absent MapLights key stays off when FileLights is also absent");
     WritePrivateProfileStringW(L"CoAVolFog", L"FileLights", L"2", duskIni.c_str());
-    WritePrivateProfileStringW(L"CoAVolFog", L"FileLightIntensity", L"9", duskIni.c_str());
+    store.Load(NarrowPath(duskIni));
+    Check(store.Get().mapLights, "an absent MapLights key follows FileLights, and 2 clamps on");
+    WritePrivateProfileStringW(L"CoAVolFog", L"MapLights", L"0", duskIni.c_str());
+    store.Load(NarrowPath(duskIni));
+    Check(!store.Get().mapLights, "MapLights=0 stays off while FileLights=2 is still present");
+    WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileIntensity", nullptr, duskIni.c_str());
+    WritePrivateProfileStringW(L"CoAVolFog", L"MapLightIntensity", nullptr, duskIni.c_str());
+    WritePrivateProfileStringW(L"CoAVolFog", L"FileLightIntensity", L"2", duskIni.c_str());
+    store.Load(NarrowPath(duskIni));
+    Check(store.Get().torchedFileIntensity == 2.0f && store.Get().mapLightIntensity == 2.0f,
+          "absent intensity keys follow FileLightIntensity");
+    WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileIntensity", L"9", duskIni.c_str());
+    WritePrivateProfileStringW(L"CoAVolFog", L"MapLightIntensity", L"9", duskIni.c_str());
     WritePrivateProfileStringW(L"CoAVolFog", L"FileLightEqualize", L"9", duskIni.c_str());
     WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileReach", L"9", duskIni.c_str());
     store.Load(NarrowPath(duskIni));
-    Check(store.Get().fileLights && store.Get().fileLightIntensity == 4.0f && store.Get().fileLightEqualize == 8.0f &&
-              store.Get().torchedFileReach == 2.0f,
-          "FileLights=2 clamps on, intensity 9 clamps to 4, equalize 9 clamps to 8, and reach 9 clamps to 2");
+    Check(store.Get().torchedFileIntensity == 4.0f && store.Get().mapLightIntensity == 4.0f &&
+              store.Get().fileLightEqualize == 8.0f && store.Get().torchedFileReach == 2.0f,
+          "intensity 9 clamps to 4, equalize 9 clamps to 8, and reach 9 clamps to 2");
+    WritePrivateProfileStringW(L"CoAVolFog", L"FileLightEqualize", nullptr, duskIni.c_str());
+    store.Load(NarrowPath(duskIni));
+    Check(store.Get().fileLightEqualize == 1.52f, "an absent FileLightEqualize key stays 1.52");
     WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileReach", L"0", duskIni.c_str());
     store.Load(NarrowPath(duskIni));
     Check(store.Get().torchedFileReach == 0.25f, "TorchedFileReach=0 clamps to 0.25");
+    WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileLights", nullptr, duskIni.c_str());
+    store.Load(NarrowPath(duskIni));
+    Check(store.Get().torchedFileLights, "an absent TorchedFileLights key stays on");
     ClearDuskwoodClientState();
 }

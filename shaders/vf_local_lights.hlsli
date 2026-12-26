@@ -49,6 +49,16 @@ float3 LocalLightColour(int light)
     return LocalLightParameter(light * 3 + 1).rgb;
 }
 
+bool DistantMarch(int light)
+{
+    return LocalLightParameter(light * 3 + 1).a > 0.5;
+}
+
+bool SkipDistantStep(bool distant, int stepIndex, float chordStart, float stepStart)
+{
+    return distant && (stepIndex & 1) != 0 && chordStart < stepStart;
+}
+
 float3 LocalLightAttenuation(int light)
 {
     return LocalLightParameter(light * 3 + 2).xyz;
@@ -183,7 +193,7 @@ float SampleDensity(MarchRay ray, float distanceAlongRay, float4 layerMask, floa
 }
 
 float LightSampleScattering(LocalLight light, float3 attenuation, float3 viewDirection, float distanceAlongRay,
-                            float density)
+                            float density, float phaseG)
 {
     float3 toLight = light.position - viewDirection * distanceAlongRay;
     float distanceSquared = dot(toLight, toLight);
@@ -193,18 +203,28 @@ float LightSampleScattering(LocalLight light, float3 attenuation, float3 viewDir
     float boundaryFade = saturate((light.radius - lightDistance) * 4 / max(light.radius, 1e-3));
     float cosAngle = (light.projected - distanceAlongRay) * inverseDistance;
     float lampDensity = min(density, kLocalLightFogDensityCap);
-    return falloff * boundaryFade * PhaseHG(LocalLightPhaseG(), cosAngle) * lampDensity;
+    return falloff * boundaryFade * PhaseHG(phaseG, cosAngle) * lampDensity;
 }
 
 float IntervalScattering(LocalLight light, float3 attenuation, float2 interval, float4 layerMask,
-                         float4 densityScales, MarchRay ray)
+                         float4 densityScales, MarchRay ray, bool distant, int stepIndex)
 {
+    if (SkipDistantStep(distant, stepIndex, light.chord.x, interval.x))
+        return 0;
+    if (distant)
+    {
+        float along = 0.5 * (interval.x + interval.y);
+        return LightSampleScattering(light, attenuation, ray.viewDirection, along,
+                                     SampleDensity(ray, along, layerMask, densityScales), 0) *
+               (interval.y - interval.x);
+    }
     float quadrature = 0;
     [loop] for (int sample = 0; sample < 2; ++sample)
     {
         float distanceAlongRay = lerp(interval.x, interval.y, QuadratureFraction(sample));
         quadrature += LightSampleScattering(light, attenuation, ray.viewDirection, distanceAlongRay,
-                                            SampleDensity(ray, distanceAlongRay, layerMask, densityScales));
+                                            SampleDensity(ray, distanceAlongRay, layerMask, densityScales),
+                                            LocalLightPhaseG());
     }
     return 0.5 * quadrature * (interval.y - interval.x);
 }
@@ -221,7 +241,8 @@ float4 PieceLayers(int piece, float2 interval, float2 pieceInterval, float4 litL
 }
 
 float LightOwnIntervalsScattering(LocalLight light, float3 attenuation, float2 interval, bool wholeStep,
-                                  bool layerBoundaryInStep, float4 litLayers, float4 densityScales, MarchRay ray)
+                                  bool layerBoundaryInStep, float4 litLayers, float4 densityScales, MarchRay ray,
+                                  bool distant, int stepIndex)
 {
     float scattering = 0;
     int lastPiece = layerBoundaryInStep ? kFogLayers : 0;
@@ -230,7 +251,8 @@ float LightOwnIntervalsScattering(LocalLight light, float3 attenuation, float2 i
         float2 pieceInterval = PieceInterval(piece, interval);
         float4 pieceLayers = PieceLayers(piece, interval, pieceInterval, litLayers);
         [branch] if (pieceInterval.y > pieceInterval.x && any(pieceLayers != 0))
-            scattering += IntervalScattering(light, attenuation, pieceInterval, pieceLayers, densityScales, ray);
+            scattering += IntervalScattering(light, attenuation, pieceInterval, pieceLayers, densityScales, ray,
+                                             distant, stepIndex);
     }
     return scattering;
 }
@@ -241,7 +263,7 @@ bool ChordCoversStep(float2 chord, float2 step)
 }
 
 float3 WholeStepLightScattering(ChordCoverage coverage, float4 stepLayers, float4 densityScales, MarchRay ray,
-                                float2 step)
+                                float2 step, int stepIndex)
 {
     float first = lerp(step.x, step.y, QuadratureFraction(0));
     float second = lerp(step.x, step.y, QuadratureFraction(1));
@@ -262,16 +284,32 @@ float3 WholeStepLightScattering(ChordCoverage coverage, float4 stepLayers, float
         [branch] if (ChordCoversStep(light.chord, step))
         {
             float3 attenuation = LocalLightAttenuation(index);
-            scattering += LocalLightColour(index) *
-                          (LightSampleScattering(light, attenuation, ray.viewDirection, first, atFirst) +
-                           LightSampleScattering(light, attenuation, ray.viewDirection, second, atSecond));
+            bool distant = DistantMarch(index);
+            [branch] if (distant)
+            {
+                [branch] if (!SkipDistantStep(distant, stepIndex, light.chord.x, step.x))
+                {
+                    float along = 0.5 * (step.x + step.y);
+                    float density = SampleDensity(ray, along, stepLayers, densityScales);
+                    scattering += LocalLightColour(index) *
+                                  LightSampleScattering(light, attenuation, ray.viewDirection, along, density, 0);
+                }
+            }
+            else
+            {
+                scattering += LocalLightColour(index) * 0.5 *
+                              (LightSampleScattering(light, attenuation, ray.viewDirection, first, atFirst,
+                                                     LocalLightPhaseG()) +
+                               LightSampleScattering(light, attenuation, ray.viewDirection, second, atSecond,
+                                                     LocalLightPhaseG()));
+            }
         }
     }
-    return 0.5 * (step.y - step.x) * scattering;
+    return (step.y - step.x) * scattering;
 }
 
 float3 LocalLightScattering(ChordCoverage coverage, float4 densityScales, MarchRay ray, float stepStart,
-                            float stepEnd, float4 layerNoiseDensities)
+                            float stepEnd, float4 layerNoiseDensities, int stepIndex)
 {
     float2 step = float2(stepStart, stepEnd);
     float4 litLayers = LayersLitInStep(stepStart, stepEnd) ? layerNoiseDensities : 0;
@@ -288,16 +326,18 @@ float3 LocalLightScattering(ChordCoverage coverage, float4 densityScales, MarchR
             float2 interval = float2(max(stepStart, light.chord.x), min(stepEnd, light.chord.y));
             bool wholeStep = ChordCoversStep(light.chord, step);
             lightCoversStep = lightCoversStep || wholeStep;
+            bool distant = DistantMarch(index);
             float amount = 0;
             [branch] if (interval.y > interval.x && (!wholeStep || layerBoundaryInStep))
                 amount = LightOwnIntervalsScattering(light, LocalLightAttenuation(index), interval, wholeStep,
-                                                     layerBoundaryInStep, litLayers, densityScales, ray);
+                                                     layerBoundaryInStep, litLayers, densityScales, ray, distant,
+                                                     stepIndex);
             [branch] if (amount != 0)
                 scattering += LocalLightColour(index) * amount;
         }
     }
     float4 stepLayers = layersCoverStep ? litLayers : 0;
     [branch] if (lightCoversStep && any(stepLayers != 0))
-        scattering += WholeStepLightScattering(coverage, stepLayers, densityScales, ray, step);
+        scattering += WholeStepLightScattering(coverage, stepLayers, densityScales, ray, step, stepIndex);
     return scattering * kLocalLightFogGain;
 }

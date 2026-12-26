@@ -109,6 +109,7 @@ struct Candidate
     uint32_t index = 0;
     float score = 0.0f;
     float radius = 0.0f;
+    float distance = 0.0f;
     bool incumbent = false;
 };
 
@@ -119,14 +120,17 @@ bool BetterScore(const Candidate& a, const Candidate& b)
     return a.index < b.index;
 }
 
-void KeepLiveLightsInView(LocalLightInputs& lights, const FrameInputs& frame)
+bool LiveIdHeld(const MapLightHold& hold, uintptr_t id);
+
+void KeepLiveLightsInView(LocalLightInputs& lights, const FrameInputs& frame, const MapLightHold& hold)
 {
     uint32_t kept = 0;
-    for (uint32_t i = 0; i < lights.pointLightCount && i < kMaxLocalPointLights; ++i)
+    for (uint32_t i = 0; i < lights.pointLightCount && i < kMaxLivePointLights; ++i)
     {
         float view[3];
         ViewOffset(lights.pointLights[i].position, frame.camPos, frame.cameraRelativeView, view);
-        if (!SphereInView(view, lights.pointLights[i].cutoff, frame.glProjection, frame.farClip))
+        const float scale = LiveIdHeld(hold, lights.pointLights[i].nativeId) ? kMapLightIncumbentScale : 1.0f;
+        if (!SphereInView(view, lights.pointLights[i].cutoff * scale, frame.glProjection, frame.farClip))
             continue;
         lights.pointLights[kept++] = lights.pointLights[i];
     }
@@ -147,15 +151,17 @@ float TorchedSpan(float reach)
     return std::isfinite(reach) && reach > 0.0f ? reach : 1.0f;
 }
 
-FileFog ShadeFileFog(const MapLight& source, const PointLightUpload& mapUpload, float fileIntensity,
-                     float fileEqualize, float torchedReach, float localIntensity)
+FileFog ShadeFileFog(const MapLight& source, const PointLightUpload& mapUpload, float markedIntensity,
+                     float fileEqualize, float torchedReach, float localIntensity, float unmarkedIntensity)
 {
     FileFog fog;
     fog.upload = mapUpload;
     std::memcpy(fog.color, source.color, sizeof(fog.color));
     std::memcpy(fog.attenuation, source.attenuation, sizeof(fog.attenuation));
     const float span = TorchedSpan(torchedReach);
-    const float brightness = std::isfinite(fileIntensity) && fileIntensity > 0.0f ? fileIntensity : 0.0f;
+    const float brightness = std::isfinite(markedIntensity) && markedIntensity > 0.0f ? markedIntensity : 0.0f;
+    const float plain =
+        std::isfinite(unmarkedIntensity) && unmarkedIntensity >= 0.0f ? unmarkedIntensity : brightness;
     if (source.torch)
     {
         const float equalize = std::isfinite(fileEqualize) && fileEqualize > 0.0f ? fileEqualize : 0.0f;
@@ -166,12 +172,21 @@ FileFog ShadeFileFog(const MapLight& source, const PointLightUpload& mapUpload, 
     }
     float kept[3];
     TorchedFileShading(source.color, source.attenuation, 1.0f, span, kept, fog.attenuation);
-    fog.upload.intensity = brightness;
-    fog.radius = MapLightRuntimeRadius(source, mapUpload) * span;
+    fog.upload.intensity = plain > 0.0f ? plain : 0.0f;
+    fog.radius = kTorchedFogChord * span;
     return fog;
 }
 
-void AppendMapLight(LocalLightInputs& lights, const MapLight& source, uint32_t index, const FileFog& fog)
+float DistanceSquared(const float* a, const float* b)
+{
+    const float dx = a[0] - b[0];
+    const float dy = a[1] - b[1];
+    const float dz = a[2] - b[2];
+    return dx * dx + dy * dy + dz * dz;
+}
+
+void AppendMapLight(LocalLightInputs& lights, const MapLight& source, uint32_t index, const FileFog& fog,
+                    const float* camera)
 {
     if (lights.pointLightCount >= kMaxLocalPointLights)
         return;
@@ -184,37 +199,33 @@ void AppendMapLight(LocalLightInputs& lights, const MapLight& source, uint32_t i
     light.cutoff = fog.radius;
     light.enabled = 1;
     light.nativeId = index;
+    const float yards = std::sqrt(DistanceSquared(source.position, camera));
+    light.farStep = yards - fog.radius > kFarFogLodYards ? 1u : 0u;
     ++lights.pointLightCount;
     ++lights.mapLightCount;
 }
 
 void PublishChosen(LocalLightInputs& lights, const std::vector<Candidate>& chosen, const MapLightSet& file,
-                   const PointLightUpload& upload, MapLightHold& hold, float fileIntensity, float fileEqualize,
-                   float torchedReach, float localIntensity)
+                   const PointLightUpload& upload, MapLightHold& hold, float markedIntensity, float fileEqualize,
+                   float torchedReach, float localIntensity, float unmarkedIntensity, const float* camera)
 {
     hold.count = 0;
     for (const Candidate& candidate : chosen)
     {
-        if (hold.count >= kMaxLocalPointLights || lights.pointLightCount >= kMaxLocalPointLights)
+        if (hold.count >= kViewMapLights || lights.pointLightCount >= kMaxLocalPointLights)
             break;
         hold.index[hold.count++] = candidate.index;
         const MapLight& source = file.lights[candidate.index];
-        const FileFog fog = ShadeFileFog(source, upload, fileIntensity, fileEqualize, torchedReach, localIntensity);
-        AppendMapLight(lights, source, candidate.index, fog);
+        const FileFog fog = ShadeFileFog(source, upload, markedIntensity, fileEqualize, torchedReach, localIntensity,
+                                         unmarkedIntensity);
+        AppendMapLight(lights, source, candidate.index, fog, camera);
     }
 }
 
-void ChooseMapLights(LocalLightInputs& lights, const std::vector<Candidate>& candidates, uint32_t spare,
-                     const MapLightSet& file, const PointLightUpload& upload, MapLightHold& hold, float fileIntensity,
-                     float fileEqualize, float torchedReach, float localIntensity)
+std::vector<Candidate> FillQuota(std::vector<Candidate> candidates, uint32_t spare)
 {
     if (candidates.size() <= spare)
-    {
-        PublishChosen(lights, candidates, file, upload, hold, fileIntensity, fileEqualize, torchedReach,
-                      localIntensity);
-        return;
-    }
-
+        return candidates;
     std::vector<Candidate> incumbents;
     std::vector<Candidate> newcomers;
     incumbents.reserve(candidates.size());
@@ -223,7 +234,6 @@ void ChooseMapLights(LocalLightInputs& lights, const std::vector<Candidate>& can
         (candidate.incumbent ? incumbents : newcomers).push_back(candidate);
     std::sort(incumbents.begin(), incumbents.end(), BetterScore);
     std::sort(newcomers.begin(), newcomers.end(), BetterScore);
-
     std::vector<Candidate> chosen;
     chosen.reserve(spare);
     for (const Candidate& candidate : incumbents)
@@ -238,7 +248,6 @@ void ChooseMapLights(LocalLightInputs& lights, const std::vector<Candidate>& can
             break;
         chosen.push_back(candidate);
     }
-
     for (const Candidate& candidate : newcomers)
     {
         if (chosen.empty())
@@ -256,16 +265,55 @@ void ChooseMapLights(LocalLightInputs& lights, const std::vector<Candidate>& can
             continue;
         chosen[static_cast<size_t>(weakest)] = candidate;
     }
-
-    PublishChosen(lights, chosen, file, upload, hold, fileIntensity, fileEqualize, torchedReach, localIntensity);
+    return chosen;
 }
 
-float DistanceSquared(const float* a, const float* b)
+constexpr float kViewBandNearYards = 40.0f;
+constexpr float kViewBandFarYards = 80.0f;
+
+std::vector<Candidate> SeatViewBands(std::vector<Candidate> candidates)
 {
-    const float dx = a[0] - b[0];
-    const float dy = a[1] - b[1];
-    const float dz = a[2] - b[2];
-    return dx * dx + dy * dy + dz * dz;
+    if (candidates.size() <= kViewMapLights)
+        return candidates;
+    std::vector<Candidate> nearBand;
+    std::vector<Candidate> midBand;
+    std::vector<Candidate> farBand;
+    for (const Candidate& candidate : candidates)
+    {
+        if (candidate.distance < kViewBandNearYards)
+            nearBand.push_back(candidate);
+        else if (candidate.distance <= kViewBandFarYards)
+            midBand.push_back(candidate);
+        else
+            farBand.push_back(candidate);
+    }
+    const uint32_t share = kViewMapLights / 3;
+    const auto base = [share](const std::vector<Candidate>& band) {
+        return static_cast<uint32_t>(std::min(band.size(), static_cast<size_t>(share)));
+    };
+    const uint32_t baseNear = base(nearBand);
+    const uint32_t baseMid = base(midBand);
+    const uint32_t baseFar = base(farBand);
+    uint32_t leftover = kViewMapLights - baseNear - baseMid - baseFar;
+    const auto grow = [&leftover](const std::vector<Candidate>& band, uint32_t taken) {
+        const uint32_t room = static_cast<uint32_t>(band.size() - taken);
+        const uint32_t extra = std::min(room, leftover);
+        leftover -= extra;
+        return taken + extra;
+    };
+    const uint32_t farQuota = grow(farBand, baseFar);
+    const uint32_t midQuota = grow(midBand, baseMid);
+    const uint32_t nearQuota = grow(nearBand, baseNear);
+    std::vector<Candidate> chosen;
+    chosen.reserve(kViewMapLights);
+    const auto append = [&chosen](std::vector<Candidate> band, uint32_t quota) {
+        const std::vector<Candidate> kept = FillQuota(std::move(band), quota);
+        chosen.insert(chosen.end(), kept.begin(), kept.end());
+    };
+    append(std::move(farBand), farQuota);
+    append(std::move(midBand), midQuota);
+    append(std::move(nearBand), nearQuota);
+    return chosen;
 }
 
 struct ProximityLamp
@@ -442,37 +490,33 @@ void RememberLiveSeats(MapLightHold& hold, const LocalLightInputs& lights)
     }
 }
 
+bool YieldsToLive(const MapLight& source, const LocalLightInputs& live)
+{
+    if (source.torch)
+        return false;
+    const float limit = kFileLiveYieldYards * kFileLiveYieldYards;
+    const uint32_t count = std::min(live.pointLightCount, kClientFogLights);
+    for (uint32_t i = 0; i < count; ++i)
+        if (DistanceSquared(source.position, live.pointLights[i].position) <= limit)
+            return true;
+    return false;
+}
+
 void SeatLiveFog(LocalLightInputs& lights, const FrameInputs& frame, MapLightHold& hold)
 {
+    ClearClientFogCandidates();
     std::vector<LocalPointLight> pool;
-    pool.reserve(static_cast<size_t>(kMaxLivePointLights) + kTorchedLinkCap);
+    pool.reserve(kMaxLivePointLights);
     for (uint32_t i = 0; i < lights.pointLightCount && i < kMaxLivePointLights; ++i)
-        pool.push_back(lights.pointLights[i]);
-
-    LocalPointLight noted[kTorchedLinkCap] = {};
-    const uint32_t notedCount = TakeClientFogCandidates(noted, kTorchedLinkCap);
-    for (uint32_t i = 0; i < notedCount; ++i)
     {
-        const LocalPointLight& light = noted[i];
-        if (light.nativeId != 0)
-        {
-            bool duplicate = false;
-            for (const LocalPointLight& kept : pool)
-                duplicate = duplicate || kept.nativeId == light.nativeId;
-            if (duplicate)
-                continue;
-        }
-        float view[3];
-        ViewOffset(light.position, frame.camPos, frame.cameraRelativeView, view);
-        if (!SphereInView(view, light.cutoff, frame.glProjection, frame.farClip))
-            continue;
-        pool.push_back(light);
+        lights.pointLights[i].farStep = 0;
+        pool.push_back(lights.pointLights[i]);
     }
 
     std::vector<uint32_t> chosen;
-    chosen.reserve(kMaxLivePointLights);
+    chosen.reserve(kClientFogLights);
     const LiveRank rank{&pool, frame.camPos};
-    if (pool.size() <= kMaxLivePointLights)
+    if (pool.size() <= kClientFogLights)
     {
         for (uint32_t i = 0; i < static_cast<uint32_t>(pool.size()); ++i)
             chosen.push_back(i);
@@ -489,13 +533,13 @@ void SeatLiveFog(LocalLightInputs& lights, const FrameInputs& frame, MapLightHol
         std::sort(newcomers.begin(), newcomers.end(), rank);
         for (uint32_t index : incumbents)
         {
-            if (chosen.size() >= kMaxLivePointLights)
+            if (chosen.size() >= kClientFogLights)
                 break;
             chosen.push_back(index);
         }
         for (uint32_t index : newcomers)
         {
-            if (chosen.size() >= kMaxLivePointLights)
+            if (chosen.size() >= kClientFogLights)
                 break;
             chosen.push_back(index);
         }
@@ -524,7 +568,7 @@ void SeatLiveFog(LocalLightInputs& lights, const FrameInputs& frame, MapLightHol
     lights.pointLightCount = 0;
     for (uint32_t index : chosen)
     {
-        if (lights.pointLightCount >= kMaxLivePointLights)
+        if (lights.pointLightCount >= kClientFogLights)
             break;
         lights.pointLights[lights.pointLightCount++] = pool[index];
     }
@@ -532,9 +576,10 @@ void SeatLiveFog(LocalLightInputs& lights, const FrameInputs& frame, MapLightHol
 }
 }
 
-void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool fileLights, const MapLightSet& lights,
+void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLights, const MapLightSet& lights,
                              const PointLightUpload& upload, MapLightHold& hold, int proximityLights,
-                             float fileIntensity, float fileEqualize, float torchedReach, float localIntensity)
+                             float markedIntensity, float fileEqualize, float torchedReach, float localIntensity,
+                             float unmarkedIntensity)
 {
     if (!localLights)
     {
@@ -560,7 +605,7 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool fileLigh
         ClearClientFogCandidates();
         return;
     }
-    KeepLiveLightsInView(frame.localLights, frame);
+    KeepLiveLightsInView(frame.localLights, frame, hold);
     SeatLiveFog(frame.localLights, frame, hold);
     for (const MapLight& light : lights.lights)
     {
@@ -568,7 +613,7 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool fileLigh
             continue;
         ++frame.localLights.mapRecordCount;
     }
-    if (!fileLights)
+    if (!mapLights)
     {
         hold.count = 0;
         return;
@@ -588,10 +633,10 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool fileLigh
         const MapLight& source = lights.lights[index];
         if (source.mapId < 0 || source.mapId != frame.mapId)
             continue;
-        if (ClientLightClaimed(index))
+        if (YieldsToLive(source, frame.localLights))
             continue;
-        const FileFog fog =
-            ShadeFileFog(source, upload, fileIntensity, fileEqualize, torchedReach, localIntensity);
+        const FileFog fog = ShadeFileFog(source, upload, markedIntensity, fileEqualize, torchedReach, localIntensity,
+                                         unmarkedIntensity);
         if (!(fog.radius > 0.0f))
             continue;
         const float distanceSq = DistanceSquared(source.position, frame.camPos);
@@ -622,38 +667,38 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool fileLigh
     {
         if (seated[index])
             continue;
-        if (ClientLightClaimed(index))
-            continue;
         const MapLight& source = lights.lights[index];
         if (source.mapId < 0 || source.mapId != frame.mapId)
             continue;
-        const FileFog fog =
-            ShadeFileFog(source, upload, fileIntensity, fileEqualize, torchedReach, localIntensity);
+        if (YieldsToLive(source, frame.localLights))
+            continue;
+        const FileFog fog = ShadeFileFog(source, upload, markedIntensity, fileEqualize, torchedReach, localIntensity,
+                                         unmarkedIntensity);
         const float radius = fog.radius;
         if (!(radius > 0.0f))
             continue;
         float view[3];
         ViewOffset(source.position, frame.camPos, frame.cameraRelativeView, view);
-        if (!SphereInView(view, radius, frame.glProjection, frame.farClip))
+        const float admit = incumbent[index] ? radius * kMapLightIncumbentScale : radius;
+        if (!SphereInView(view, admit, frame.glProjection, frame.farClip))
             continue;
         const float distance = std::sqrt(view[0] * view[0] + view[1] * view[1] + view[2] * view[2]);
         Candidate candidate;
         candidate.index = index;
         candidate.score = ReachScore(radius, distance, nearPlane);
         candidate.radius = radius;
+        candidate.distance = distance;
         candidate.incumbent = incumbent[index] != 0;
         candidates.push_back(candidate);
     }
-    const uint32_t spare = frame.localLights.pointLightCount < kMaxLivePointLights
-                               ? kMaxLivePointLights - frame.localLights.pointLightCount
-                               : 0;
-    ChooseMapLights(frame.localLights, candidates, spare, lights, upload, hold, fileIntensity, fileEqualize,
-                    torchedReach, localIntensity);
+    const std::vector<Candidate> chosen = SeatViewBands(std::move(candidates));
+    PublishChosen(frame.localLights, chosen, lights, upload, hold, markedIntensity, fileEqualize, torchedReach,
+                  localIntensity, unmarkedIntensity, frame.camPos);
     for (const ProximityLamp& lamp : covering)
     {
         const MapLight& source = lights.lights[lamp.index];
-        const FileFog fog =
-            ShadeFileFog(source, upload, fileIntensity, fileEqualize, torchedReach, localIntensity);
-        AppendMapLight(frame.localLights, source, lamp.index, fog);
+        const FileFog fog = ShadeFileFog(source, upload, markedIntensity, fileEqualize, torchedReach, localIntensity,
+                                         unmarkedIntensity);
+        AppendMapLight(frame.localLights, source, lamp.index, fog, frame.camPos);
     }
 }
