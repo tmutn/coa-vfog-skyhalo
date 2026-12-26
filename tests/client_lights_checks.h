@@ -96,20 +96,20 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     distant.torch = true;
     crowd.lights.push_back(distant);
     const float origin[3] = {};
-    uint32_t linked[kTorchedLinkCap];
-    const uint32_t linkedCount = GatherTorchedFileLinks(crowd, 0, origin, linked, kTorchedLinkCap);
+    uint32_t chosen[kTorchedLinkCap];
+    const uint32_t chosenCount = GatherTorchedFileLinks(crowd, 0, origin, chosen, kTorchedLinkCap);
     bool sawFortyNine = false;
     bool sawSixtyOne = false;
     float farthest = 0.0f;
-    for (uint32_t i = 0; i < linkedCount; ++i)
+    for (uint32_t i = 0; i < chosenCount; ++i)
     {
-        const float x = crowd.lights[linked[i]].position[0];
+        const float x = crowd.lights[chosen[i]].position[0];
         if (x > farthest)
             farthest = x;
         sawFortyNine = sawFortyNine || x == 49.0f;
         sawSixtyOne = sawSixtyOne || x == 61.0f;
     }
-    Check(linkedCount == kTorchedLinkCap && farthest == 48.0f && !sawFortyNine && !sawSixtyOne,
+    Check(chosenCount == kTorchedLinkCap && farthest == 48.0f && !sawFortyNine && !sawSixtyOne,
           "the nearest 48 marked lamps inside 60 yards are linked, and the 49th and the 61 yard lamp stay out");
 
     MapLight blue = DuskLamp(0, 0.0f, 0.0f, 0.0f, false);
