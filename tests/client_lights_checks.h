@@ -231,25 +231,25 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
               seatView.localLights.pointLights[0].cutoff == kTorchedFogChord,
           "a lamp 22 yards ahead keeps a fog seat and a lamp behind the camera does not");
 
-    LocalPointLight crowd[17];
-    uintptr_t crowdIds[17];
+    LocalPointLight rearNodes[17];
+    uintptr_t rearIds[17];
     for (int i = 0; i < 16; ++i)
     {
-        crowd[i] = OwnedFogNode(static_cast<float>(i), -40.0f, 1.0f, static_cast<uintptr_t>(0x32400 + i));
-        crowdIds[i] = crowd[i].nativeId;
+        rearNodes[i] = OwnedFogNode(static_cast<float>(i), -40.0f, 1.0f, static_cast<uintptr_t>(0x32400 + i));
+        rearIds[i] = rearNodes[i].nativeId;
     }
-    crowd[16] = OwnedFogNode(0.0f, 22.0f, 1.0f, 0x32420);
-    crowdIds[16] = crowd[16].nativeId;
-    SetClientLightNodes(crowdIds, 17);
-    FrameInputs crowdView;
-    MapLightHold crowdHold;
-    const bool crowdOffered = OfferOwnedNodes(crowd, 17);
-    SelectOwnedFrame(crowdView, crowdHold);
-    bool crowdBlocked = false;
+    rearNodes[16] = OwnedFogNode(0.0f, 22.0f, 1.0f, 0x32420);
+    rearIds[16] = rearNodes[16].nativeId;
+    SetClientLightNodes(rearIds, 17);
+    FrameInputs rearView;
+    MapLightHold rearHold;
+    const bool rearOffered = OfferOwnedNodes(rearNodes, 17);
+    SelectOwnedFrame(rearView, rearHold);
+    bool rearBlocked = false;
     for (int i = 0; i < 16; ++i)
-        crowdBlocked = crowdBlocked || DuskSeated(crowdView, crowd[i].nativeId);
-    Check(crowdOffered && crowdView.localLights.pointLightCount == 1 && DuskSeated(crowdView, crowd[16].nativeId) &&
-              !crowdBlocked,
+        rearBlocked = rearBlocked || DuskSeated(rearView, rearNodes[i].nativeId);
+    Check(rearOffered && rearView.localLights.pointLightCount == 1 && DuskSeated(rearView, rearNodes[16].nativeId) &&
+              !rearBlocked,
           "sixteen owned lamps outside the view leave the fog seat for the lamp in front");
 
     LocalPointLight held[16];
