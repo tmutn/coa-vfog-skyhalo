@@ -26,9 +26,10 @@ wave spectra and foam textures.
   file lamps whose fog ball contains the camera, nearest first, and turning does not touch them. Twenty-four
   more seats follow the view. A lamp already seated stays until its ball leaves a slightly wider cone. When
   more than twenty-four balls meet the view, near, middle, and far lamps each keep a share, and spare seats
-  go to the far lamps first. A view lamp whose ball starts beyond about 80 yards keeps its seat and colour
-  and marches with one sample and no phase, on every other step, unless that step is the only one its ball
-  covers. `TorchedFileLights` (on by default, and only while Map lights is on) links the nearest 48 marked
+  go to the far lamps first. A view lamp whose ball starts beyond about 80 yards keeps its seat and colour.
+  See-through fog marches that lamp with one midpoint sample and phase 0 on every other step, unless that
+  step is the only one its ball covers. The main fog march keeps both samples. `TorchedFileLights` (on by
+  default, and only while Map lights is on) links the nearest 48 marked
   lamps within 60 yards onto the client's point-light list. Characters and creatures then take the client's
   four nearest lights. A linked lamp still fogs from its file seat, not from a second copy of that node.
   Unmarked rows stay off the client list. An unmarked row also yields its fog seat when an uploaded live
@@ -685,7 +686,7 @@ describe every key. In the game, `Ctrl+F7` opens the same settings in a window (
 | `ClassicExposure` | 1 | Brightness of the Classic layers (1 = as authored) |
 | `ClassicPhase` | 0 | Classic sun and moon scattering: 0 phase peaks at 1 toward the light, 1 energy-normalised |
 | `LocalLights`, `LocalLightIntensity` | 1, 1 | Scatter up to eight nearby world point lights into the fog, chosen from a capture of sixteen; intensity 0..8 |
-| `LocalLightPhase` | 0.3 | Henyey–Greenstein g of every point light in the fog, −0.9..0.9 (a calibration). A view lamp past about 80 yards uses g = 0 |
+| `LocalLightPhase` | 0.3 | Henyey–Greenstein g of every point light in the fog, −0.9..0.9 (a calibration). See-through fog uses g = 0 for a view lamp past about 80 yards |
 | `MapLights` | 0 | File lamps from maplights.bin. Eight whose 20 yard ball contains the camera, then twenty-four whose ball meets the view. Held torches use eight seats of their own. Off: no file fog and no client links. An absent key stays off. An old FileLights key is read only when this key is absent |
 | `TorchedFileLights` | 1 | Link the nearest 48 marked lamps within 60 yards. File fog does not need this. An absent key stays on |
 | `TorchedFileIntensity` | 1 | Brightness of marked file lamps, 0..4. FileLightEqualize is applied first. Characters and that lamp's fog use the product; LocalLightIntensity scales the fog again. An absent key is 1 |
