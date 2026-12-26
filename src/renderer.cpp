@@ -9,6 +9,7 @@
 
 #include "ps_ground_tint.h"
 #include "ps_ground_mist.h"
+#include "ps_ground_floor.h"
 #include "ps_composite_low.h"
 #include "ps_composite_mid.h"
 #include "ps_composite_high.h"
@@ -395,6 +396,17 @@ void Renderer::ReleaseDefaultPool()
     SafeRelease(m_probeTarget);
     SafeRelease(m_probeReadback);
     SafeRelease(m_probeCopied);
+    m_groundFloorPending = false;
+    m_groundFloorFailed = false;
+    SafeRelease(m_groundFloorTarget);
+    SafeRelease(m_groundFloorReadback);
+    SafeRelease(m_groundFloorCopied);
+    m_floorHits.clear();
+    if (m_groundMistDynamic)
+    {
+        SafeRelease(m_groundMistTex);
+        m_groundMistDynamic = false;
+    }
     m_gpuTimer.Release();
     m_lateGodRays = {};
     SafeRelease(m_state);
@@ -441,7 +453,9 @@ void Renderer::ReleaseAll()
     SafeRelease(m_rayComposite);
     SafeRelease(m_groundTint);
     SafeRelease(m_groundMist);
+    SafeRelease(m_groundFloor);
     SafeRelease(m_groundMistTex);
+    m_groundMistDynamic = false;
     SafeRelease(m_probe);
     SafeRelease(m_decl);
 }
@@ -589,6 +603,7 @@ bool Renderer::EnsureShaders(IDirect3DDevice9* dev)
         {"ps_ray_composite", g_ps_ray_composite, &m_rayComposite},
         {"ps_ground_tint", g_ps_ground_tint, &m_groundTint},
         {"ps_ground_mist", g_ps_ground_mist, &m_groundMist},
+        {"ps_ground_floor", g_ps_ground_floor, &m_groundFloor},
     };
     static const D3DVERTEXELEMENT9 kElements[] = {
         {0, 0, D3DDECLTYPE_FLOAT4, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0},
@@ -933,6 +948,94 @@ IDirect3DTexture9* Renderer::ApplyGroundTint(IDirect3DDevice9* dev, IDirect3DTex
     return m_groundTintTarget;
 }
 
+bool Renderer::EnsureGroundFloor(IDirect3DDevice9* dev)
+{
+    if (m_groundFloorFailed || !m_groundFloor)
+        return false;
+    const UINT side = static_cast<UINT>(kGroundMistSampleSide);
+    const bool ready =
+        (m_groundFloorTarget || CreateTarget(dev, side, side, D3DFMT_A32B32G32R32F, &m_groundFloorTarget)) &&
+        (m_groundFloorReadback ||
+         SUCCEEDED(dev->CreateOffscreenPlainSurface(side, side, D3DFMT_A32B32G32R32F, D3DPOOL_SYSTEMMEM,
+                                                     &m_groundFloorReadback, nullptr))) &&
+        (m_groundFloorCopied || SUCCEEDED(dev->CreateQuery(D3DQUERYTYPE_EVENT, &m_groundFloorCopied)));
+    if (ready)
+        return true;
+    SafeRelease(m_groundFloorTarget);
+    SafeRelease(m_groundFloorReadback);
+    SafeRelease(m_groundFloorCopied);
+    m_groundFloorPending = false;
+    m_groundFloorFailed = true;
+    VF_LOG_INFO("ground fog floor readback unavailable");
+    return false;
+}
+
+void Renderer::ReadGroundFloor()
+{
+    m_floorHits.clear();
+    if (!m_groundFloorPending || !m_groundFloorCopied || !m_groundFloorReadback)
+        return;
+    const HRESULT copied = m_groundFloorCopied->GetData(nullptr, 0, 0);
+    if (copied == S_FALSE)
+        return;
+    m_groundFloorPending = false;
+    if (copied != S_OK)
+        return;
+    D3DLOCKED_RECT locked = {};
+    const int side = kGroundMistSampleSide;
+    const int rowBytes = side * static_cast<int>(sizeof(float) * 4);
+    if (FAILED(m_groundFloorReadback->LockRect(&locked, nullptr, D3DLOCK_READONLY)) || !locked.pBits ||
+        locked.Pitch < rowBytes)
+    {
+        if (locked.pBits)
+            m_groundFloorReadback->UnlockRect();
+        return;
+    }
+    m_floorHits.reserve(static_cast<size_t>(side * side));
+    for (int y = 0; y < side; ++y)
+    {
+        const auto* row = reinterpret_cast<const float*>(static_cast<const unsigned char*>(locked.pBits) +
+                                                          static_cast<size_t>(y) * static_cast<size_t>(locked.Pitch));
+        for (int x = 0; x < side; ++x)
+        {
+            const float gx = row[x * 4 + 0];
+            const float gy = row[x * 4 + 1];
+            const float gz = row[x * 4 + 2];
+            const float vote = row[x * 4 + 3];
+            if (!(vote > 0.5f) || !std::isfinite(gx) || !std::isfinite(gy) || !std::isfinite(gz))
+                continue;
+            m_floorHits.push_back({gx, gy, gz});
+        }
+    }
+    m_groundFloorReadback->UnlockRect();
+}
+
+void Renderer::IssueGroundFloor(IDirect3DDevice9* dev, IDirect3DTexture9* depthTexture)
+{
+    if (m_groundFloorPending || !EnsureGroundFloor(dev))
+        return;
+    SetTarget(dev, m_groundFloorTarget);
+    D3DVIEWPORT9 floorVp = {0, 0, static_cast<DWORD>(kGroundMistSampleSide),
+                            static_cast<DWORD>(kGroundMistSampleSide), 0.0f, 1.0f};
+    dev->SetViewport(&floorVp);
+    dev->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+    dev->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+    dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
+    dev->SetPixelShader(m_groundFloor);
+    const Float4 grid = {1.0f / static_cast<float>(kGroundMistSampleSide), 0.0f, 0.0f, 0.0f};
+    dev->SetPixelShaderConstantF(82, &grid.x, 1);
+    BindTexture(dev, 0, depthTexture, false);
+    DrawFullscreenTriangle(dev);
+
+    IDirect3DSurface9* surface = nullptr;
+    const bool copying = SUCCEEDED(m_groundFloorTarget->GetSurfaceLevel(0, &surface)) &&
+                         SUCCEEDED(dev->GetRenderTargetData(surface, m_groundFloorReadback)) &&
+                         SUCCEEDED(m_groundFloorCopied->Issue(D3DISSUE_END));
+    SafeRelease(surface);
+    if (copying)
+        m_groundFloorPending = true;
+}
+
 void Renderer::DrawGroundMist(IDirect3DDevice9* dev, IDirect3DTexture9* depthTexture, IDirect3DSurface9* target,
                               const D3DVIEWPORT9& vp, const FrameInputs& in, const Config& cfg, const FogParams& fog,
                               long long now, uint32_t lightCount)
@@ -941,24 +1044,23 @@ void Renderer::DrawGroundMist(IDirect3DDevice9* dev, IDirect3DTexture9* depthTex
                                                      in.localLights.interiorBlend);
     const bool want = cfg.interactiveGroundFog && cfg.groundMistStrength > 0.0f && !in.inLiquid && interior < 1.0f &&
                       m_groundMist && GroundMistZone(in.mapId, in.camPos[0], in.camPos[1]);
+    ReadGroundFloor();
     if (!want)
     {
+        m_floorHits.clear();
         if (m_groundMistField.Active())
             m_groundMistField.Reset();
         return;
     }
 
-    float anchorX = in.camTarget[0];
-    float anchorY = in.camTarget[1];
-    const float adx = anchorX - in.camPos[0];
-    const float ady = anchorY - in.camPos[1];
-    const bool anchorFar = !std::isfinite(anchorX) || !std::isfinite(anchorY) ||
-                           adx * adx + ady * ady > kGroundMistAnchorReach * kGroundMistAnchorReach;
-    if (anchorFar)
-    {
-        anchorX = in.camPos[0];
-        anchorY = in.camPos[1];
-    }
+    const float targetX = in.camTarget[0];
+    const float targetY = in.camTarget[1];
+    const float adx = targetX - in.camPos[0];
+    const float ady = targetY - in.camPos[1];
+    const bool playerValid = std::isfinite(targetX) && std::isfinite(targetY) &&
+                             adx * adx + ady * ady <= kGroundMistAnchorReach * kGroundMistAnchorReach;
+    const float centreX = playerValid ? targetX : in.camPos[0];
+    const float centreY = playerValid ? targetY : in.camPos[1];
     float dt = 0.0f;
     if (m_prevTicks != 0)
         dt = static_cast<float>(TickSeconds(now) - TickSeconds(m_prevTicks));
@@ -967,7 +1069,7 @@ void Renderer::DrawGroundMist(IDirect3DDevice9* dev, IDirect3DTexture9* depthTex
     int moverCount = 0;
     if (cfg.groundMistUnits > 0.0f)
     {
-        const float centre[2] = {anchorX, anchorY};
+        const float centre[2] = {centreX, centreY};
         engine::CaptureGroundMistMovers(centre, cfg.groundMistUnits, movers, moverCount);
     }
 
@@ -975,40 +1077,67 @@ void Renderer::DrawGroundMist(IDirect3DDevice9* dev, IDirect3DTexture9* depthTex
     drive.enabled = true;
     drive.inZone = true;
     drive.inLiquid = false;
+    drive.playerValid = playerValid;
     drive.interior = interior;
     drive.strength = cfg.groundMistStrength;
     drive.radius = cfg.groundMistRadius;
     drive.decay = cfg.groundMistDecay;
     drive.stir = cfg.groundMistStir;
     drive.dt = dt;
-    drive.playerX = anchorX;
-    drive.playerY = anchorY;
+    drive.playerX = centreX;
+    drive.playerY = centreY;
     drive.movers = movers;
     drive.moverCount = moverCount;
-    if (!m_groundMistField.Advance(drive))
+    const bool running = m_groundMistField.Advance(drive);
+    if (running)
+        m_groundMistField.Observe(m_floorHits.data(), static_cast<int>(m_floorHits.size()), dt);
+    m_floorHits.clear();
+    if (!running)
         return;
 
-    if (!m_groundMistTex &&
-        FAILED(dev->CreateTexture(kGroundMistGrid, kGroundMistGrid, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED,
-                                   &m_groundMistTex, nullptr)))
+    const int rowBytes = kGroundMistGrid * static_cast<int>(sizeof(float) * 4);
+    if (!m_groundMistTex)
     {
-        if (!m_groundMistNoted)
+        if (FAILED(dev->CreateTexture(kGroundMistGrid, kGroundMistGrid, 1, 0, D3DFMT_A32B32G32R32F, D3DPOOL_MANAGED,
+                                       &m_groundMistTex, nullptr)))
         {
-            m_groundMistNoted = true;
-            VF_LOG_ERROR("interactive ground fog texture could not be created");
+            m_groundMistDynamic = SUCCEEDED(dev->CreateTexture(
+                kGroundMistGrid, kGroundMistGrid, 1, D3DUSAGE_DYNAMIC, D3DFMT_A32B32G32R32F, D3DPOOL_DEFAULT,
+                &m_groundMistTex, nullptr));
+            if (!m_groundMistDynamic && !m_groundMistNoted)
+            {
+                m_groundMistNoted = true;
+                VF_LOG_ERROR("interactive ground fog texture could not be created");
+            }
         }
-        return;
     }
-    D3DLOCKED_RECT locked = {};
-    if (FAILED(m_groundMistTex->LockRect(0, &locked, nullptr, 0)) || !locked.pBits ||
-        locked.Pitch < kGroundMistGrid * 4)
+    bool packed = false;
+    if (m_groundMistTex)
     {
-        if (locked.pBits)
+        D3DLOCKED_RECT locked = {};
+        const DWORD lockFlags = m_groundMistDynamic ? D3DLOCK_DISCARD : 0;
+        if (FAILED(m_groundMistTex->LockRect(0, &locked, nullptr, lockFlags)) || !locked.pBits ||
+            locked.Pitch < rowBytes)
+        {
+            if (locked.pBits)
+                m_groundMistTex->UnlockRect(0);
+        }
+        else
+        {
+            m_groundMistField.Pack(locked.pBits, locked.Pitch);
             m_groundMistTex->UnlockRect(0);
-        return;
+            packed = true;
+        }
     }
-    m_groundMistField.Pack(static_cast<unsigned char*>(locked.pBits), locked.Pitch);
-    m_groundMistTex->UnlockRect(0);
+
+    IssueGroundFloor(dev, depthTexture);
+    const RECT world = ViewportRect(vp);
+    dev->SetRenderTarget(0, target);
+    dev->SetViewport(&vp);
+    dev->SetScissorRect(&world);
+    dev->SetRenderState(D3DRS_SCISSORTESTENABLE, TRUE);
+    if (!packed)
+        return;
 
     const float* haze = fog.layers[0].emissive;
     const float* ground = fog.layers[1].emissive;
@@ -1028,10 +1157,8 @@ void Renderer::DrawGroundMist(IDirect3DDevice9* dev, IDirect3DTexture9* depthTex
     const Float4 window = {m_groundMistField.OriginX(), m_groundMistField.OriginY(), 1.0f / kGroundMistWindow,
                            std::max(cfg.groundMistHeight, 0.001f)};
     const Float4 shade = {albedo[0], albedo[1], albedo[2], cfg.groundMistStrength * (1.0f - interior)};
-    const Float4 sheet = {static_cast<float>(lightCount), 0.45f, 0.18f, fog.linear ? 1.0f : 0.0f};
+    const Float4 sheet = {static_cast<float>(lightCount), 0.0f, 0.0f, fog.linear ? 1.0f : 0.0f};
 
-    dev->SetRenderTarget(0, target);
-    dev->SetViewport(&vp);
     dev->SetPixelShader(m_groundMist);
     dev->SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
     dev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
@@ -1048,14 +1175,14 @@ void Renderer::DrawGroundMist(IDirect3DDevice9* dev, IDirect3DTexture9* depthTex
     dev->SetPixelShaderConstantF(80, &shade.x, 1);
     dev->SetPixelShaderConstantF(81, &sheet.x, 1);
     BindTexture(dev, 0, depthTexture, false);
-    BindTexture(dev, 1, m_groundMistTex, true);
+    BindTexture(dev, 1, m_groundMistTex, false);
     BindTexture(dev, 8, m_localLightData, false);
     DrawFullscreenTriangle(dev);
     BindTexture(dev, 1, nullptr, false);
     if (!m_groundMistNoted && LogEnabled(LogLevel::Info))
     {
         m_groundMistNoted = true;
-        VF_LOG_INFO("interactive ground fog: patches on the depth ground, stirred across %.0f yd",
+        VF_LOG_INFO("interactive ground fog: a layer on the low ground across %.0f yd",
                     static_cast<double>(kGroundMistWindow));
     }
 }

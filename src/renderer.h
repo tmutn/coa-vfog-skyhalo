@@ -11,6 +11,8 @@
 
 #include <d3d9.h>
 
+#include <vector>
+
 void ForceFogParams(const FogParams* fog);
 
 class Renderer
@@ -110,6 +112,9 @@ private:
     void DrawGroundMist(IDirect3DDevice9* dev, IDirect3DTexture9* depthTexture, IDirect3DSurface9* target,
                         const D3DVIEWPORT9& vp, const FrameInputs& in, const Config& cfg, const FogParams& fog,
                         long long now, uint32_t lightCount);
+    bool EnsureGroundFloor(IDirect3DDevice9* dev);
+    void ReadGroundFloor();
+    void IssueGroundFloor(IDirect3DDevice9* dev, IDirect3DTexture9* depthTexture);
 
     IDirect3DVertexShader9* m_vs = nullptr;
     IDirect3DDevice9* m_unsupportedShaderDevice = nullptr;
@@ -136,6 +141,7 @@ private:
     IDirect3DPixelShader9* m_rayComposite = nullptr;
     IDirect3DPixelShader9* m_groundTint = nullptr;
     IDirect3DPixelShader9* m_groundMist = nullptr;
+    IDirect3DPixelShader9* m_groundFloor = nullptr;
     IDirect3DPixelShader9* m_probe = nullptr;
     IDirect3DVertexDeclaration9* m_decl = nullptr;
     IDirect3DStateBlock9* m_state = nullptr;
@@ -149,8 +155,15 @@ private:
     IDirect3DVolumeTexture9* m_groundGrid = nullptr;
     IDirect3DTexture9* m_localLightData = nullptr;
     IDirect3DTexture9* m_groundMistTex = nullptr;
+    bool m_groundMistDynamic = false;
     GroundMistField m_groundMistField;
     bool m_groundMistNoted = false;
+    IDirect3DTexture9* m_groundFloorTarget = nullptr;
+    IDirect3DSurface9* m_groundFloorReadback = nullptr;
+    IDirect3DQuery9* m_groundFloorCopied = nullptr;
+    bool m_groundFloorPending = false;
+    bool m_groundFloorFailed = false;
+    std::vector<GroundMistFloorHit> m_floorHits;
     IDirect3DVolumeTexture9* m_densityNoise = nullptr;
     IDirect3DVolumeTexture9* m_authoredNoise = nullptr;
     AuthoredNoiseScroll m_noiseScroll;

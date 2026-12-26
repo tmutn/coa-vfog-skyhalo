@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -13,6 +14,7 @@ GroundMistDrive MistDriveAt(float x, float y, float dt)
     GroundMistDrive drive;
     drive.enabled = true;
     drive.inZone = true;
+    drive.playerValid = true;
     drive.strength = 1.0f;
     drive.radius = 5.0f;
     drive.decay = 0.6f;
@@ -61,25 +63,39 @@ void CheckGroundMist(const std::wstring& outDir, const std::wstring& shippedIni)
     Check(GroundMistInteriorWeight(false, true, 1.0f) == 0.0f, "interior-unaware fog leaves the ground mist outdoors");
     Check(GroundMistInteriorWeight(true, false, 1.0f) == 0.0f, "an outdoor camera leaves the ground mist at full");
 
+    Check(GroundMistBandShare(100.0f, 110.0f, 80.0f, 88.0f, 20.0f) == 0.0f,
+          "a segment above the ground-mist band contributes nothing");
+    Check(GroundMistBandShare(100.0f, 80.0f, 80.0f, 88.0f, 20.0f) > 0.99f,
+          "a segment that crosses the ground-mist band fills");
+    const float clip = GroundMistBandShare(100.0f, 87.0f, 80.0f, 88.0f, 13.0f);
+    Check(clip > 0.1f && clip < 0.2f, "a one-yard clip of an eight-yard band stays small");
+    Check(GroundMistBandShare(84.0f, 84.0f, 80.0f, 88.0f, 40.0f) > 0.99f,
+          "a horizontal segment inside the band contributes");
+    Check(GroundMistBandShare(100.0f, 100.0f, 80.0f, 88.0f, 40.0f) == 0.0f,
+          "a horizontal segment above the band contributes nothing");
+
     GroundMistField settled;
     Check(settled.Advance(MistDriveAt(0.0f, 0.0f, 0.05f)) && settled.Active(),
           "the first step places a resting ground-mist field");
-    Check(settled.ShiftAt(0.0f, 0.0f) == 0.0f, "a resting field has not shoved the patches");
-    Check(settled.ShiftAt(1000.0f, 1000.0f) == 0.0f, "a shove outside the ground-mist window is zero");
+    Check(settled.WakeAt(0.0f, 0.0f) == 0.0f, "a resting field has no wake");
+    Check(settled.WakeAt(1000.0f, 1000.0f) == 0.0f, "a wake outside the ground-mist window is zero");
+    Check(!settled.KnownAt(0.0f, 0.0f), "unseen ground draws no mist");
+    settled.Advance(MistDriveAt(0.0f, 0.0f, 0.05f));
+    Check(std::fabs(settled.WakeAt(0.0f, 0.0f)) < 0.001f, "a stationary player leaves the layer still");
 
     GroundMistField pushed;
     StepPlayer(pushed, 0.0f, 0.0f, 1);
     for (int step = 0; step < 8; ++step)
         pushed.Advance(MistDriveAt(0.2f * static_cast<float>(step + 1), 0.0f, 0.05f));
-    const float shoved = pushed.ShiftAt(0.8f, 0.0f);
-    Check(shoved > 0.2f, "a moving player shoves the ground mist aside");
+    const float dent = pushed.WakeAt(0.8f, 0.0f);
+    Check(dent < -0.15f, "a moving player dents the ground mist");
 
     pushed.Advance(MistDriveAt(30.0f, 0.0f, 0.05f));
-    Check(pushed.ShiftAt(0.8f, 0.0f) > shoved * 0.5f, "scrolling keeps a shove on its world position");
+    Check(pushed.WakeAt(0.8f, 0.0f) < dent * 0.5f, "scrolling keeps a wake on its world cell");
 
     for (int step = 0; step < 80; ++step)
         pushed.Advance(MistDriveAt(30.0f, 0.0f, 0.05f));
-    Check(pushed.ShiftAt(0.8f, 0.0f) < 0.35f, "the ground mist settles back after the player stops");
+    Check(std::fabs(pushed.WakeAt(0.8f, 0.0f)) < 0.1f, "the wake settles after the player stops");
 
     GroundMistMover unit = {};
     unit.guid = 7;
@@ -93,14 +109,14 @@ void CheckGroundMist(const std::wstring& outDir, const std::wstring& shippedIni)
     units.Advance(unitDrive);
     unit.x = 10.2f;
     units.Advance(unitDrive);
-    Check(units.ShiftAt(10.2f, 0.0f) > 0.01f, "the first unit step shoves the ground mist");
+    Check(units.WakeAt(10.2f, 0.0f) < -0.01f, "the first unit step dents the ground mist");
     for (int step = 1; step < 12; ++step)
     {
         unit.x = 10.0f + 0.2f * static_cast<float>(step + 1);
         units.Advance(unitDrive);
     }
-    Check(units.ShiftAt(unit.x, 0.0f) > 0.15f, "a nearby unit shoves the ground mist");
-    Check(units.ShiftAt(0.0f, 0.0f) < 0.05f, "a stationary player leaves the patches where they are");
+    Check(units.WakeAt(unit.x, 0.0f) < -0.15f, "a nearby unit dents the ground mist");
+    Check(std::fabs(units.WakeAt(0.0f, 0.0f)) < 0.05f, "a stationary player leaves the layer still");
 
     GroundMistMover close = {};
     close.guid = 9;
@@ -117,19 +133,79 @@ void CheckGroundMist(const std::wstring& outDir, const std::wstring& shippedIni)
         close.x = 1.0f + 0.05f * static_cast<float>(step + 1);
         skipped.Advance(closeDrive);
     }
-    Check(skipped.ShiftAt(1.0f, 0.0f) < 0.05f, "a unit within two yards of the player is not stirred twice");
+    Check(std::fabs(skipped.WakeAt(1.0f, 0.0f)) < 0.05f, "a unit within two yards of the player is not stirred twice");
+
+    GroundMistField camera;
+    camera.Advance(MistDriveAt(0.0f, 0.0f, 0.05f));
+    GroundMistDrive jumped = MistDriveAt(40.0f, 0.0f, 0.05f);
+    jumped.playerValid = false;
+    camera.Advance(jumped);
+    Check(std::fabs(camera.WakeAt(0.0f, 0.0f)) < 0.001f && std::fabs(camera.WakeAt(40.0f, 0.0f)) < 0.001f,
+          "a camera move does not dent the ground mist");
+
+    GroundMistField floors;
+    floors.Advance(MistDriveAt(0.0f, 0.0f, 0.05f));
+    const GroundMistFloorHit votes[3] = {{1.0f, 1.0f, 10.0f}, {1.0f, 1.0f, 80.0f}, {1.0f, 1.0f, 12.0f}};
+    floors.Observe(votes, 3, 0.05f);
+    Check(floors.KnownAt(1.0f, 1.0f) && floors.FloorAt(1.0f, 1.0f) == 12.0f,
+          "one odd sample does not set the ground-mist floor");
+    const GroundMistFloorHit neighbors[4] = {{-1.0f, 1.0f, 50.0f},
+                                              {3.0f, 1.0f, 50.0f},
+                                              {1.0f, -1.0f, 50.0f},
+                                              {1.0f, 3.0f, 50.0f}};
+    GroundMistField pit;
+    pit.Advance(MistDriveAt(0.0f, 0.0f, 0.05f));
+    pit.Observe(neighbors, 4, 0.05f);
+    const GroundMistFloorHit spike = {1.0f, 1.0f, 0.0f};
+    pit.Observe(&spike, 1, 0.05f);
+    Check(!pit.KnownAt(1.0f, 1.0f), "a floor far below its neighbours is ignored");
+
+    GroundMistField climb;
+    climb.Advance(MistDriveAt(0.0f, 0.0f, 0.05f));
+    const GroundMistFloorHit low = {1.0f, 1.0f, 50.0f};
+    climb.Observe(&low, 1, 0.05f);
+    const GroundMistFloorHit high = {1.0f, 1.0f, 70.0f};
+    climb.Observe(&high, 1, 0.05f);
+    const float climbed = climb.FloorAt(1.0f, 1.0f);
+    Check(climbed > 50.0f && climbed < 52.0f, "one step climbs a stored floor by less than two yards");
+
+    GroundMistField drop;
+    drop.Advance(MistDriveAt(0.0f, 0.0f, 0.05f));
+    drop.Observe(&high, 1, 0.05f);
+    drop.Observe(&low, 1, 0.05f);
+    const float dropped = drop.FloorAt(1.0f, 1.0f);
+    Check(dropped < 68.0f && dropped > 60.0f, "one step drops a stored floor faster than it climbs");
+
+    GroundMistField scrolled;
+    scrolled.Advance(MistDriveAt(0.0f, 0.0f, 0.05f));
+    scrolled.Observe(&low, 1, 0.05f);
+    scrolled.Advance(MistDriveAt(40.0f, 0.0f, 0.05f));
+    Check(scrolled.KnownAt(1.0f, 1.0f) && scrolled.FloorAt(1.0f, 1.0f) == 50.0f,
+          "scrolling keeps a floor on its world cell");
 
     GroundMistField off;
     GroundMistDrive disabled = MistDriveAt(0.0f, 0.0f, 0.05f);
     disabled.enabled = false;
     Check(!off.Advance(disabled) && !off.Active(), "a disabled ground-mist step does not run");
     off.Advance(MistDriveAt(0.0f, 0.0f, 0.05f));
-    Check(!off.Advance(disabled) && !off.Active() && off.ShiftAt(0.0f, 0.0f) == 0.0f,
+    off.Observe(&low, 1, 0.05f);
+    Check(off.KnownAt(1.0f, 1.0f), "a seen floor is stored while ground mist is on");
+    Check(!off.Advance(disabled) && !off.Active() && !off.KnownAt(1.0f, 1.0f) && off.WakeAt(1.0f, 1.0f) == 0.0f,
           "turning ground mist off clears the field");
 
-    unsigned char packed[kGroundMistGrid * kGroundMistGrid * 4] = {};
-    settled.Pack(packed, kGroundMistGrid * 4);
-    Check(packed[1] == 128 && packed[2] == 128, "a resting shove packs to mid grey in red and green");
+    std::vector<float> packed(static_cast<size_t>(kGroundMistGrid * kGroundMistGrid * 4));
+    climb.Pack(packed.data(), kGroundMistGrid * static_cast<int>(sizeof(float) * 4));
+    int knownCells = 0;
+    float packedFloor = 0.0f;
+    for (int i = 0; i < kGroundMistGrid * kGroundMistGrid; ++i)
+    {
+        if (!(packed[static_cast<size_t>(i) * 4 + 2] > 0.5f))
+            continue;
+        ++knownCells;
+        packedFloor = packed[static_cast<size_t>(i) * 4];
+        Check(packed[static_cast<size_t>(i) * 4 + 3] == 1.0f, "a packed ground-mist texel keeps a full alpha");
+    }
+    Check(knownCells == 1 && packedFloor == climbed, "the floor texture packs the known height and a known flag");
 
     Check(!Config().interactiveGroundFog && Config().groundMistStrength == 0.45f &&
               Config().groundMistRadius == 5.0f && Config().groundMistHeight == 8.0f &&

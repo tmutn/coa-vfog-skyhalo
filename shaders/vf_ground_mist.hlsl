@@ -13,66 +13,50 @@ float4 MistTexel(int index)
     return tex2Dlod(sLocalLights, float4(texel, texel, texel, -texel));
 }
 
-float MistHash(float2 cell)
+float TopSwell(float2 worldXy)
 {
-    return frac(sin(dot(cell, float2(127.1, 311.7))) * 43758.5453);
+    return sin(worldXy.x * 0.06) * sin(worldXy.y * 0.05) * 1.5;
 }
 
-float MistBlend(float2 p)
+float BandShare(float3 eye, float3 hit, float zLow, float zHigh)
 {
-    float2 cell = floor(p);
-    float2 f = frac(p);
-    f = f * f * (3.0 - 2.0 * f);
-    float a = MistHash(cell);
-    float b = MistHash(cell + float2(1, 0));
-    float c = MistHash(cell + float2(0, 1));
-    float d = MistHash(cell + float2(1, 1));
-    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
-}
-
-float MistPatch(float2 worldXy)
-{
-    float2 p = worldXy * 0.04;
-    float n = MistBlend(p) * 0.65 + MistBlend(p * 2.13 + 19.4) * 0.35;
-    return smoothstep(0.58, 0.80, n);
+    float thick = zHigh - zLow;
+    if (thick <= 0.001)
+        return 0;
+    float lo = min(eye.z, hit.z);
+    float hi = max(eye.z, hit.z);
+    float span = hi - lo;
+    float rayLength = length(hit - eye);
+    if (span < 0.001)
+        return (lo >= zLow && hi <= zHigh) ? saturate(rayLength / thick) : 0;
+    float a = max(lo, zLow);
+    float b = min(hi, zHigh);
+    if (b <= a)
+        return 0;
+    return saturate((b - a) / span * rayLength / thick);
 }
 
 float4 main(float2 pixelIndex : VPOS) : COLOR0
 {
     float2 pixel = pixelIndex + 0.5;
     float depth = SampleDepth(sDepth, pixel);
-    bool miss = IsSky(depth) || BeyondFarClip(depth);
-    float3 viewPos = ViewRayAtUnitDepth(pixel) * LinearDepth(depth);
-    float3 world = CameraPositionWorld() + ViewToWorldDirection(viewPos);
-    world = lerp(world, CameraPositionWorld(), miss ? 1.0 : 0.0);
-    float3 dwdx = ddx(world);
-    float3 dwdy = ddy(world);
-    if (miss)
+    if (IsSky(depth) || BeyondFarClip(depth))
         return float4(0, 0, 0, 0);
-
+    float3 viewPos = ViewRayAtUnitDepth(pixel) * LinearDepth(depth);
+    float3 eye = CameraPositionWorld();
+    float3 world = eye + ViewToWorldDirection(viewPos);
     float2 uv = (world.xy - cMistWindow.xy) * cMistWindow.z;
-    float2 shift = float2(0, 0);
-    if (uv.x > 0 && uv.y > 0 && uv.x < 1 && uv.y < 1)
-    {
-        float2 edgeUv = min(uv, float2(1, 1) - uv);
-        float grip = saturate(min(edgeUv.x, edgeUv.y) * 8);
-        float2 packed = tex2Dlod(sMistField, float4(uv, 0, 0)).rg;
-        shift = (packed * 2.0 - 1.0) * 8.0 * grip;
-    }
-
-    float3 nrm = cross(dwdx, dwdy);
-    float horiz = abs(nrm.z) * rsqrt(max(dot(nrm, nrm), 0.0001));
-    float jump = dot(dwdx, dwdx) + dot(dwdy, dwdy);
-    float ground = saturate((horiz - cMistLight.y) / 0.2);
-    if (jump > 64.0)
-        ground = 0;
-    float3 eye = world - CameraPositionWorld();
-    float eyeLen = length(eye);
-    float rise = abs(eye.z) / max(eyeLen, 0.001);
-    float thick = cMistWindow.w / max(rise, max(cMistLight.z, 0.05));
-    float body = saturate(thick * 0.04);
-    float reach = saturate(1.0 - max(eyeLen - 80.0, 0.0) / 80.0);
-    float covered = MistPatch(world.xy + shift) * ground * body * reach;
+    if (uv.x <= 0 || uv.y <= 0 || uv.x >= 1 || uv.y >= 1)
+        return float4(0, 0, 0, 0);
+    float4 rec = tex2Dlod(sMistField, float4(uv, 0, 0));
+    if (rec.b < 0.5)
+        return float4(0, 0, 0, 0);
+    float2 edgeUv = min(uv, float2(1, 1) - uv);
+    float edge = saturate(min(edgeUv.x, edgeUv.y) * 32);
+    float crown = cMistWindow.w + TopSwell(world.xy) + rec.g;
+    if (crown < 0.05)
+        crown = 0.05;
+    float covered = BandShare(eye, world, rec.r, rec.r + crown) * edge;
     if (covered <= 0)
         return float4(0, 0, 0, 0);
 

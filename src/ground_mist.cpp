@@ -8,10 +8,14 @@ namespace
 {
 constexpr float kMinSpeed = 0.15f;
 constexpr float kFullSpeed = 4.5f;
-constexpr float kVelocityCap = 12.0f;
-constexpr float kForce = 90.0f;
+constexpr float kVelocityCap = 8.0f;
+constexpr float kForce = 3.0f;
+constexpr float kTrail = 0.5f;
 constexpr float kUnitScale = 0.45f;
 constexpr float kMaxStep = 0.05f;
+constexpr float kDropTau = 0.4f;
+constexpr float kClimbTau = 2.0f;
+constexpr int kMaxVotes = 12;
 constexpr int kGrid = kGroundMistGrid;
 constexpr int kCells = kGrid * kGrid;
 
@@ -47,7 +51,7 @@ bool Inside(const ZoneBox& box, int mapId, float x, float y)
     return mapId == box.map && x >= box.x0 && x <= box.x1 && y >= box.y0 && y <= box.y1;
 }
 
-int Cell(int x, int y)
+int CellIndex(int x, int y)
 {
     return y * kGrid + x;
 }
@@ -64,25 +68,34 @@ float ClampedStep(float dt)
         return 0.0f;
     return std::min(dt, kMaxStep);
 }
+
+float Ease(float tau, float dt)
+{
+    if (!(dt > 0.0f) || !(tau > 0.0f))
+        return 0.0f;
+    return 1.0f - std::exp(-dt / tau);
+}
 }
 
 GroundMistField::GroundMistField()
 {
     for (Grid& grid : m_grid)
     {
-        grid.ox.assign(kCells, 0.0f);
-        grid.oy.assign(kCells, 0.0f);
+        grid.floorZ.assign(kCells, 0.0f);
+        grid.wake.assign(kCells, 0.0f);
         grid.vx.assign(kCells, 0.0f);
         grid.vy.assign(kCells, 0.0f);
+        grid.known.assign(kCells, 0);
     }
 }
 
 void GroundMistField::Fill(Grid& grid)
 {
-    std::fill(grid.ox.begin(), grid.ox.end(), 0.0f);
-    std::fill(grid.oy.begin(), grid.oy.end(), 0.0f);
+    std::fill(grid.floorZ.begin(), grid.floorZ.end(), 0.0f);
+    std::fill(grid.wake.begin(), grid.wake.end(), 0.0f);
     std::fill(grid.vx.begin(), grid.vx.end(), 0.0f);
     std::fill(grid.vy.begin(), grid.vy.end(), 0.0f);
+    std::fill(grid.known.begin(), grid.known.end(), static_cast<unsigned char>(0));
 }
 
 void GroundMistField::Reset()
@@ -91,11 +104,23 @@ void GroundMistField::Reset()
     Fill(m_grid[1]);
     m_front = 0;
     m_placed = false;
+    m_havePlayer = false;
     m_active = false;
     m_originX = 0.0f;
     m_originY = 0.0f;
     for (Track& track : m_track)
         track = {};
+}
+
+bool GroundMistField::CellOf(float x, float y, int& ix, int& iy) const
+{
+    if (!m_placed || !std::isfinite(x) || !std::isfinite(y))
+        return false;
+    if (x < m_originX || y < m_originY || x >= m_originX + kGroundMistWindow || y >= m_originY + kGroundMistWindow)
+        return false;
+    ix = static_cast<int>(std::floor((x - m_originX) / kGroundMistTexel));
+    iy = static_cast<int>(std::floor((y - m_originY) / kGroundMistTexel));
+    return ix >= 0 && iy >= 0 && ix < kGrid && iy < kGrid;
 }
 
 float GroundMistField::Sample(const std::vector<float>& field, float x, float y, float outside) const
@@ -109,7 +134,7 @@ float GroundMistField::Sample(const std::vector<float>& field, float x, float y,
     auto at = [&](int cx, int cy) {
         if (cx < 0 || cy < 0 || cx >= kGrid || cy >= kGrid)
             return outside;
-        return field[static_cast<size_t>(Cell(cx, cy))];
+        return field[static_cast<size_t>(CellIndex(cx, cy))];
     };
     const float a = at(x0, y0);
     const float b = at(x0 + 1, y0);
@@ -144,21 +169,24 @@ void GroundMistField::ScrollTo(float originX, float originY)
         {
             const int sx = x + shiftX;
             const int sy = y + shiftY;
-            const int dest = Cell(x, y);
+            const int dest = CellIndex(x, y);
+            const size_t index = static_cast<size_t>(dest);
             if (sx < 0 || sy < 0 || sx >= kGrid || sy >= kGrid)
             {
-                dst.ox[static_cast<size_t>(dest)] = 0.0f;
-                dst.oy[static_cast<size_t>(dest)] = 0.0f;
-                dst.vx[static_cast<size_t>(dest)] = 0.0f;
-                dst.vy[static_cast<size_t>(dest)] = 0.0f;
+                dst.floorZ[index] = 0.0f;
+                dst.wake[index] = 0.0f;
+                dst.vx[index] = 0.0f;
+                dst.vy[index] = 0.0f;
+                dst.known[index] = 0;
             }
             else
             {
-                const int from = Cell(sx, sy);
-                dst.ox[static_cast<size_t>(dest)] = src.ox[static_cast<size_t>(from)];
-                dst.oy[static_cast<size_t>(dest)] = src.oy[static_cast<size_t>(from)];
-                dst.vx[static_cast<size_t>(dest)] = src.vx[static_cast<size_t>(from)];
-                dst.vy[static_cast<size_t>(dest)] = src.vy[static_cast<size_t>(from)];
+                const size_t from = static_cast<size_t>(CellIndex(sx, sy));
+                dst.floorZ[index] = src.floorZ[from];
+                dst.wake[index] = src.wake[from];
+                dst.vx[index] = src.vx[from];
+                dst.vy[index] = src.vy[from];
+                dst.known[index] = src.known[from];
             }
         }
     }
@@ -173,15 +201,17 @@ void GroundMistField::Advect(float dt)
     {
         for (int x = 0; x < kGrid; ++x)
         {
-            const int index = Cell(x, y);
+            const int index = CellIndex(x, y);
+            const size_t cell = static_cast<size_t>(index);
             const float wx = m_originX + (static_cast<float>(x) + 0.5f) * kGroundMistTexel;
             const float wy = m_originY + (static_cast<float>(y) + 0.5f) * kGroundMistTexel;
-            const float bx = wx - src.vx[static_cast<size_t>(index)] * dt;
-            const float by = wy - src.vy[static_cast<size_t>(index)] * dt;
-            dst.ox[static_cast<size_t>(index)] = Sample(src.ox, bx, by, 0.0f);
-            dst.oy[static_cast<size_t>(index)] = Sample(src.oy, bx, by, 0.0f);
-            dst.vx[static_cast<size_t>(index)] = Sample(src.vx, bx, by, 0.0f);
-            dst.vy[static_cast<size_t>(index)] = Sample(src.vy, bx, by, 0.0f);
+            const float bx = wx - src.vx[cell] * dt;
+            const float by = wy - src.vy[cell] * dt;
+            dst.floorZ[cell] = src.floorZ[cell];
+            dst.known[cell] = src.known[cell];
+            dst.wake[cell] = Sample(src.wake, bx, by, 0.0f);
+            dst.vx[cell] = Sample(src.vx, bx, by, 0.0f);
+            dst.vy[cell] = Sample(src.vy, bx, by, 0.0f);
         }
     }
     m_front ^= 1;
@@ -193,10 +223,10 @@ void GroundMistField::Decay(float dt, float rate)
     Grid& grid = m_grid[m_front];
     for (int i = 0; i < kCells; ++i)
     {
-        grid.ox[static_cast<size_t>(i)] *= keep;
-        grid.oy[static_cast<size_t>(i)] *= keep;
-        grid.vx[static_cast<size_t>(i)] *= keep;
-        grid.vy[static_cast<size_t>(i)] *= keep;
+        const size_t index = static_cast<size_t>(i);
+        grid.wake[index] *= keep;
+        grid.vx[index] *= keep;
+        grid.vy[index] *= keep;
     }
 }
 
@@ -225,14 +255,14 @@ void GroundMistField::Push(float x, float y, float vx, float vy, float radius, f
             const float dist = std::sqrt(dx * dx + dy * dy);
             if (!(dist < radius) || dist < 1.0e-3f)
                 continue;
-            const float nx = dx / dist;
-            const float ny = dy / dist;
             const float fall = 1.0f - dist / radius;
-            const size_t index = static_cast<size_t>(Cell(ix, iy));
+            const size_t index = static_cast<size_t>(CellIndex(ix, iy));
+            grid.wake[index] = std::clamp(grid.wake[index] - push * fall * kForce * dt, -kGroundMistWake,
+                                           kGroundMistWake);
             float& cellVx = grid.vx[index];
             float& cellVy = grid.vy[index];
-            cellVx += (nx * 0.65f + mx * 0.35f) * push * fall * kForce * dt;
-            cellVy += (ny * 0.65f + my * 0.35f) * push * fall * kForce * dt;
+            cellVx += mx * push * fall * kTrail;
+            cellVy += my * push * fall * kTrail;
             const float speed2 = cellVx * cellVx + cellVy * cellVy;
             if (speed2 > kVelocityCap * kVelocityCap)
             {
@@ -244,27 +274,11 @@ void GroundMistField::Push(float x, float y, float vx, float vy, float radius, f
     }
 }
 
-void GroundMistField::Integrate(float dt)
+void GroundMistField::ClampWakes()
 {
-    if (!(dt > 0.0f))
-        return;
     Grid& grid = m_grid[m_front];
-    const float span = kGroundMistShift;
-    for (int i = 0; i < kCells; ++i)
-    {
-        const size_t index = static_cast<size_t>(i);
-        float& ox = grid.ox[index];
-        float& oy = grid.oy[index];
-        ox += grid.vx[index] * dt;
-        oy += grid.vy[index] * dt;
-        const float reach = ox * ox + oy * oy;
-        if (reach > span * span)
-        {
-            const float inv = span / std::sqrt(reach);
-            ox *= inv;
-            oy *= inv;
-        }
-    }
+    for (float& wake : grid.wake)
+        wake = std::clamp(wake, -kGroundMistWake, kGroundMistWake);
 }
 
 void GroundMistField::StirUnits(const GroundMistDrive& drive)
@@ -303,16 +317,37 @@ void GroundMistField::StirUnits(const GroundMistDrive& drive)
         track.x = mover.x;
         track.y = mover.y;
         track.live = true;
-        const float pdx = mover.x - drive.playerX;
-        const float pdy = mover.y - drive.playerY;
-        if (pdx * pdx + pdy * pdy <= kGroundMistPlayerSkip * kGroundMistPlayerSkip)
-            continue;
+        if (drive.playerValid)
+        {
+            const float pdx = mover.x - drive.playerX;
+            const float pdy = mover.y - drive.playerY;
+            if (pdx * pdx + pdy * pdy <= kGroundMistPlayerSkip * kGroundMistPlayerSkip)
+                continue;
+        }
         if (known)
             Push(mover.x, mover.y, vx, vy, drive.radius, drive.stir, drive.dt, kUnitScale);
     }
     for (int t = 0; t < kMaxGroundMistMovers; ++t)
         if (!seen[t])
             m_track[t] = {};
+}
+
+void GroundMistField::StirPlayer(const GroundMistDrive& drive, float dt)
+{
+    if (!drive.playerValid)
+    {
+        m_havePlayer = false;
+        return;
+    }
+    if (m_havePlayer && dt > 0.0f)
+    {
+        const float pvx = (drive.playerX - m_prevX) / dt;
+        const float pvy = (drive.playerY - m_prevY) / dt;
+        Push(drive.playerX, drive.playerY, pvx, pvy, drive.radius, drive.stir, dt, 1.0f);
+    }
+    m_prevX = drive.playerX;
+    m_prevY = drive.playerY;
+    m_havePlayer = true;
 }
 
 bool GroundMistField::Advance(const GroundMistDrive& drive)
@@ -334,10 +369,10 @@ bool GroundMistField::Advance(const GroundMistDrive& drive)
         m_originX = originX;
         m_originY = originY;
         Fill(m_grid[m_front]);
-        m_prevX = drive.playerX;
-        m_prevY = drive.playerY;
         m_placed = true;
         m_active = true;
+        m_havePlayer = false;
+        StirPlayer(drive, 0.0f);
         if (drive.movers && drive.moverCount > 0)
         {
             GroundMistDrive stirred = drive;
@@ -349,9 +384,7 @@ bool GroundMistField::Advance(const GroundMistDrive& drive)
     ScrollTo(originX, originY);
     Advect(dt);
     Decay(dt, drive.decay);
-    const float pvx = dt > 0.0f ? (drive.playerX - m_prevX) / dt : 0.0f;
-    const float pvy = dt > 0.0f ? (drive.playerY - m_prevY) / dt : 0.0f;
-    Push(drive.playerX, drive.playerY, pvx, pvy, drive.radius, drive.stir, dt, 1.0f);
+    StirPlayer(drive, dt);
     if (drive.movers && drive.moverCount > 0)
     {
         GroundMistDrive stirred = drive;
@@ -361,43 +394,147 @@ bool GroundMistField::Advance(const GroundMistDrive& drive)
     else
         for (Track& track : m_track)
             track = {};
-    Integrate(dt);
-    m_prevX = drive.playerX;
-    m_prevY = drive.playerY;
+    ClampWakes();
     m_active = true;
     return true;
 }
 
-float GroundMistField::ShiftAt(float x, float y) const
+bool GroundMistField::KnownAt(float x, float y) const
 {
-    if (!m_placed)
-        return 0.0f;
-    if (x < m_originX || y < m_originY || x >= m_originX + kGroundMistWindow || y >= m_originY + kGroundMistWindow)
-        return 0.0f;
-    const float ox = Sample(m_grid[m_front].ox, x, y, 0.0f);
-    const float oy = Sample(m_grid[m_front].oy, x, y, 0.0f);
-    return std::sqrt(ox * ox + oy * oy);
+    int ix = 0;
+    int iy = 0;
+    if (!CellOf(x, y, ix, iy))
+        return false;
+    return m_grid[m_front].known[static_cast<size_t>(CellIndex(ix, iy))] != 0;
 }
 
-void GroundMistField::Pack(unsigned char* dst, int pitch) const
+float GroundMistField::FloorAt(float x, float y) const
 {
-    if (!dst || pitch < kGrid * 4)
+    int ix = 0;
+    int iy = 0;
+    if (!CellOf(x, y, ix, iy))
+        return 0.0f;
+    const Grid& grid = m_grid[m_front];
+    const size_t index = static_cast<size_t>(CellIndex(ix, iy));
+    return grid.known[index] ? grid.floorZ[index] : 0.0f;
+}
+
+float GroundMistField::WakeAt(float x, float y) const
+{
+    int ix = 0;
+    int iy = 0;
+    if (!CellOf(x, y, ix, iy))
+        return 0.0f;
+    return m_grid[m_front].wake[static_cast<size_t>(CellIndex(ix, iy))];
+}
+
+void GroundMistField::Observe(const GroundMistFloorHit* hits, int count, float dt)
+{
+    if (!m_placed || !hits || count <= 0)
+        return;
+    dt = ClampedStep(dt);
+    struct Vote
+    {
+        int cell;
+        float z;
+    };
+    std::vector<Vote> votes;
+    votes.reserve(static_cast<size_t>(count));
+    for (int i = 0; i < count; ++i)
+    {
+        const GroundMistFloorHit& hit = hits[i];
+        int ix = 0;
+        int iy = 0;
+        if (!std::isfinite(hit.z) || !CellOf(hit.x, hit.y, ix, iy))
+            continue;
+        votes.push_back({CellIndex(ix, iy), hit.z});
+    }
+    if (votes.empty())
+        return;
+    std::stable_sort(votes.begin(), votes.end(), [](const Vote& a, const Vote& b) { return a.cell < b.cell; });
+
+    struct Edit
+    {
+        int cell;
+        float z;
+    };
+    std::vector<Edit> edits;
+    const Grid& grid = m_grid[m_front];
+    for (size_t i = 0; i < votes.size();)
+    {
+        const int cell = votes[i].cell;
+        size_t run = 1;
+        while (i + run < votes.size() && votes[i + run].cell == cell)
+            ++run;
+        const int used = std::min(static_cast<int>(run), kMaxVotes);
+        float heights[kMaxVotes];
+        for (int n = 0; n < used; ++n)
+            heights[n] = votes[i + static_cast<size_t>(n)].z;
+        std::sort(heights, heights + used);
+        const float median = (used % 2) != 0 ? heights[used / 2]
+                                              : 0.5f * (heights[used / 2 - 1] + heights[used / 2]);
+        const int ix = cell % kGrid;
+        const int iy = cell / kGrid;
+        float neighborSum = 0.0f;
+        int neighbors = 0;
+        for (int oy = -1; oy <= 1; ++oy)
+        {
+            for (int ox = -1; ox <= 1; ++ox)
+            {
+                if (ox == 0 && oy == 0)
+                    continue;
+                const int nx = ix + ox;
+                const int ny = iy + oy;
+                if (nx < 0 || ny < 0 || nx >= kGrid || ny >= kGrid)
+                    continue;
+                const size_t neighbor = static_cast<size_t>(CellIndex(nx, ny));
+                if (!grid.known[neighbor])
+                    continue;
+                neighborSum += grid.floorZ[neighbor];
+                ++neighbors;
+            }
+        }
+        const bool rejected =
+            neighbors >= 2 && median < neighborSum / static_cast<float>(neighbors) - kGroundMistFloorGap;
+        if (!rejected)
+            edits.push_back({cell, median});
+        i += run;
+    }
+
+    const float drop = Ease(kDropTau, dt);
+    const float climb = Ease(kClimbTau, dt);
+    Grid& dst = m_grid[m_front];
+    for (const Edit& edit : edits)
+    {
+        const size_t index = static_cast<size_t>(edit.cell);
+        if (!dst.known[index])
+        {
+            dst.floorZ[index] = edit.z;
+            dst.known[index] = 1;
+            continue;
+        }
+        const float alpha = edit.z < dst.floorZ[index] ? drop : climb;
+        dst.floorZ[index] += (edit.z - dst.floorZ[index]) * alpha;
+    }
+}
+
+void GroundMistField::Pack(void* dst, int pitch) const
+{
+    const int rowBytes = kGrid * static_cast<int>(sizeof(float) * 4);
+    if (!dst || pitch < rowBytes)
         return;
     const Grid& grid = m_grid[m_front];
+    auto* bytes = static_cast<unsigned char*>(dst);
     for (int y = 0; y < kGrid; ++y)
     {
-        unsigned char* row = dst + static_cast<size_t>(y) * static_cast<size_t>(pitch);
+        auto* row = reinterpret_cast<float*>(bytes + static_cast<size_t>(y) * static_cast<size_t>(pitch));
         for (int x = 0; x < kGrid; ++x)
         {
-            const size_t index = static_cast<size_t>(Cell(x, y));
-            auto encode = [](float value) {
-                const float unit = std::clamp(value / kGroundMistShift, -1.0f, 1.0f) * 0.5f + 0.5f;
-                return static_cast<unsigned char>(std::lround(unit * 255.0f));
-            };
-            row[x * 4 + 0] = 0;
-            row[x * 4 + 1] = encode(grid.oy[index]);
-            row[x * 4 + 2] = encode(grid.ox[index]);
-            row[x * 4 + 3] = 255;
+            const size_t index = static_cast<size_t>(CellIndex(x, y));
+            row[x * 4 + 0] = grid.floorZ[index];
+            row[x * 4 + 1] = grid.wake[index];
+            row[x * 4 + 2] = grid.known[index] ? 1.0f : 0.0f;
+            row[x * 4 + 3] = 1.0f;
         }
     }
 }
@@ -421,4 +558,22 @@ bool GroundMistZone(int mapId, float x, float y)
 float GroundMistInteriorWeight(bool aware, bool cameraInterior, float blend)
 {
     return aware && cameraInterior && std::isfinite(blend) ? std::clamp(blend, 0.0f, 1.0f) : 0.0f;
+}
+
+float GroundMistBandShare(float zEye, float zHit, float zLow, float zHigh, float rayLength)
+{
+    if (!std::isfinite(zEye) || !std::isfinite(zHit) || !std::isfinite(zLow) || !std::isfinite(zHigh) ||
+        !std::isfinite(rayLength) || !(rayLength > 0.0f) || !(zHigh > zLow))
+        return 0.0f;
+    const float lo = std::min(zEye, zHit);
+    const float hi = std::max(zEye, zHit);
+    const float span = hi - lo;
+    const float thick = zHigh - zLow;
+    if (span < 1.0e-3f)
+        return (lo >= zLow && hi <= zHigh) ? std::clamp(rayLength / thick, 0.0f, 1.0f) : 0.0f;
+    const float a = std::max(lo, zLow);
+    const float b = std::min(hi, zHigh);
+    if (!(b > a))
+        return 0.0f;
+    return std::clamp((b - a) / span * rayLength / thick, 0.0f, 1.0f);
 }
