@@ -67,6 +67,7 @@ struct Config
     float noiseWindSpeed = 0.5f;
     bool classicNoise = true;
     bool interactiveGroundFog = false;
+    bool groundMistFilter = true;
     float groundMistStrength = 0.45f;
     float groundMistRadius = 5.0f;
     float groundMistHeight = 8.0f;

@@ -13,6 +13,9 @@ constexpr float kGroundMistWake = 2.0f;
 constexpr int kGroundMistSampleSide = 48;
 constexpr float kGroundMistFloorGap = 40.0f;
 constexpr float kGroundMistRoofGap = 3.0f;
+constexpr float kGroundMistQuad = 100.0f / 24.0f;
+constexpr float kGroundMistSeaTau = 2.0f;
+constexpr int kGroundMistSeaRadius = 2;
 
 struct GroundMistFloorHit
 {
@@ -48,11 +51,14 @@ public:
     void Observe(const GroundMistFloorHit* hits, int count, float dt);
     bool Active() const { return m_active; }
     bool KnownAt(float x, float y) const;
+    bool FilledAt(float x, float y) const;
     float FloorAt(float x, float y) const;
+    float FilledFloorAt(float x, float y) const;
+    float DensityAt(float x, float y, float height) const;
     float WakeAt(float x, float y) const;
     float OriginX() const { return m_originX; }
     float OriginY() const { return m_originY; }
-    void Pack(void* dst, int pitch) const;
+    void Pack(void* dst, int pitch, float height) const;
 
 private:
     struct Grid
@@ -62,6 +68,7 @@ private:
         std::vector<float> vx;
         std::vector<float> vy;
         std::vector<unsigned char> known;
+        std::vector<unsigned char> filled;
     };
     struct Track
     {
@@ -81,6 +88,9 @@ private:
     void ClampWakes();
     void StirUnits(const GroundMistDrive& drive);
     void StirPlayer(const GroundMistDrive& drive, float dt);
+    void StampAccepted(const GroundMistFloorHit* hits, int count, const std::vector<int>& cells,
+                       const std::vector<float>& floors);
+    bool SeaAt(int ix, int iy, float& sea) const;
 
     Grid m_grid[2];
     int m_front = 0;
@@ -94,6 +104,27 @@ private:
     bool m_active = false;
 };
 
+struct GroundMistTap
+{
+    float floorZ = 0.0f;
+    float wake = 0.0f;
+    float known = 0.0f;
+    float density = 0.0f;
+};
+
+struct GroundMistGathered
+{
+    float floorZ = 0.0f;
+    float wake = 0.0f;
+    float density = 0.0f;
+    float weight = 0.0f;
+};
+
 bool GroundMistZone(int mapId, float x, float y);
 float GroundMistInteriorWeight(bool aware, bool cameraInterior, float blend);
-float GroundMistBandShare(float zEye, float zHit, float zLow, float zHigh, float rayLength);
+float GroundMistHitWeight(float hitZ, float floorZ, float crown);
+float GroundMistClear(float wake);
+float GroundMistDensity(float sea, float floorZ, float height);
+float GroundMistVeil(float strength, float coverage);
+bool GroundMistTapDraws(float known, float density, bool filter);
+GroundMistGathered GroundMistGather(const GroundMistTap taps[4], const float weights[4], bool filter);

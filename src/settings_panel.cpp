@@ -206,6 +206,9 @@ bool DrawDensity(Config& c)
                       "How hard movement disturbs the top. 0 leaves it still.");
     changed |= Slider("Ground mist units", c.groundMistUnits, 0.0f, 40.0f, "%.0f yd",
                       "Yards around you where other units also disturb the mist. 0 reads no units.");
+    changed |= Toggle("Ground mist filter", c.groundMistFilter,
+                      "On fills the gaps in a terrain quad and blends the sheet. Off draws each confirmed "
+                      "cell flat, so the terrain diamonds stay visible.");
     return changed;
 }
 

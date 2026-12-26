@@ -118,6 +118,7 @@ const BoolSetting kBoolSettings[] = {
     {"Water", &Config::water},                       {"Multisampling", &Config::multisampling},
     {"ClassicNoise", &Config::classicNoise},       {"TransparentFog", &Config::transparentFog},
     {"InteractiveGroundFog", &Config::interactiveGroundFog},
+    {"GroundMistFilter", &Config::groundMistFilter},
 };
 
 const BoolSetting kWaterBoolSettings[] = {

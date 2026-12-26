@@ -18,29 +18,54 @@ float TopSwell(float2 worldXy)
     return sin(worldXy.x * 0.06) * sin(worldXy.y * 0.05) * 1.5;
 }
 
-float BandShare(float3 eye, float3 hit, float zLow, float zHigh)
+float HitWeight(float hitZ, float floorZ, float crown)
 {
-    float thick = zHigh - zLow;
-    if (thick <= 0.001)
+    if (hitZ > floorZ + crown)
         return 0;
-    float lo = min(eye.z, hit.z);
-    float hi = max(eye.z, hit.z);
-    float span = hi - lo;
-    float rayLength = length(hit - eye);
-    if (span < 0.001)
+    return saturate((floorZ + crown - hitZ) / crown);
+}
+
+float Breakup(float2 worldXy)
+{
+    float phase = cMistLight.y;
+    float wave = sin(worldXy.x * 0.06 + phase) * sin(worldXy.y * 0.05 + phase * 0.8);
+    return lerp(0.40, 1.0, 0.5 + 0.5 * wave);
+}
+
+struct Gathered
+{
+    float4 rec;
+    float weight;
+};
+
+Gathered GatherField(float2 uv)
+{
+    float2 grid = uv * 128.0 - 0.5;
+    float2 base = floor(grid);
+    float2 part = grid - base;
+    float4 acc = 0;
+    float wsum = 0;
+    [unroll]
+    for (int y = 0; y < 2; ++y)
     {
-        if (!(lo >= zLow && hi <= zHigh))
-            return 0;
-        float weight = saturate((zHigh - lo) / thick);
-        return saturate(saturate(rayLength / thick) * weight);
+        [unroll]
+        for (int x = 0; x < 2; ++x)
+        {
+            float2 tuv = (base + float2(x, y) + 0.5) / 128.0;
+            float4 tap = tex2Dlod(sMistField, float4(tuv, 0, 0));
+            float wx = x == 0 ? 1.0 - part.x : part.x;
+            float wy = y == 0 ? 1.0 - part.y : part.y;
+            float inside = tuv.x > 0.0 && tuv.y > 0.0 && tuv.x < 1.0 && tuv.y < 1.0 ? 1.0 : 0.0;
+            float alive = tap.b >= 0.5 || tap.a > 0.0 ? 1.0 : 0.0;
+            float keep = inside * alive * wx * wy;
+            acc += tap * keep;
+            wsum += keep;
+        }
     }
-    float a = max(lo, zLow);
-    float b = min(hi, zHigh);
-    if (b <= a)
-        return 0;
-    float path = saturate((b - a) / span * rayLength / thick);
-    float weight = saturate((zHigh - 0.5 * (a + b)) / thick);
-    return saturate(path * weight);
+    Gathered gathered;
+    gathered.weight = wsum;
+    gathered.rec = wsum > 0.0 ? acc / wsum : 0;
+    return gathered;
 }
 
 float4 main(float2 pixelIndex : VPOS) : COLOR0
@@ -55,15 +80,27 @@ float4 main(float2 pixelIndex : VPOS) : COLOR0
     float2 uv = (world.xy - cMistWindow.xy) * cMistWindow.z;
     if (uv.x <= 0 || uv.y <= 0 || uv.x >= 1 || uv.y >= 1)
         return float4(0, 0, 0, 0);
-    float4 rec = tex2Dlod(sMistField, float4(uv, 0, 0));
-    if (rec.b < 0.5)
-        return float4(0, 0, 0, 0);
     float2 edgeUv = min(uv, float2(1, 1) - uv);
     float edge = saturate(min(edgeUv.x, edgeUv.y) * 32);
-    float crown = cMistWindow.w + TopSwell(world.xy) + rec.g;
+    float4 rawRec = tex2Dlod(sMistField, float4(uv, 0, 0));
+    Gathered gathered = GatherField(uv);
+    bool filterOn = cMistLight.z > 0.5;
+    float4 rec = filterOn ? gathered.rec : rawRec;
+    if (filterOn)
+    {
+        if (gathered.weight <= 0.0)
+            return float4(0, 0, 0, 0);
+    }
+    else if (rawRec.b < 0.5)
+        return float4(0, 0, 0, 0);
+    float floorZ = rec.r;
+    float wake = rec.g;
+    float density = rec.a;
+    float crown = cMistWindow.w + TopSwell(world.xy) + wake;
     if (crown < 0.05)
         crown = 0.05;
-    float covered = BandShare(eye, world, rec.r, rec.r + crown) * edge;
+    float clear = saturate(-wake * 0.5);
+    float covered = HitWeight(world.z, floorZ, crown) * density * (1.0 - clear) * Breakup(world.xy) * edge;
     if (covered <= 0)
         return float4(0, 0, 0, 0);
 
@@ -85,8 +122,9 @@ float4 main(float2 pixelIndex : VPOS) : COLOR0
         lit += colour * (lamp / max(denom, 0.001));
     }
 
-    float3 rgb = cMistShade.rgb * covered * lit;
+    float3 fog = cMistShade.rgb * lit;
     if (cMistLight.w > 0.5)
-        rgb = pow(saturate(rgb), 1.0 / 2.2);
-    return float4(min(rgb * cMistShade.w, float3(1, 1, 1)), 0);
+        fog = pow(saturate(fog), 1.0 / 2.2);
+    float opacity = cMistShade.w * covered / (1.0 + cMistShade.w * covered);
+    return float4(fog * opacity, opacity);
 }

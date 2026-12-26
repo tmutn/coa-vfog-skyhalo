@@ -1124,7 +1124,7 @@ void Renderer::DrawGroundMist(IDirect3DDevice9* dev, IDirect3DTexture9* depthTex
         }
         else
         {
-            m_groundMistField.Pack(locked.pBits, locked.Pitch);
+            m_groundMistField.Pack(locked.pBits, locked.Pitch, cfg.groundMistHeight);
             m_groundMistTex->UnlockRect(0);
             packed = true;
         }
@@ -1157,7 +1157,10 @@ void Renderer::DrawGroundMist(IDirect3DDevice9* dev, IDirect3DTexture9* depthTex
     const Float4 window = {m_groundMistField.OriginX(), m_groundMistField.OriginY(), 1.0f / kGroundMistWindow,
                            std::max(cfg.groundMistHeight, 0.001f)};
     const Float4 shade = {albedo[0], albedo[1], albedo[2], cfg.groundMistStrength * (1.0f - interior)};
-    const Float4 sheet = {static_cast<float>(lightCount), 0.0f, 0.0f, fog.linear ? 1.0f : 0.0f};
+    const double bankPeriod = 10.0 * 3.141592653589793;
+    const float phase = static_cast<float>(std::fmod(TickSeconds(now) * 0.12, bankPeriod));
+    const Float4 sheet = {static_cast<float>(lightCount), phase, cfg.groundMistFilter ? 1.0f : 0.0f,
+                          fog.linear ? 1.0f : 0.0f};
 
     dev->SetPixelShader(m_groundMist);
     dev->SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
@@ -1167,7 +1170,7 @@ void Renderer::DrawGroundMist(IDirect3DDevice9* dev, IDirect3DTexture9* depthTex
     dev->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
     dev->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
     dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE);
-    dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
+    dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
     dev->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
     dev->SetRenderState(D3DRS_COLORWRITEENABLE,
                         D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE);

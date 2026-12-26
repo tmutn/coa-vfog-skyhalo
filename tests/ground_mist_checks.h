@@ -63,22 +63,25 @@ void CheckGroundMist(const std::wstring& outDir, const std::wstring& shippedIni)
     Check(GroundMistInteriorWeight(false, true, 1.0f) == 0.0f, "interior-unaware fog leaves the ground mist outdoors");
     Check(GroundMistInteriorWeight(true, false, 1.0f) == 0.0f, "an outdoor camera leaves the ground mist at full");
 
-    Check(GroundMistBandShare(100.0f, 110.0f, 80.0f, 88.0f, 20.0f) == 0.0f,
-          "a segment above the ground-mist band contributes nothing");
-    const float crossed = GroundMistBandShare(100.0f, 80.0f, 80.0f, 88.0f, 20.0f);
-    Check(crossed > 0.49f && crossed < 0.51f, "a full crossing keeps the average of the ground-up ramp");
-    const float topClip = GroundMistBandShare(100.0f, 87.0f, 80.0f, 88.0f, 13.0f);
-    Check(topClip < 0.02f, "a one-yard clip at the top of the band stays faint");
-    const float floorClip = GroundMistBandShare(81.0f, 80.0f, 80.0f, 88.0f, 1.0f);
-    Check(floorClip > 0.10f && floorClip < 0.14f, "a one-yard clip at the floor carries more");
-    Check(GroundMistBandShare(80.0f, 80.0f, 80.0f, 88.0f, 40.0f) > 0.99f,
-          "a horizontal segment on the floor fills");
-    const float midBand = GroundMistBandShare(84.0f, 84.0f, 80.0f, 88.0f, 40.0f);
-    Check(midBand > 0.49f && midBand < 0.51f, "a horizontal segment halfway up the band is half");
-    Check(GroundMistBandShare(88.0f, 88.0f, 80.0f, 88.0f, 40.0f) == 0.0f,
-          "a horizontal segment on the top of the band contributes nothing");
-    Check(GroundMistBandShare(100.0f, 100.0f, 80.0f, 88.0f, 40.0f) == 0.0f,
-          "a horizontal segment above the band contributes nothing");
+    Check(GroundMistHitWeight(80.0f, 80.0f, 8.0f) == 1.0f, "a hit on the floor is full");
+    Check(GroundMistHitWeight(88.0f, 80.0f, 8.0f) == 0.0f, "a hit at the top of the band is clear");
+    Check(GroundMistHitWeight(100.0f, 80.0f, 8.0f) == 0.0f, "a hit above the band contributes nothing");
+    Check(GroundMistHitWeight(70.0f, 80.0f, 8.0f) == 1.0f, "a hit below the floor stays full");
+    Check(GroundMistClear(0.0f) == 0.0f, "a resting wake clears nothing");
+    Check(GroundMistClear(2.0f) == 0.0f, "a positive wake clears nothing");
+    Check(GroundMistClear(-2.0f) == 1.0f, "a wake on the cap clears the cell");
+    const float dentClear = GroundMistClear(-0.727804f);
+    Check(std::fabs(dentClear - 0.363902f) < 0.001f, "the locked dent clears about 0.364 of the sheet");
+    Check(GroundMistClear(-2.0f) > GroundMistClear(-1.0f) && GroundMistClear(-1.0f) > GroundMistClear(0.0f),
+          "a deeper wake clears more of the sheet");
+    const float keep = 1.0f - dentClear;
+    Check(GroundMistHitWeight(50.0f, 50.0f, 2.0f) == 1.0f && GroundMistHitWeight(50.0f, 50.0f, 8.0f) == 1.0f &&
+              std::fabs(keep - 0.636098f) < 0.001f,
+          "a floor hit thins by the same fraction at height 2 and height 8");
+    const float veil = GroundMistVeil(2.0f, 1.0f);
+    Check(std::fabs(GroundMistVeil(0.45f, 1.0f) - 0.3103448f) < 0.002f && std::fabs(veil - (2.0f / 3.0f)) < 0.002f &&
+              std::fabs(GroundMistVeil(4.0f, 1.0f) - 0.8f) < 0.002f && veil < 1.0f,
+          "a full cell stays see-through at strength 0.45, 2, and 4");
 
     GroundMistField settled;
     Check(settled.Advance(MistDriveAt(0.0f, 0.0f, 0.05f)) && settled.Active(),
@@ -218,7 +221,7 @@ void CheckGroundMist(const std::wstring& outDir, const std::wstring& shippedIni)
           "turning ground mist off clears the field");
 
     std::vector<float> packed(static_cast<size_t>(kGroundMistGrid * kGroundMistGrid * 4));
-    climb.Pack(packed.data(), kGroundMistGrid * static_cast<int>(sizeof(float) * 4));
+    climb.Pack(packed.data(), kGroundMistGrid * static_cast<int>(sizeof(float) * 4), 8.0f);
     int knownCells = 0;
     float packedFloor = 0.0f;
     for (int i = 0; i < kGroundMistGrid * kGroundMistGrid; ++i)
@@ -227,9 +230,102 @@ void CheckGroundMist(const std::wstring& outDir, const std::wstring& shippedIni)
             continue;
         ++knownCells;
         packedFloor = packed[static_cast<size_t>(i) * 4];
-        Check(packed[static_cast<size_t>(i) * 4 + 3] == 1.0f, "a packed ground-mist texel keeps a full alpha");
+        Check(std::fabs(packed[static_cast<size_t>(i) * 4 + 1] - climb.WakeAt(1.0f, 1.0f)) < 0.001f,
+              "a packed ground-mist texel keeps the wake beside the floor");
+        Check(std::fabs(packed[static_cast<size_t>(i) * 4 + 3] - climb.DensityAt(1.0f, 1.0f, 8.0f)) < 0.001f,
+              "a packed ground-mist texel stores density in alpha");
     }
     Check(knownCells == 1 && packedFloor == climbed, "the floor texture packs the known height and a known flag");
+
+    GroundMistField inherit;
+    inherit.Advance(MistDriveAt(0.0f, 0.0f, 0.05f));
+    const GroundMistFloorHit quadHit = {1.0f, 1.0f, 40.0f};
+    inherit.Observe(&quadHit, 1, 0.05f);
+    Check(inherit.KnownAt(1.0f, 1.0f) && inherit.FloorAt(1.0f, 1.0f) == 40.0f && !inherit.KnownAt(3.0f, 1.0f) &&
+              inherit.FilledAt(3.0f, 1.0f) && inherit.FilledFloorAt(3.0f, 1.0f) == 40.0f,
+          "an unknown cell in the same terrain quad inherits that floor");
+    Check(inherit.FloorAt(1.0f, 1.0f) == 40.0f, "a confirmed neighbour keeps its own floor");
+    Check(!inherit.FilledAt(20.0f, 20.0f) && inherit.DensityAt(20.0f, 20.0f, 8.0f) == 0.0f,
+          "a cell outside the stamped quad stores no density");
+    inherit.Observe(nullptr, 0, 0.05f);
+    Check(inherit.FilledFloorAt(3.0f, 1.0f) == 40.0f && inherit.FloorAt(1.0f, 1.0f) == 40.0f,
+          "a frame with no samples leaves the fill in place");
+    const GroundMistFloorHit snapped = {3.0f, 1.0f, 42.0f};
+    inherit.Observe(&snapped, 1, 0.05f);
+    Check(inherit.KnownAt(3.0f, 1.0f) && inherit.FloorAt(3.0f, 1.0f) == 42.0f && !inherit.FilledAt(3.0f, 1.0f),
+          "the next real sample on a filled cell snaps to that median");
+
+    const GroundMistFloorHit streets[4] = {{-1.0f, 1.0f, 50.0f},
+                                            {3.0f, 1.0f, 50.0f},
+                                            {1.0f, -1.0f, 50.0f},
+                                            {1.0f, 3.0f, 50.0f}};
+    GroundMistField raised;
+    raised.Advance(MistDriveAt(0.0f, 0.0f, 0.05f));
+    const GroundMistFloorHit roofFirst = {1.0f, 1.0f, 56.0f};
+    raised.Observe(&roofFirst, 1, 0.05f);
+    raised.Observe(streets, 4, 0.05f);
+    const float streetDensity = raised.DensityAt(3.0f, 1.0f, 8.0f);
+    const float roofDensity = raised.DensityAt(1.0f, 1.0f, 8.0f);
+    Check(raised.FloorAt(3.0f, 1.0f) == 50.0f && raised.FloorAt(1.0f, 1.0f) == 56.0f && streetDensity > 0.99f &&
+              roofDensity < 0.55f && roofDensity > 0.05f,
+          "a 6-yard roof beside street floors does not raise the street density");
+    std::vector<float> roofPacked(static_cast<size_t>(kGroundMistGrid * kGroundMistGrid * 4), 0.0f);
+    raised.Pack(roofPacked.data(), kGroundMistGrid * static_cast<int>(sizeof(float) * 4), 8.0f);
+    int thinCells = 0;
+    for (int i = 0; i < kGroundMistGrid * kGroundMistGrid; ++i)
+    {
+        if (!(roofPacked[static_cast<size_t>(i) * 4 + 2] > 0.5f))
+            continue;
+        if (!(roofPacked[static_cast<size_t>(i) * 4] > 55.0f))
+            continue;
+        ++thinCells;
+        Check(roofPacked[static_cast<size_t>(i) * 4 + 3] < 0.55f && roofPacked[static_cast<size_t>(i) * 4 + 3] > 0.05f,
+              "a packed roof stores its thinned density in alpha");
+    }
+    Check(thinCells == 1, "the roof texel is the one confirmed cell above the street");
+
+    GroundMistField rise;
+    rise.Advance(MistDriveAt(0.0f, 0.0f, 0.05f));
+    rise.Observe(streets, 4, 0.05f);
+    const GroundMistFloorHit gentle = {1.0f, 1.0f, 52.0f};
+    rise.Observe(&gentle, 1, 0.05f);
+    const float riseDensity = rise.DensityAt(1.0f, 1.0f, 8.0f);
+    Check(rise.FloorAt(1.0f, 1.0f) == 52.0f && rise.FloorAt(3.0f, 1.0f) == 50.0f && riseDensity > 0.6f &&
+              riseDensity < 0.95f && riseDensity > roofDensity,
+          "a 2-yard rise stays dense and thins smoothly");
+
+    GroundMistField spikeField;
+    spikeField.Advance(MistDriveAt(0.0f, 0.0f, 0.05f));
+    const GroundMistFloorHit spikeFirst = {1.0f, 1.0f, 90.0f};
+    spikeField.Observe(&spikeFirst, 1, 0.05f);
+    spikeField.Observe(streets, 4, 0.05f);
+    Check(spikeField.FloorAt(1.0f, 1.0f) == 90.0f && spikeField.FloorAt(3.0f, 1.0f) == 50.0f &&
+              spikeField.DensityAt(3.0f, 1.0f, 8.0f) > 0.99f && spikeField.DensityAt(1.0f, 1.0f, 8.0f) < 0.05f,
+          "a spike does not punch a hole through a confirmed floor");
+
+    const float densityBefore = rise.DensityAt(3.0f, 1.0f, 8.0f);
+    StepPlayer(rise, 0.0f, 0.0f, 1);
+    for (int step = 0; step < 8; ++step)
+        rise.Advance(MistDriveAt(0.2f * static_cast<float>(step + 1), 0.0f, 0.05f));
+    Check(rise.WakeAt(0.8f, 0.0f) < -0.15f && std::fabs(rise.DensityAt(3.0f, 1.0f, 8.0f) - densityBefore) < 0.001f,
+          "a wake leaves the stored density alone");
+
+    GroundMistTap hole[4] = {};
+    hole[0] = {50.0f, -2.0f, 1.0f, 1.0f};
+    hole[1] = {50.0f, -2.0f, 1.0f, 1.0f};
+    hole[2] = {50.0f, -2.0f, 1.0f, 1.0f};
+    hole[3] = {0.0f, 0.0f, 0.0f, 0.0f};
+    const float even[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    const GroundMistGathered kept = GroundMistGather(hole, even, true);
+    Check(std::fabs(kept.wake - (-2.0f)) < 0.001f && kept.weight > 0.0f,
+          "a gather skips an unknown tap and keeps the known wake");
+    GroundMistTap blank[4] = {};
+    Check(GroundMistGather(blank, even, true).weight == 0.0f, "an all-unknown gather stays uncovered");
+    GroundMistTap gap[4] = {};
+    gap[0] = {40.0f, 0.0f, 0.0f, 1.0f};
+    Check(!GroundMistTapDraws(0.0f, 1.0f, false) && GroundMistGather(gap, even, false).weight == 0.0f &&
+              GroundMistTapDraws(0.0f, 1.0f, true) && GroundMistGather(gap, even, true).floorZ == 40.0f,
+          "filter off ignores filled density and draws only a confirmed cell");
 
     Check(!Config().interactiveGroundFog && Config().groundMistStrength == 0.45f &&
               Config().groundMistRadius == 5.0f && Config().groundMistHeight == 8.0f &&
@@ -239,6 +335,8 @@ void CheckGroundMist(const std::wstring& outDir, const std::wstring& shippedIni)
     Check(shippedText.find("InteractiveGroundFog=0") != std::string::npos &&
               shippedText.find("GroundMistStrength=0.45") != std::string::npos,
           "the shipped ini documents InteractiveGroundFog=0 and GroundMistStrength=0.45");
+    Check(Config().groundMistFilter && shippedText.find("GroundMistFilter=1") != std::string::npos,
+          "ground mist filtering defaults on and the shipped ini documents it");
     Config tuned;
     tuned.interactiveGroundFog = true;
     Check(!SameFogSettings(Config(), tuned) && SettingChanges(Config(), tuned) == "InteractiveGroundFog 0 -> 1",
@@ -260,4 +358,16 @@ void CheckGroundMist(const std::wstring& outDir, const std::wstring& shippedIni)
     loaded.Load(NarrowPath(mistIni));
     Check(loaded.Get().groundMistStrength == 4.0f && loaded.Get().groundMistDecay == 0.05f,
           "GroundMistStrength=9 clamps to 4 and GroundMistDecay=0 clamps to 0.05");
+    const std::wstring bareIni = FullPath(outDir + L"\\ground-mist-bare.ini");
+    Check(CopyFileW(shippedIni.c_str(), bareIni.c_str(), FALSE) != FALSE,
+          "shipped ini copied for an absent filter key");
+    Check(WritePrivateProfileStringW(L"CoAVolFog", L"GroundMistFilter", nullptr, bareIni.c_str()) != FALSE,
+          "the filter key can be removed");
+    Check(ReadText(bareIni).find("GroundMistFilter") == std::string::npos, "the bare ini has no GroundMistFilter key");
+    ConfigStore bare;
+    bare.Load(NarrowPath(bareIni));
+    Check(bare.Get().groundMistFilter, "an absent GroundMistFilter key stays on");
+    Config filteredOff;
+    filteredOff.groundMistFilter = false;
+    Check(SettingChanges(Config(), filteredOff) == "GroundMistFilter 1 -> 0", "ground mist filter logs its change");
 }

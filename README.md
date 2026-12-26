@@ -167,31 +167,46 @@ distance.
 ## Interactive ground fog
 
 A layer fills the low ground. The volumetric march is unchanged. A full-resolution pass after the fog composite
-adds the layer onto the scene, before late god rays.
+draws the layer over the scene as a veil, before late god rays. The ground stays visible through a full cell.
+Strength thickens that veil and does not recolour the sheet.
 
 The floor is a height the depth buffer has already seen, stored on a world grid. The top sits `GroundMistHeight`
-yards above that floor, plus a smooth swell of a yard or two. The mist is full on the floor and gone at that top,
-so a view along the ground is heavy and a view through the fringe stays faint. A roof or a canopy several yards
-above the neighbouring ground does not raise the floor. An unseen cell beside known ground takes that low height.
-A rise above the layer stays clear. Turning or moving the camera does not lift the layer, slide it, or cut a hole.
+yards above that floor, plus a smooth swell of a yard or two. A hit on the floor is covered, a hit at the top is
+clear, and a hit above the band is left alone, so a roof or a canopy does not wear the ground sheet. A hit below
+the stored floor stays covered, which fills a crack inside a terrain quad. A roof sample does not raise a floor
+the grid already holds. An unseen cell beside known ground takes that low height when the sample is a roof.
 
-The grid is 128 by 128 cells, 2 yards each, 256 yards on a side, and it scrolls with the player. A cell keeps its
-height when the camera turns. A cell that has not been seen draws nothing. Once a frame, a 48 by 48 reduction of
-the depth buffer votes for ground, one frame late, and the cell takes the median of those votes. A lower vote
-sinks in well under a second. A higher vote climbs over about two seconds, so looking at the rim does not empty
-a pit. A vote more than about 40 yards below its neighbours is ignored. The outer few yards of the window fade
-out. Past the window, the pass draws nothing.
+WoW splits each terrain quad, about 4.17 yards on a side, on a fixed diagonal. The floor reduction keeps the
+gentler facet. The fill writes that survivor's floor into every unknown cell the quad overlaps. Confirmed cells
+keep the height they stored. Turning the camera does not rebuild the grid. A cell changes when a new sample
+lands, or when it scrolls off the window. A frame with no samples leaves the grid as it is.
 
-A moving player, and a moving unit within `GroundMistUnits` yards, dents the top by up to about 2 yards. The dent
-is carried along and `GroundMistDecay` settles it. `GroundMistRadius` is the width of that wake and
-`GroundMistStir` is its strength. Speed under about 0.15 yards a second leaves the surface alone. The camera is
-never a mover. The client exposes no reliable attack or swing offset, so a sword swing is approximated by speed.
-Positions come from the same object-manager reads the water wakes already use (`object + 0x798`, or the transport
-entity at `entity + 0x6C`).
+Density is a soft minimum of the confirmed floors within about 10 yards. A cell on that sea is full. A cell one
+band above it is clear. A hollow stays full. The shader multiplies that density by the map colour it already
+picks, the brighter of the ground and haze emissive. It does not march the segment from the eye to the hit.
 
-The same local-light texture that lights the volumetric fog lights this layer, with a short isotropic falloff, so
-a torch, a spell, and a file lamp tint the mist. A density fetch inside the lit composite does not fit pixel
-shader 3.0's 32 temporary registers, so the layer stays in this pass.
+`GroundMistFilter` on is that fill, plus a blend of each cell with its neighbours. Off draws only the confirmed
+cells, point sampled, so the terrain diamonds can be checked. An ini that never mentions the key stays filtered.
+
+The grid is 128 by 128 cells, 2 yards each, 256 yards on a side, and it scrolls with the player. Once a frame, a
+48 by 48 reduction of the depth buffer votes for ground, one frame late, and the cell takes the median of those
+votes. A lower vote sinks in well under a second. A higher vote climbs over about two seconds, so looking at the
+rim does not empty a pit. A vote more than about 40 yards below its neighbours is ignored. The outer few yards
+of the window fade out. Past the window, the pass draws nothing.
+
+A moving player, and a moving unit within `GroundMistUnits` yards, dips the top by up to about 2 yards and clears
+the sheet by that fraction of the cap. A wake on the cap opens a hole. A lighter wake thins the pool, and the
+fraction does not depend on the thickness. The dent is carried along and `GroundMistDecay` settles it.
+`GroundMistRadius` is the width of that wake and `GroundMistStir` is its strength. Speed under about 0.15 yards
+a second leaves the surface alone. The camera is never a mover. The client exposes no reliable attack or swing
+offset, so a sword swing is approximated by speed. Positions come from the same object-manager reads the water
+wakes already use (`object + 0x798`, or the transport entity at `entity + 0x6C`).
+
+A fixed drift, two sines in world X and Y, varies the thickness and does not retint the colour. There is no
+slider for it. The same local-light texture that lights the volumetric fog lights this layer, with a short
+isotropic falloff, so a torch, a spell, and a file lamp tint the mist. Density only scales how much of that
+colour is laid on. A density fetch inside the lit composite does not fit pixel shader 3.0's 32 temporary
+registers, so the layer stays in this pass.
 
 The pass runs only while `InteractiveGroundFog` is on, strength is above 0, the camera is above water, and the
 camera stands in one of these zones: Wetlands, Dustwallow Marsh, Darkshore, Duskwood, Silverpine Forest, Westfall,
@@ -724,6 +739,7 @@ describe every key. In the game, `Ctrl+F7` opens the same settings in a window (
 | `GroundMistDecay` | 0.6 | How fast a wake settles, 0.05..4 |
 | `GroundMistStir` | 1 | How hard movement disturbs the top, 0..4 |
 | `GroundMistUnits` | 24 | Yards around you where other units also disturb the mist. 0 reads no units. 0..40 |
+| `GroundMistFilter` | 1 | Fills quad gaps and blends them. 0 draws each confirmed cell flat. An absent key stays on |
 | `StockFog` | 1 | 1 replaces the stock fog with the distance fog, 0 keeps it |
 | `TransparentFog` | 0 | 1 fogs see-through effects at their own distance, 0 at the scene behind (see Transparent fog) |
 | `DataMode` | 1 | 1 Classic layers where available, 0 derived layers everywhere |
