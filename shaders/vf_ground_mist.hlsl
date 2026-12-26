@@ -28,12 +28,19 @@ float BandShare(float3 eye, float3 hit, float zLow, float zHigh)
     float span = hi - lo;
     float rayLength = length(hit - eye);
     if (span < 0.001)
-        return (lo >= zLow && hi <= zHigh) ? saturate(rayLength / thick) : 0;
+    {
+        if (!(lo >= zLow && hi <= zHigh))
+            return 0;
+        float weight = saturate((zHigh - lo) / thick);
+        return saturate(saturate(rayLength / thick) * weight);
+    }
     float a = max(lo, zLow);
     float b = min(hi, zHigh);
     if (b <= a)
         return 0;
-    return saturate((b - a) / span * rayLength / thick);
+    float path = saturate((b - a) / span * rayLength / thick);
+    float weight = saturate((zHigh - 0.5 * (a + b)) / thick);
+    return saturate(path * weight);
 }
 
 float4 main(float2 pixelIndex : VPOS) : COLOR0

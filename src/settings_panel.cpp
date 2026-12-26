@@ -198,7 +198,8 @@ bool DrawDensity(Config& c)
     changed |= Slider("Ground mist radius", c.groundMistRadius, 1.0f, 16.0f, "%.1f yd",
                       "How wide a passing body disturbs the top, in yards.");
     changed |= Slider("Ground mist height", c.groundMistHeight, 2.0f, 24.0f, "%.0f yd",
-                      "How thick the layer is above the low ground, in yards.");
+                      "How thick the layer is. Full on the floor, gone at the top. Roofs above the "
+                      "neighbouring ground do not raise it.");
     changed |= Slider("Ground mist settle", c.groundMistDecay, 0.05f, 4.0f, "%.2f",
                       "How fast a wake settles back.");
     changed |= Slider("Ground mist stir", c.groundMistStir, 0.0f, 4.0f, "%.2f",

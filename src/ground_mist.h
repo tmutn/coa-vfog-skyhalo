@@ -12,6 +12,7 @@ constexpr float kGroundMistPlayerSkip = 2.0f;
 constexpr float kGroundMistWake = 2.0f;
 constexpr int kGroundMistSampleSide = 48;
 constexpr float kGroundMistFloorGap = 40.0f;
+constexpr float kGroundMistRoofGap = 3.0f;
 
 struct GroundMistFloorHit
 {

@@ -170,9 +170,10 @@ A layer fills the low ground. The volumetric march is unchanged. A full-resoluti
 adds the layer onto the scene, before late god rays.
 
 The floor is a height the depth buffer has already seen, stored on a world grid. The top sits `GroundMistHeight`
-yards above that floor, plus a smooth swell of a yard or two. Each pixel keeps the part of the eye-to-surface
-segment that lies in that span. A rise above the layer stays clear. A hollow you stand in, and a hollow you look
-into, both fill. Turning or moving the camera does not lift the layer, slide it, or cut a hole in it.
+yards above that floor, plus a smooth swell of a yard or two. The mist is full on the floor and gone at that top,
+so a view along the ground is heavy and a view through the fringe stays faint. A roof or a canopy several yards
+above the neighbouring ground does not raise the floor. An unseen cell beside known ground takes that low height.
+A rise above the layer stays clear. Turning or moving the camera does not lift the layer, slide it, or cut a hole.
 
 The grid is 128 by 128 cells, 2 yards each, 256 yards on a side, and it scrolls with the player. A cell keeps its
 height when the camera turns. A cell that has not been seen draws nothing. Once a frame, a 48 by 48 reduction of

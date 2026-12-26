@@ -476,6 +476,7 @@ void GroundMistField::Observe(const GroundMistFloorHit* hits, int count, float d
         const int ix = cell % kGrid;
         const int iy = cell / kGrid;
         float neighborSum = 0.0f;
+        float neighborMin = 0.0f;
         int neighbors = 0;
         for (int oy = -1; oy <= 1; ++oy)
         {
@@ -490,13 +491,22 @@ void GroundMistField::Observe(const GroundMistFloorHit* hits, int count, float d
                 const size_t neighbor = static_cast<size_t>(CellIndex(nx, ny));
                 if (!grid.known[neighbor])
                     continue;
-                neighborSum += grid.floorZ[neighbor];
+                const float height = grid.floorZ[neighbor];
+                if (neighbors == 0 || height < neighborMin)
+                    neighborMin = height;
+                neighborSum += height;
                 ++neighbors;
             }
         }
-        const bool rejected =
-            neighbors >= 2 && median < neighborSum / static_cast<float>(neighbors) - kGroundMistFloorGap;
-        if (!rejected)
+        const float average = neighbors > 0 ? neighborSum / static_cast<float>(neighbors) : 0.0f;
+        const bool tooLow = neighbors >= 2 && median < average - kGroundMistFloorGap;
+        const bool tooHigh = neighbors >= 1 && median > average + kGroundMistRoofGap;
+        if (tooHigh)
+        {
+            if (!grid.known[static_cast<size_t>(cell)])
+                edits.push_back({cell, neighborMin});
+        }
+        else if (!tooLow)
             edits.push_back({cell, median});
         i += run;
     }
@@ -569,11 +579,17 @@ float GroundMistBandShare(float zEye, float zHit, float zLow, float zHigh, float
     const float hi = std::max(zEye, zHit);
     const float span = hi - lo;
     const float thick = zHigh - zLow;
+    auto weightAt = [&](float z) { return std::clamp((zHigh - z) / thick, 0.0f, 1.0f); };
     if (span < 1.0e-3f)
-        return (lo >= zLow && hi <= zHigh) ? std::clamp(rayLength / thick, 0.0f, 1.0f) : 0.0f;
+    {
+        if (!(lo >= zLow && hi <= zHigh))
+            return 0.0f;
+        return std::clamp(std::min(rayLength / thick, 1.0f) * weightAt(lo), 0.0f, 1.0f);
+    }
     const float a = std::max(lo, zLow);
     const float b = std::min(hi, zHigh);
     if (!(b > a))
         return 0.0f;
-    return std::clamp((b - a) / span * rayLength / thick, 0.0f, 1.0f);
+    const float path = std::min((b - a) / span * rayLength / thick, 1.0f);
+    return std::clamp(path * weightAt(0.5f * (a + b)), 0.0f, 1.0f);
 }

@@ -65,12 +65,18 @@ void CheckGroundMist(const std::wstring& outDir, const std::wstring& shippedIni)
 
     Check(GroundMistBandShare(100.0f, 110.0f, 80.0f, 88.0f, 20.0f) == 0.0f,
           "a segment above the ground-mist band contributes nothing");
-    Check(GroundMistBandShare(100.0f, 80.0f, 80.0f, 88.0f, 20.0f) > 0.99f,
-          "a segment that crosses the ground-mist band fills");
-    const float clip = GroundMistBandShare(100.0f, 87.0f, 80.0f, 88.0f, 13.0f);
-    Check(clip > 0.1f && clip < 0.2f, "a one-yard clip of an eight-yard band stays small");
-    Check(GroundMistBandShare(84.0f, 84.0f, 80.0f, 88.0f, 40.0f) > 0.99f,
-          "a horizontal segment inside the band contributes");
+    const float crossed = GroundMistBandShare(100.0f, 80.0f, 80.0f, 88.0f, 20.0f);
+    Check(crossed > 0.49f && crossed < 0.51f, "a full crossing keeps the average of the ground-up ramp");
+    const float topClip = GroundMistBandShare(100.0f, 87.0f, 80.0f, 88.0f, 13.0f);
+    Check(topClip < 0.02f, "a one-yard clip at the top of the band stays faint");
+    const float floorClip = GroundMistBandShare(81.0f, 80.0f, 80.0f, 88.0f, 1.0f);
+    Check(floorClip > 0.10f && floorClip < 0.14f, "a one-yard clip at the floor carries more");
+    Check(GroundMistBandShare(80.0f, 80.0f, 80.0f, 88.0f, 40.0f) > 0.99f,
+          "a horizontal segment on the floor fills");
+    const float midBand = GroundMistBandShare(84.0f, 84.0f, 80.0f, 88.0f, 40.0f);
+    Check(midBand > 0.49f && midBand < 0.51f, "a horizontal segment halfway up the band is half");
+    Check(GroundMistBandShare(88.0f, 88.0f, 80.0f, 88.0f, 40.0f) == 0.0f,
+          "a horizontal segment on the top of the band contributes nothing");
     Check(GroundMistBandShare(100.0f, 100.0f, 80.0f, 88.0f, 40.0f) == 0.0f,
           "a horizontal segment above the band contributes nothing");
 
@@ -159,6 +165,24 @@ void CheckGroundMist(const std::wstring& outDir, const std::wstring& shippedIni)
     const GroundMistFloorHit spike = {1.0f, 1.0f, 0.0f};
     pit.Observe(&spike, 1, 0.05f);
     Check(!pit.KnownAt(1.0f, 1.0f), "a floor far below its neighbours is ignored");
+    GroundMistField roof;
+    roof.Advance(MistDriveAt(0.0f, 0.0f, 0.05f));
+    roof.Observe(neighbors, 4, 0.05f);
+    const GroundMistFloorHit canopy = {1.0f, 1.0f, 56.0f};
+    roof.Observe(&canopy, 1, 0.05f);
+    Check(roof.KnownAt(1.0f, 1.0f) && roof.FloorAt(1.0f, 1.0f) == 50.0f,
+          "an unseen cell beside known ground keeps that low floor");
+    const GroundMistFloorHit street = {1.0f, 1.0f, 50.0f};
+    roof.Observe(&street, 1, 0.05f);
+    roof.Observe(&canopy, 1, 0.05f);
+    Check(roof.FloorAt(1.0f, 1.0f) == 50.0f, "a roof sample does not lift a stored floor");
+    GroundMistField stepUp;
+    stepUp.Advance(MistDriveAt(0.0f, 0.0f, 0.05f));
+    stepUp.Observe(neighbors, 4, 0.05f);
+    const GroundMistFloorHit step = {1.0f, 1.0f, 52.0f};
+    stepUp.Observe(&step, 1, 0.05f);
+    Check(stepUp.KnownAt(1.0f, 1.0f) && stepUp.FloorAt(1.0f, 1.0f) == 52.0f,
+          "a step within three yards of the neighbours is stored");
 
     GroundMistField climb;
     climb.Advance(MistDriveAt(0.0f, 0.0f, 0.05f));
