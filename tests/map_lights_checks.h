@@ -312,13 +312,13 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     FrameInputs full = MapView(0, 1000.0f);
     MapLightHold halfHold;
     MapLightHold fullHold;
-    SelectSharedPointLights(half, true, true, scaledSet, {false, 4.0f}, halfHold, 0, 0.5f, 1.52f);
-    SelectSharedPointLights(full, true, true, scaledSet, {false, 4.0f}, fullHold, 0, 1.0f, 1.52f);
+    SelectSharedPointLights(half, true, true, scaledSet, {false, 4.0f}, halfHold, 0, 1.52f, 1.0f, 0.5f);
+    SelectSharedPointLights(full, true, true, scaledSet, {false, 4.0f}, fullHold, 0, 1.52f, 1.0f, 1.0f);
     Check(half.localLights.mapLightCount == 1 && full.localLights.mapLightCount == 1 &&
               half.localLights.pointLights[0].cutoff == full.localLights.pointLights[0].cutoff &&
               half.localLights.pointLights[0].uploadedColor[0] == 0.5f &&
               full.localLights.pointLights[0].uploadedColor[0] == 1.0f,
-          "the intensity scales an unmarked lamp and equalize 1.52 does not");
+          "map light intensity scales an unmarked lamp and equalize 1.52 does not");
 
     std::vector<MapDiskRecord> rejected;
     rejected.push_back(MapDisk(0, 0.0f, 0.0f, 1.0f, 10.0f, 1.0f, 0.0f));

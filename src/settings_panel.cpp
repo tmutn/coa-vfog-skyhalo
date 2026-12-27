@@ -238,14 +238,14 @@ bool DrawLight(Config& c)
                       "treat them as torches in the lamp's colour. File fog stays while Map lights is on. Off: no "
                       "links.");
     changed |= Slider("Torched file intensity", c.torchedFileIntensity, 0.0f, 4.0f, "%.2f",
-                      "Brightness of marked file lamps. Equalize is applied first. Characters, creatures, and that "
-                      "lamp's fog use the product. Local light intensity scales the fog again. Unmarked rows skip it.");
+                      "Brightness of the projected light from marked file lamps. Equalize is applied first. "
+                      "Characters and creatures use that light. The fog uses Map light intensity.");
     changed |= Slider("File light equalize", c.fileLightEqualize, 0.0f, 8.0f, "%.2f",
-                      "Colour scale on marked file lamps only, before Torched file intensity. 1.52 lifts the median "
-                      "marked colour to the median authored colour. Unmarked rows skip it.");
+                      "Colour scale on marked file lamps, on the projected light and on that lamp's fog. 1.52 lifts "
+                      "the median marked colour to the median authored colour. Unmarked fog skips it.");
     changed |= Slider("Map light intensity", c.mapLightIntensity, 0.0f, 4.0f, "%.2f",
-                      "Brightness of unmarked file lamps in the fog. It does not scale marked lamps, reach, or the "
-                      "light grid.");
+                      "Fog brightness of every file lamp, marked and unmarked. The client's own lights skip it. "
+                      "It does not scale the projected lamp, reach, or the light grid.");
     changed |= Slider("Torched file reach", c.torchedFileReach, 0.25f, 2.0f, "%.2f",
                       "How far every file lamp's fog ball reaches. 1 is 20 yards. 2 is about twice that, on "
                       "characters and in the fog. It does not change which four lights a character keeps, or the "

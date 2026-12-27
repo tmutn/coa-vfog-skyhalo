@@ -157,14 +157,14 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     blueUpload.linear = false;
     blueUpload.intensity = 4.0f;
     MapLightHold blueHold;
-    SelectSharedPointLights(blueView, true, true, one, blueUpload, blueHold, 8, 2.0f, 1.0f, 1.0f, 1.0f);
+    SelectSharedPointLights(blueView, true, true, one, blueUpload, blueHold, 8, 1.0f, 1.0f, 2.0f);
     const LocalPointLight* blueSeat = blueView.localLights.pointLightCount > 0 ? &blueView.localLights.pointLights[0]
                                                                                : nullptr;
     const float blueScale = 0.281f * 2.0f;
     Check(blueSeat != nullptr && blueSeat->cutoff == kTorchedFogChord && blueSeat->uploadedColor[0] == blueScale &&
               blueSeat->uploadedColor[1] == 0.774f * 2.0f && blueSeat->uploadedColor[2] == 0.933f * 2.0f &&
               MapLightRuntimeRadius(blue, blueUpload) == 40.0f,
-          "intensity 2 doubles the blue lamp and the fog chord stays off the 40 yard grid");
+          "map light intensity 2 doubles the blue lamp and the fog chord stays off the 40 yard grid");
 
     MapLight median = DuskLamp(0, 0.0f, 0.0f, 0.0f, false);
     median.torch = true;
@@ -178,13 +178,13 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     PointLightUpload gammaUpload;
     gammaUpload.linear = false;
     gammaUpload.intensity = 4.0f;
-    SelectSharedPointLights(equalized, true, true, medianSet, gammaUpload, equalHold, 8, 1.0f, 1.52f, 1.0f, 1.0f);
+    SelectSharedPointLights(equalized, true, true, medianSet, gammaUpload, equalHold, 8, 1.52f, 1.0f);
     const float lifted = 0.611f * 1.52f;
     const LocalPointLight* equalSeat =
         equalized.localLights.pointLightCount > 0 ? &equalized.localLights.pointLights[0] : nullptr;
     Check(equalSeat != nullptr && equalSeat->uploadedColor[0] == lifted && equalSeat->uploadedColor[1] == lifted &&
               equalSeat->uploadedColor[2] == lifted && equalSeat->cutoff == kTorchedFogChord,
-          "equalize 1.52 lifts a marked peak of 0.611 before local intensity, and the fog chord stays 20 yards");
+          "equalize 1.52 lifts a marked peak of 0.611, and the fog chord stays 20 yards");
     float nodeColor[3] = {};
     float nodeAtten[3] = {};
     TorchedFileShading(median.color, median.attenuation, 1.52f, 1.0f, nodeColor, nodeAtten);
@@ -193,11 +193,11 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
           "the client node colour is the stored colour times 1.52 at intensity 1 and reach 1");
     FrameInputs localFog = DuskView(0);
     MapLightHold localHold;
-    SelectSharedPointLights(localFog, true, true, medianSet, gammaUpload, localHold, 8, 1.0f, 1.52f, 1.0f, 2.0f);
+    SelectSharedPointLights(localFog, true, true, medianSet, gammaUpload, localHold, 8, 1.52f, 1.0f, 2.0f);
     const LocalPointLight* localSeat =
         localFog.localLights.pointLightCount > 0 ? &localFog.localLights.pointLights[0] : nullptr;
     Check(localSeat != nullptr && localSeat->uploadedColor[0] == lifted * 2.0f,
-          "local light intensity scales a marked lamp's fog after the equalized colour");
+          "map light intensity scales a marked lamp's fog after equalize");
 
     MapLight plainBright = DuskLamp(0, 0.0f, 0.0f, 0.0f, false);
     plainBright.color[0] = 0.5f;
@@ -207,13 +207,13 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     plainBrightSet.lights.push_back(plainBright);
     FrameInputs doubled = DuskView(0);
     MapLightHold doubledHold;
-    SelectSharedPointLights(doubled, true, true, plainBrightSet, gammaUpload, doubledHold, 8, 2.0f, 1.52f, 1.0f, 2.0f);
+    SelectSharedPointLights(doubled, true, true, plainBrightSet, gammaUpload, doubledHold, 8, 1.52f, 1.0f, 2.0f);
     const LocalPointLight* doubledSeat =
         doubled.localLights.pointLightCount > 0 ? &doubled.localLights.pointLights[0] : nullptr;
     Check(doubledSeat != nullptr && doubledSeat->uploadedColor[0] == 0.5f * 2.0f &&
               doubledSeat->uploadedColor[1] == 0.25f * 2.0f && doubledSeat->uploadedColor[2] == 0.0f &&
               doubledSeat->cutoff == kTorchedFogChord,
-          "an unmarked lamp at intensity 2 doubles and does not take equalize or local light intensity");
+          "map light intensity 2 doubles an unmarked lamp and equalize stays off it");
 
     MapLight plain = DuskLamp(0, 0.0f, 0.0f, 0.0f, false);
     plain.radius = 40.0f;
@@ -223,8 +223,8 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     FrameInputs unchanged = DuskView(0);
     MapLightHold stretchHold;
     MapLightHold unchangedHold;
-    SelectSharedPointLights(stretched, true, true, plainSet, {}, stretchHold, 8, 1.0f, 1.0f, 2.0f, 1.0f);
-    SelectSharedPointLights(unchanged, true, false, plainSet, {}, unchangedHold, 8, 1.0f, 1.0f, 2.0f, 1.0f);
+    SelectSharedPointLights(stretched, true, true, plainSet, {}, stretchHold, 8, 1.0f, 2.0f);
+    SelectSharedPointLights(unchanged, true, false, plainSet, {}, unchangedHold, 8, 1.0f, 2.0f);
     const float stretchedCutoff =
         stretched.localLights.pointLightCount > 0 ? stretched.localLights.pointLights[0].cutoff : 0.0f;
     const float plainBase = MapLightRuntimeRadius(plain, {});
