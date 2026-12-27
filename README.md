@@ -23,10 +23,13 @@ wave spectra and foam textures.
   with `LocalLightPhase` on file lamps and `ClientLightPhase` on the client's own lights, and one brighter than 1 keeps its intensity. Fog uploads at most
   eight of those lights, chosen after a wider capture so an off-screen spell does not evict a torch that is in
   view. `MapLights` (off by default) adds file lamps from `maplights.bin`. Eight seats stay reserved for the
-  file lamps whose fog ball contains the camera, nearest first, and turning does not touch them. Twenty-four
-  more seats follow the view. A lamp already seated stays until its ball leaves a slightly wider cone. When
-  more than twenty-four balls meet the view, near, middle, and far lamps each keep a share, and spare seats
-  go to the far lamps first. A view lamp whose ball starts beyond about 80 yards keeps its seat and colour.
+  file lamps whose fog ball contains the camera, nearest first. One of those stays until you leave 1.1 times
+  its ball, so a small step does not trade the last seat. Twenty-four more seats follow the view. A lamp
+  already seated stays until its ball leaves a slightly wider cone, and crossing 40 or 80 yards keeps that
+  seat. When more than twenty-four balls meet the view, near, middle, and far lamps each keep a share, and
+  spare seats go to the far lamps first. A seated lamp stays when a farther band grows. A newcomer takes a
+  seat in its own band only when its score is more than twice the weakest lamp there. A view lamp whose ball
+  starts beyond about 80 yards keeps its seat and colour.
   See-through fog marches that lamp with one midpoint sample and phase 0 on every other step, unless that
   step is the only one its ball covers. The main fog march keeps both samples. `TorchedFileLights` (on by
   default, and only while Map lights is on) links the nearest 48 marked

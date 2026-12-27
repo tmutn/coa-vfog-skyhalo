@@ -161,6 +161,14 @@ MapDiskRecord MapDisk(int mapId, float x, float y, float z, float radius, float 
     return disk;
 }
 
+bool RadiusHeld(const MapLightHold& hold, uint32_t index)
+{
+    for (uint32_t i = 0; i < hold.radiusCount; ++i)
+        if (hold.radiusIndex[i] == index)
+            return true;
+    return false;
+}
+
 bool UploadedNative(const FrameInputs& frame, uintptr_t nativeId)
 {
     const uint32_t begin = frame.localLights.pointLightCount - frame.localLights.mapLightCount;
@@ -1014,4 +1022,158 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     SelectMap(march, true, marchLights, marchHold);
     Check(march.localLights.mapLightCount == 2 && UploadedFarStep(march, 0) == 0 && UploadedFarStep(march, 1) == 1,
           "a fog ball that starts within 80 yards keeps a full step, and one farther keeps the cheap step");
+
+    depth = MapView(0, 1000.0f);
+    SelectMap(depth, true, depthLights, depthHold);
+    bool depthStuck = depth.localLights.mapLightCount == 24 && !UploadedNative(depth, 14);
+    for (int i = 0; i < 14; ++i)
+        depthStuck = depthStuck && UploadedNative(depth, static_cast<uintptr_t>(i));
+    for (int i = 30; i < 40; ++i)
+        depthStuck = depthStuck && UploadedNative(depth, static_cast<uintptr_t>(i));
+    Check(depthStuck, "a second look keeps every far lamp and still leaves the fifteenth near lamp out");
+
+    MapLightSet pinnedLights;
+    for (int i = 0; i < 8; ++i)
+        pinnedLights.lights.push_back(MapLamp(0, static_cast<float>(i) * 0.5f, 0.0f, 200.0f, 10.0f));
+    for (int i = 0; i < 8; ++i)
+        pinnedLights.lights.push_back(MapLamp(0, static_cast<float>(i) * 0.5f, 0.0f, 50.0f, 10.0f));
+    for (int i = 0; i < 7; ++i)
+        pinnedLights.lights.push_back(MapLamp(0, static_cast<float>(i), 0.0f, 30.0f, 10.0f));
+    pinnedLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 39.0f, 10.0f));
+    FrameInputs pinned = MapView(0, 1000.0f);
+    MapLightHold pinnedHold;
+    SelectMap(pinned, true, pinnedLights, pinnedHold);
+    const bool pinnedOpen = pinned.localLights.mapLightCount == 24 && UploadedNative(pinned, 23) &&
+                            UploadedNative(pinned, 8) && UploadedNative(pinned, 0);
+    pinnedLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 34.0f, 10.0f));
+    pinned = MapView(0, 1000.0f);
+    SelectMap(pinned, true, pinnedLights, pinnedHold);
+    const bool waiterWaits = pinnedOpen && UploadedNative(pinned, 23) && !UploadedNative(pinned, 24);
+    pinnedLights.lights[23].position[2] = 41.0f;
+    pinned = MapView(0, 1000.0f);
+    SelectMap(pinned, true, pinnedLights, pinnedHold);
+    Check(waiterWaits && UploadedNative(pinned, 23) && UploadedNative(pinned, 8) && UploadedNative(pinned, 0) &&
+              !UploadedNative(pinned, 24),
+          "a seated lamp keeps its seat across 40 yards, and the lamp waiting in the near band stays off");
+
+    MapLightSet turnLights;
+    for (int i = 0; i < 24; ++i)
+        turnLights.lights.push_back(MapLamp(0, static_cast<float>(i) * 0.5f, 0.0f, 30.0f, 10.0f));
+    FrameInputs turn = MapView(0, 1000.0f);
+    MapLightHold turnHold;
+    SelectMap(turn, true, turnLights, turnHold);
+    const bool turnFull = turn.localLights.mapLightCount == 24 && UploadedNative(turn, 0) && UploadedNative(turn, 23);
+    for (int i = 0; i < 9; ++i)
+        turnLights.lights.push_back(MapLamp(0, static_cast<float>(i) * 0.5f, 0.0f, 120.0f, 10.0f));
+    turn = MapView(0, 1000.0f);
+    SelectMap(turn, true, turnLights, turnHold);
+    bool turnKept = turnFull && turn.localLights.mapLightCount == 24;
+    for (int i = 0; i < 24; ++i)
+        turnKept = turnKept && UploadedNative(turn, static_cast<uintptr_t>(i));
+    for (int i = 24; i < 33; ++i)
+        turnKept = turnKept && !UploadedNative(turn, static_cast<uintptr_t>(i));
+    Check(turnKept, "twenty-four seated near lamps stay when nine far lamps enter the view");
+
+    MapLightSet edgeLights;
+    for (int i = 0; i < 9; ++i)
+        edgeLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, static_cast<float>(i) * 2.0f, 40.0f));
+    FrameInputs edge = MapView(0, 1000.0f);
+    MapLightHold edgeHold;
+    SelectNear(edge, true, edgeLights, edgeHold, 8);
+    const bool edgeOpen = edgeHold.radiusCount == 8 && !RadiusHeld(edgeHold, 8) && edgeHold.count == 1 &&
+                          edgeHold.index[0] == 8;
+    edgeLights.lights[8].position[2] = 13.9f;
+    edge = MapView(0, 1000.0f);
+    SelectNear(edge, true, edgeLights, edgeHold, 8);
+    const bool inchStays = edgeOpen && edgeHold.radiusCount == 8 && RadiusHeld(edgeHold, 7) &&
+                           !RadiusHeld(edgeHold, 8) && edgeHold.count == 1 && edgeHold.index[0] == 8;
+    edgeLights.lights[8].position[2] = 11.0f;
+    edge = MapView(0, 1000.0f);
+    SelectNear(edge, true, edgeLights, edgeHold, 8);
+    Check(inchStays && RadiusHeld(edgeHold, 8) && !RadiusHeld(edgeHold, 7) && UploadedNative(edge, 7) &&
+              UploadedNative(edge, 8),
+          "an inch closer does not take a radius seat, and a lamp 1.25 times closer does");
+
+    MapLightSet shellLights;
+    shellLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 19.0f, 40.0f));
+    FrameInputs shell = MapView(0, 1000.0f);
+    MapLightHold shellHold;
+    SelectNear(shell, true, shellLights, shellHold, 8);
+    const bool shellIn = shellHold.radiusCount == 1 && RadiusHeld(shellHold, 0);
+    shellLights.lights[0].position[2] = 21.0f;
+    shell = MapView(0, 1000.0f);
+    SelectNear(shell, true, shellLights, shellHold, 8);
+    const bool shellStays = shellIn && shellHold.radiusCount == 1 && UploadedNative(shell, 0);
+    FrameInputs shellFresh = MapView(0, 1000.0f);
+    MapLightHold shellFreshHold;
+    SelectNear(shellFresh, true, shellLights, shellFreshHold, 8);
+    Check(shellStays && shellFreshHold.radiusCount == 0 && UploadedNative(shellFresh, 0),
+          "a radius seat stays out to 1.1 times the ball, and a fresh list at that distance uses a view seat");
+
+    MapLightSet leaveLights;
+    leaveLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 0.0f, 40.0f));
+    FrameInputs leave = MapView(0, 1000.0f);
+    MapLightHold leaveHold;
+    SelectNear(leave, true, leaveLights, leaveHold, 8);
+    const bool leaveIn = leaveHold.radiusCount == 1 && leaveHold.count == 0;
+    leaveLights.lights[0].position[2] = 23.0f;
+    leave = MapView(0, 1000.0f);
+    SelectNear(leave, true, leaveLights, leaveHold, 8);
+    Check(leaveIn && leaveHold.radiusCount == 0 && leaveHold.count == 1 && UploadedNative(leave, 0),
+          "a lamp that leaves the 1.1 ball keeps a view seat in the same frame");
+
+    MapLightSet crowdLights;
+    crowdLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 0.0f, 40.0f));
+    for (int i = 0; i < 24; ++i)
+        crowdLights.lights.push_back(MapLamp(0, static_cast<float>(i) * 0.5f, 0.0f, 30.0f, 10.0f));
+    FrameInputs crowd = MapView(0, 1000.0f);
+    MapLightHold crowdHold;
+    SelectNear(crowd, true, crowdLights, crowdHold, 8);
+    const bool crowdIn = crowdHold.radiusCount == 1 && RadiusHeld(crowdHold, 0) &&
+                         crowd.localLights.mapLightCount == 25;
+    crowdLights.lights[0].position[2] = 23.0f;
+    crowd = MapView(0, 1000.0f);
+    SelectNear(crowd, true, crowdLights, crowdHold, 8);
+    Check(crowdIn && crowdHold.radiusCount == 0 && UploadedNative(crowd, 0) && !UploadedNative(crowd, 24) &&
+              UploadedNative(crowd, 1),
+          "a lamp leaving the ball replaces the farthest near view lamp and stays uploaded");
+
+    MapLightSet trimLights;
+    for (int i = 0; i < 8; ++i)
+        trimLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, static_cast<float>(i) * 2.0f, 40.0f));
+    FrameInputs trim = MapView(0, 1000.0f);
+    MapLightHold trimHold;
+    SelectNear(trim, true, trimLights, trimHold, 8);
+    const bool trimFull = trimHold.radiusCount == 8 && trimHold.count == 0;
+    trim = MapView(0, 1000.0f);
+    SelectNear(trim, true, trimLights, trimHold, 3);
+    bool trimKept = trimFull && trimHold.radiusCount == 3 && trim.localLights.mapLightCount == 8;
+    for (int i = 0; i < 3; ++i)
+        trimKept = trimKept && RadiusHeld(trimHold, static_cast<uint32_t>(i));
+    for (int i = 3; i < 8; ++i)
+        trimKept = trimKept && !RadiusHeld(trimHold, static_cast<uint32_t>(i)) &&
+                   UploadedNative(trim, static_cast<uintptr_t>(i));
+    Check(trimKept, "dropping the radius budget keeps the closest lamps and uploads the rest from the view");
+
+    MapLightSet memoryLights;
+    memoryLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 0.0f, 40.0f));
+    FrameInputs memory = MapView(0, 1000.0f);
+    MapLightHold memoryHold;
+    SelectNear(memory, true, memoryLights, memoryHold, 8);
+    const bool memoryOn = memoryHold.radiusCount == 1;
+    memory = MapView(1, 1000.0f);
+    SelectNear(memory, true, memoryLights, memoryHold, 8);
+    const bool mapCleared = memoryOn && memoryHold.radiusCount == 0 && memoryHold.count == 0;
+    memory = MapView(0, 1000.0f);
+    SelectNear(memory, true, memoryLights, memoryHold, 8);
+    const bool memoryBack = mapCleared && memoryHold.radiusCount == 1;
+    memory = MapView(0, 1000.0f);
+    SelectNear(memory, false, memoryLights, memoryHold, 8);
+    const bool offCleared = memoryBack && memoryHold.radiusCount == 0;
+    memory = MapView(0, 1000.0f);
+    SelectNear(memory, true, memoryLights, memoryHold, 8);
+    memory = MapView(0, 1000.0f);
+    SelectSharedPointLights(memory, false, true, memoryLights, MapUpload(), memoryHold, 8);
+    Check(offCleared && memoryHold.radiusCount == 0 && memoryHold.count == 0,
+          "a map change, map lights off, and local lights off clear the radius memory");
 }

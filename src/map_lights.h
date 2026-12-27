@@ -13,6 +13,8 @@ constexpr float kMapLightAttenuation0 = 0.0f;
 constexpr float kMapLightAttenuation1 = 0.7f;
 constexpr float kMapLightAttenuation2 = 0.03f;
 constexpr float kMapLightIncumbentScale = 1.25f;
+constexpr float kSameBandChallenge = 2.0f;
+constexpr float kRadiusStayScale = 1.1f;
 constexpr float kTorchedFogChord = 20.0f;
 constexpr uint32_t kMapLightTorchFlag = 2u;
 
@@ -45,6 +47,8 @@ struct MapLightHold
     int mapId = -1;
     uint32_t count = 0;
     uint32_t index[kMaxLocalPointLights] = {};
+    uint32_t radiusCount = 0;
+    uint32_t radiusIndex[kProximityMapLights] = {};
     uint32_t liveCount = 0;
     uintptr_t liveId[kMaxLivePointLights] = {};
 };

@@ -110,7 +110,9 @@ struct Candidate
     float score = 0.0f;
     float radius = 0.0f;
     float distance = 0.0f;
+    int band = 0;
     bool incumbent = false;
+    bool handoff = false;
 };
 
 bool BetterScore(const Candidate& a, const Candidate& b)
@@ -217,98 +219,158 @@ void PublishChosen(LocalLightInputs& lights, const std::vector<Candidate>& chose
     }
 }
 
-std::vector<Candidate> FillQuota(std::vector<Candidate> candidates, uint32_t spare)
-{
-    if (candidates.size() <= spare)
-        return candidates;
-    std::vector<Candidate> incumbents;
-    std::vector<Candidate> newcomers;
-    incumbents.reserve(candidates.size());
-    newcomers.reserve(candidates.size());
-    for (const Candidate& candidate : candidates)
-        (candidate.incumbent ? incumbents : newcomers).push_back(candidate);
-    std::sort(incumbents.begin(), incumbents.end(), BetterScore);
-    std::sort(newcomers.begin(), newcomers.end(), BetterScore);
-    std::vector<Candidate> chosen;
-    chosen.reserve(spare);
-    for (const Candidate& candidate : incumbents)
-    {
-        if (chosen.size() >= spare)
-            break;
-        chosen.push_back(candidate);
-    }
-    for (const Candidate& candidate : newcomers)
-    {
-        if (chosen.size() >= spare)
-            break;
-        chosen.push_back(candidate);
-    }
-    for (const Candidate& candidate : newcomers)
-    {
-        if (chosen.empty())
-            break;
-        bool already = false;
-        for (const Candidate& kept : chosen)
-            already = already || kept.index == candidate.index;
-        if (already)
-            continue;
-        int weakest = 0;
-        for (int i = 1; i < static_cast<int>(chosen.size()); ++i)
-            if (BetterScore(chosen[static_cast<size_t>(weakest)], chosen[static_cast<size_t>(i)]))
-                weakest = i;
-        if (!(candidate.score > chosen[static_cast<size_t>(weakest)].score * kMapLightIncumbentScale))
-            continue;
-        chosen[static_cast<size_t>(weakest)] = candidate;
-    }
-    return chosen;
-}
-
 constexpr float kViewBandNearYards = 40.0f;
 constexpr float kViewBandFarYards = 80.0f;
 
-std::vector<Candidate> SeatViewBands(std::vector<Candidate> candidates)
+int ViewBand(float distance)
+{
+    if (distance < kViewBandNearYards)
+        return 0;
+    if (distance <= kViewBandFarYards)
+        return 1;
+    return 2;
+}
+
+bool AlreadySeated(const std::vector<Candidate>& placed, uint32_t index)
+{
+    for (const Candidate& kept : placed)
+        if (kept.index == index)
+            return true;
+    return false;
+}
+
+std::vector<Candidate> SeatPinnedView(std::vector<Candidate> candidates)
 {
     if (candidates.size() <= kViewMapLights)
         return candidates;
-    std::vector<Candidate> nearBand;
-    std::vector<Candidate> midBand;
-    std::vector<Candidate> farBand;
+    std::vector<Candidate> bands[3];
     for (const Candidate& candidate : candidates)
-    {
-        if (candidate.distance < kViewBandNearYards)
-            nearBand.push_back(candidate);
-        else if (candidate.distance <= kViewBandFarYards)
-            midBand.push_back(candidate);
-        else
-            farBand.push_back(candidate);
-    }
+        bands[candidate.band].push_back(candidate);
     const uint32_t share = kViewMapLights / 3;
-    const auto base = [share](const std::vector<Candidate>& band) {
-        return static_cast<uint32_t>(std::min(band.size(), static_cast<size_t>(share)));
-    };
-    const uint32_t baseNear = base(nearBand);
-    const uint32_t baseMid = base(midBand);
-    const uint32_t baseFar = base(farBand);
-    uint32_t leftover = kViewMapLights - baseNear - baseMid - baseFar;
-    const auto grow = [&leftover](const std::vector<Candidate>& band, uint32_t taken) {
-        const uint32_t room = static_cast<uint32_t>(band.size() - taken);
+    uint32_t base[3] = {};
+    uint32_t quota[3] = {};
+    uint32_t leftover = kViewMapLights;
+    for (int band = 0; band < 3; ++band)
+    {
+        base[band] = static_cast<uint32_t>(std::min(bands[band].size(), static_cast<size_t>(share)));
+        leftover -= base[band];
+        quota[band] = base[band];
+    }
+    const int growOrder[3] = {2, 1, 0};
+    for (int step = 0; step < 3; ++step)
+    {
+        const int band = growOrder[step];
+        const uint32_t room = static_cast<uint32_t>(bands[band].size() - base[band]);
         const uint32_t extra = std::min(room, leftover);
         leftover -= extra;
-        return taken + extra;
-    };
-    const uint32_t farQuota = grow(farBand, baseFar);
-    const uint32_t midQuota = grow(midBand, baseMid);
-    const uint32_t nearQuota = grow(nearBand, baseNear);
-    std::vector<Candidate> chosen;
-    chosen.reserve(kViewMapLights);
-    const auto append = [&chosen](std::vector<Candidate> band, uint32_t quota) {
-        const std::vector<Candidate> kept = FillQuota(std::move(band), quota);
-        chosen.insert(chosen.end(), kept.begin(), kept.end());
-    };
-    append(std::move(farBand), farQuota);
-    append(std::move(midBand), midQuota);
-    append(std::move(nearBand), nearQuota);
-    return chosen;
+        quota[band] += extra;
+    }
+
+    std::vector<Candidate> placed;
+    std::vector<Candidate> handoffs;
+    std::vector<Candidate> newcomers;
+    placed.reserve(kViewMapLights);
+    for (const Candidate& candidate : candidates)
+    {
+        if (candidate.incumbent)
+            placed.push_back(candidate);
+        else if (candidate.handoff)
+            handoffs.push_back(candidate);
+        else
+            newcomers.push_back(candidate);
+    }
+    if (placed.size() > kViewMapLights)
+    {
+        std::sort(placed.begin(), placed.end(), BetterScore);
+        placed.resize(kViewMapLights);
+    }
+
+    std::sort(newcomers.begin(), newcomers.end(), BetterScore);
+    for (const Candidate& neu : newcomers)
+    {
+        int weakest = -1;
+        for (int i = 0; i < static_cast<int>(placed.size()); ++i)
+        {
+            if (!placed[static_cast<size_t>(i)].incumbent || placed[static_cast<size_t>(i)].band != neu.band)
+                continue;
+            if (weakest < 0 || BetterScore(placed[static_cast<size_t>(weakest)], placed[static_cast<size_t>(i)]))
+                weakest = i;
+        }
+        if (weakest < 0)
+            continue;
+        if (!(neu.score > placed[static_cast<size_t>(weakest)].score * kSameBandChallenge))
+            continue;
+        Candidate taken = neu;
+        taken.incumbent = false;
+        taken.handoff = false;
+        placed[static_cast<size_t>(weakest)] = taken;
+    }
+
+    std::sort(handoffs.begin(), handoffs.end(), BetterScore);
+    std::vector<Candidate> pending;
+    for (const Candidate& hand : handoffs)
+    {
+        if (placed.size() < kViewMapLights)
+            placed.push_back(hand);
+        else
+            pending.push_back(hand);
+    }
+    for (const Candidate& hand : pending)
+    {
+        int weakest = -1;
+        for (int i = 0; i < static_cast<int>(placed.size()); ++i)
+        {
+            if (placed[static_cast<size_t>(i)].band != hand.band)
+                continue;
+            if (weakest < 0)
+            {
+                weakest = i;
+                continue;
+            }
+            const float here = placed[static_cast<size_t>(i)].distance;
+            const float held = placed[static_cast<size_t>(weakest)].distance;
+            if (here > held || (here == held && placed[static_cast<size_t>(i)].index >
+                                                  placed[static_cast<size_t>(weakest)].index))
+                weakest = i;
+        }
+        if (weakest < 0)
+            continue;
+        if (!(hand.distance < placed[static_cast<size_t>(weakest)].distance))
+            continue;
+        Candidate taken = hand;
+        taken.handoff = false;
+        placed[static_cast<size_t>(weakest)] = taken;
+    }
+
+    std::vector<Candidate> pool[3];
+    for (const Candidate& neu : newcomers)
+    {
+        if (!AlreadySeated(placed, neu.index))
+            pool[neu.band].push_back(neu);
+    }
+    for (int band = 0; band < 3; ++band)
+        std::sort(pool[band].begin(), pool[band].end(), BetterScore);
+    uint32_t occupied[3] = {};
+    for (const Candidate& kept : placed)
+        if (kept.band >= 0 && kept.band < 3)
+            ++occupied[kept.band];
+    uint32_t holes = placed.size() >= kViewMapLights
+                         ? 0u
+                         : static_cast<uint32_t>(kViewMapLights - placed.size());
+    for (int step = 0; step < 3 && holes > 0; ++step)
+    {
+        const int band = growOrder[step];
+        const uint32_t room = quota[band] > occupied[band] ? quota[band] - occupied[band] : 0u;
+        uint32_t take = std::min(room, holes);
+        take = std::min(take, static_cast<uint32_t>(pool[band].size()));
+        for (uint32_t n = 0; n < take; ++n)
+            placed.push_back(pool[band][n]);
+        occupied[band] += take;
+        holes -= take;
+    }
+    if (placed.size() > kViewMapLights)
+        placed.resize(kViewMapLights);
+    return placed;
 }
 
 struct ProximityLamp
@@ -323,6 +385,85 @@ bool CloserLamp(const ProximityLamp& a, const ProximityLamp& b)
     if (a.distanceSq != b.distanceSq)
         return a.distanceSq < b.distanceSq;
     return a.index < b.index;
+}
+
+struct LampFog
+{
+    bool usable = false;
+    float radius = 0.0f;
+    float distanceSq = 0.0f;
+};
+
+void SeatRadius(const std::vector<LampFog>& measured, const uint32_t* previous, uint32_t previousCount, int budget,
+                std::vector<ProximityLamp>& staying, std::vector<uint32_t>& handoff)
+{
+    staying.clear();
+    handoff.clear();
+    if (budget < 0)
+        budget = 0;
+    if (budget > static_cast<int>(kProximityMapLights))
+        budget = static_cast<int>(kProximityMapLights);
+    std::vector<uint8_t> was(measured.size(), 0);
+    for (uint32_t n = 0; n < previousCount; ++n)
+        if (previous[n] < was.size())
+            was[previous[n]] = 1;
+    std::vector<ProximityLamp> entering;
+    entering.reserve(measured.size());
+    for (uint32_t index = 0; index < measured.size(); ++index)
+    {
+        const LampFog& fog = measured[index];
+        if (!fog.usable || !(fog.radius > 0.0f))
+            continue;
+        const float stayRadius = fog.radius * kRadiusStayScale;
+        ProximityLamp lamp;
+        lamp.index = index;
+        lamp.distanceSq = fog.distanceSq;
+        lamp.radius = fog.radius;
+        if (was[index] != 0 && fog.distanceSq <= stayRadius * stayRadius)
+            staying.push_back(lamp);
+        else if (fog.distanceSq <= fog.radius * fog.radius)
+            entering.push_back(lamp);
+    }
+    std::sort(staying.begin(), staying.end(), CloserLamp);
+    std::sort(entering.begin(), entering.end(), CloserLamp);
+    if (static_cast<int>(staying.size()) > budget)
+        staying.resize(static_cast<size_t>(budget));
+    for (const ProximityLamp& lamp : entering)
+    {
+        if (static_cast<int>(staying.size()) >= budget)
+            break;
+        staying.push_back(lamp);
+    }
+    if (budget > 0 && static_cast<int>(staying.size()) == budget)
+    {
+        const float scaleSq = kMapLightIncumbentScale * kMapLightIncumbentScale;
+        for (const ProximityLamp& neu : entering)
+        {
+            bool already = false;
+            for (const ProximityLamp& kept : staying)
+                already = already || kept.index == neu.index;
+            if (already)
+                continue;
+            int farthest = 0;
+            for (int i = 1; i < static_cast<int>(staying.size()); ++i)
+                if (CloserLamp(staying[static_cast<size_t>(farthest)], staying[static_cast<size_t>(i)]))
+                    farthest = i;
+            if (!(neu.distanceSq * scaleSq < staying[static_cast<size_t>(farthest)].distanceSq))
+                break;
+            staying[static_cast<size_t>(farthest)] = neu;
+        }
+    }
+    std::vector<uint8_t> now(measured.size(), 0);
+    for (const ProximityLamp& lamp : staying)
+        if (lamp.index < now.size())
+            now[lamp.index] = 1;
+    for (uint32_t n = 0; n < previousCount; ++n)
+    {
+        const uint32_t index = previous[n];
+        if (index >= measured.size() || now[index] != 0 || !measured[index].usable)
+            continue;
+        handoff.push_back(index);
+    }
 }
 }
 
@@ -582,6 +723,7 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
         frame.localLights.mapRecordCount = 0;
         hold.count = 0;
         hold.liveCount = 0;
+        hold.radiusCount = 0;
         ClearClientFogCandidates();
         return;
     }
@@ -592,10 +734,12 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
         hold.mapId = frame.mapId;
         hold.count = 0;
         hold.liveCount = 0;
+        hold.radiusCount = 0;
     }
     if (!UsableProjection(frame.glProjection) || !Finite3(frame.camPos))
     {
         hold.count = 0;
+        hold.radiusCount = 0;
         ClearClientFogCandidates();
         return;
     }
@@ -610,6 +754,7 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
     if (!mapLights)
     {
         hold.count = 0;
+        hold.radiusCount = 0;
         return;
     }
 
@@ -620,8 +765,9 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
     if (budget > static_cast<int>(kProximityMapLights))
         budget = static_cast<int>(kProximityMapLights);
 
-    std::vector<ProximityLamp> covering;
-    covering.reserve(lights.lights.size());
+    std::vector<uint32_t> previousView(hold.index, hold.index + hold.count);
+    std::vector<uint32_t> previousRadius(hold.radiusIndex, hold.radiusIndex + hold.radiusCount);
+    std::vector<LampFog> measured(lights.lights.size());
     for (uint32_t index = 0; index < lights.lights.size(); ++index)
     {
         const MapLight& source = lights.lights[index];
@@ -632,46 +778,41 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
         const FileFog fog = ShadeFileFog(source, upload, fileEqualize, torchedReach, mapIntensity);
         if (!(fog.radius > 0.0f))
             continue;
-        const float distanceSq = DistanceSquared(source.position, frame.camPos);
-        if (distanceSq > fog.radius * fog.radius)
-            continue;
-        ProximityLamp lamp;
-        lamp.index = index;
-        lamp.distanceSq = distanceSq;
-        lamp.radius = fog.radius;
-        covering.push_back(lamp);
+        measured[index].usable = true;
+        measured[index].radius = fog.radius;
+        measured[index].distanceSq = DistanceSquared(source.position, frame.camPos);
     }
-    std::sort(covering.begin(), covering.end(), CloserLamp);
-    if (static_cast<int>(covering.size()) > budget)
-        covering.resize(static_cast<size_t>(budget));
 
-    std::vector<uint8_t> seated(lights.lights.size(), 0);
+    std::vector<ProximityLamp> covering;
+    std::vector<uint32_t> handoff;
+    SeatRadius(measured, previousRadius.data(), static_cast<uint32_t>(previousRadius.size()), budget, covering,
+               handoff);
+    std::vector<uint8_t> inRadius(lights.lights.size(), 0);
+    std::vector<uint8_t> wasView(lights.lights.size(), 0);
+    std::vector<uint8_t> wasHandoff(lights.lights.size(), 0);
     for (const ProximityLamp& lamp : covering)
-        seated[lamp.index] = 1;
-
-    std::vector<uint8_t> incumbent(lights.lights.size(), 0);
-    for (uint32_t i = 0; i < hold.count; ++i)
-        if (hold.index[i] < lights.lights.size())
-            incumbent[hold.index[i]] = 1;
+        if (lamp.index < inRadius.size())
+            inRadius[lamp.index] = 1;
+    for (uint32_t index : previousView)
+        if (index < wasView.size())
+            wasView[index] = 1;
+    for (uint32_t index : handoff)
+        if (index < wasHandoff.size())
+            wasHandoff[index] = 1;
 
     std::vector<Candidate> candidates;
     candidates.reserve(lights.lights.size());
     for (uint32_t index = 0; index < lights.lights.size(); ++index)
     {
-        if (seated[index])
+        if (inRadius[index] != 0 || !measured[index].usable)
             continue;
         const MapLight& source = lights.lights[index];
-        if (source.mapId < 0 || source.mapId != frame.mapId)
-            continue;
-        if (YieldsToLive(source, frame.localLights))
-            continue;
-        const FileFog fog = ShadeFileFog(source, upload, fileEqualize, torchedReach, mapIntensity);
-        const float radius = fog.radius;
-        if (!(radius > 0.0f))
-            continue;
+        const float radius = measured[index].radius;
+        const bool fromView = wasView[index] != 0;
+        const bool fromHandoff = wasHandoff[index] != 0 && !fromView;
         float view[3];
         ViewOffset(source.position, frame.camPos, frame.cameraRelativeView, view);
-        const float admit = incumbent[index] ? radius * kMapLightIncumbentScale : radius;
+        const float admit = fromView || fromHandoff ? radius * kMapLightIncumbentScale : radius;
         if (!SphereInView(view, admit, frame.glProjection, frame.farClip))
             continue;
         const float distance = std::sqrt(view[0] * view[0] + view[1] * view[1] + view[2] * view[2]);
@@ -680,12 +821,17 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
         candidate.score = ReachScore(radius, distance, nearPlane);
         candidate.radius = radius;
         candidate.distance = distance;
-        candidate.incumbent = incumbent[index] != 0;
+        candidate.band = ViewBand(distance);
+        candidate.incumbent = fromView;
+        candidate.handoff = fromHandoff;
         candidates.push_back(candidate);
     }
-    const std::vector<Candidate> chosen = SeatViewBands(std::move(candidates));
+    const std::vector<Candidate> chosen = SeatPinnedView(std::move(candidates));
     PublishChosen(frame.localLights, chosen, lights, upload, hold, fileEqualize, torchedReach, mapIntensity,
                   frame.camPos);
+    hold.radiusCount = static_cast<uint32_t>(covering.size());
+    for (uint32_t i = 0; i < hold.radiusCount && i < kProximityMapLights; ++i)
+        hold.radiusIndex[i] = covering[i].index;
     for (const ProximityLamp& lamp : covering)
     {
         const MapLight& source = lights.lights[lamp.index];
