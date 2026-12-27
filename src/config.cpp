@@ -69,6 +69,8 @@ const FloatSetting kFloatSettings[] = {
     {"ClassicExposure", &Config::classicExposure, 0.0f, 10.0f},
     {"LocalLightIntensity", &Config::localLightIntensity, 0.0f, 8.0f},
     {"LocalLightPhase", &Config::localLightPhase, -0.9f, 0.9f},
+    {"ClientLightIntensity", &Config::clientLightIntensity, 0.0f, 8.0f},
+    {"ClientLightPhase", &Config::clientLightPhase, -0.9f, 0.9f},
     {"TorchedFileIntensity", &Config::torchedFileIntensity, 0.0f, 4.0f},
     {"MapLightIntensity", &Config::mapLightIntensity, 0.0f, 4.0f},
     {"FileLightEqualize", &Config::fileLightEqualize, 0.0f, 8.0f},

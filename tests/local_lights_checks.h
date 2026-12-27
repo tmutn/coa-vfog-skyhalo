@@ -401,6 +401,16 @@ void CheckInteriorFogInputs()
               !SameFogSettings(shipped, phased) &&
               SettingChanges(shipped, phased) == "LocalLightPhase 0.3 -> 0.5",
           "LocalLightPhase defaults to 0.3, clamps to -0.9..0.9, discards fog history and logs its changes");
+    Config clientLit = shipped;
+    clientLit.clientLightIntensity = 2.0f;
+    Check(shipped.clientLightIntensity == 1.0f && shipped.clientLightPhase == 0.3f &&
+              !SameFogSettings(shipped, clientLit) &&
+              SettingChanges(shipped, clientLit) == "ClientLightIntensity 1 -> 2",
+          "ClientLightIntensity defaults to 1 and logs its change");
+    Config clientPhase = shipped;
+    clientPhase.clientLightPhase = 0.0f;
+    Check(!SameFogSettings(shipped, clientPhase) && SettingChanges(shipped, clientPhase) == "ClientLightPhase 0.3 -> 0",
+          "ClientLightPhase defaults to 0.3 and logs its change");
 }
 
 float LampFalloff(float a0, float a1, float a2, float d)
@@ -491,6 +501,7 @@ void CheckLocalLightFog(const std::wstring& shippedIni)
               TextContains(fitSource, "constexpr float kLocalLightFogGain = 40.0f;") &&
               TextContains(fitSource, "constexpr float kLocalLightFogDensityCap = 0.002f;") &&
               TextContains(fitSource, "kLocalLightFogDensityCap") &&
-              TextContains(fitSource, "scattering * kLocalLightFogGain"),
+              TextContains(fitSource, "scattering * kLocalLightFogGain") &&
+              TextContains(lightShader, "stored - 2.0") && TextContains(fitSource, "stored - 2.0f"),
           "lamp fog gain 40 and density cap 0.002 are the march and the transparent fit");
 }

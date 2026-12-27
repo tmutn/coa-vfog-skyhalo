@@ -129,13 +129,14 @@ private:
     float m_prevY = 0.0f;
     float m_prevZ = 0.0f;
     float m_prevVz = 0.0f;
+    float m_fallVz = 0.0f;
     float m_burstX = 0.0f;
     float m_burstY = 0.0f;
-    float m_burstAge = 0.0f;
-    float m_burstImpact = 0.0f;
+    float m_burstRadius = 0.0f;
     bool m_placed = false;
     bool m_havePlayer = false;
     bool m_haveZ = false;
+    bool m_ascended = false;
     bool m_burst = false;
     bool m_active = false;
 };

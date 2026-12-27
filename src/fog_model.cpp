@@ -388,7 +388,8 @@ float EnergyNormalisedPhaseScale(float g)
 
 PointLightUpload LocalLightUpload(const Config& cfg)
 {
-    return {ScattersInLinearLight(cfg), cfg.localLightIntensity};
+    return {ScattersInLinearLight(cfg), cfg.localLightIntensity * cfg.clientLightIntensity,
+            cfg.clientLightPhase + 2.0f};
 }
 
 PointLightUpload MapLightUpload(const Config& cfg)

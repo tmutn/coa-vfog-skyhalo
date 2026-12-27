@@ -21,6 +21,7 @@ struct PointLightUpload
 {
     bool linear = true;
     float intensity = 1.0f;
+    float scatterPhase = 0.0f;
 };
 
 struct LocalPointLight
@@ -30,6 +31,7 @@ struct LocalPointLight
     float attenuation[3] = {};
     float uploadedColor[3] = {};
     float cutoff = 0.0f;
+    float scatterPhase = 0.0f;
     uint32_t enabled = 1;
     uint32_t farStep = 0;
     uintptr_t nativeId = 0;

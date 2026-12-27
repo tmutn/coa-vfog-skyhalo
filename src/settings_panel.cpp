@@ -274,11 +274,17 @@ bool DrawLight(Config& c)
     changed |= Toggle("Grid live lights", c.groundLive,
                       "Live point lights paint the grid as well as file lamps. Off: file lamps only.");
     changed |= Slider("Local light intensity", c.localLightIntensity, 0.0f, 8.0f, "%.2f",
-                      "Brightness of client and held point lights in the fog");
+                      "Brightness of client and held point lights in the fog. Client light intensity multiplies "
+                      "this for the client's own lights. File lamps use their own brightness.");
     changed |= Slider("Local light phase", c.localLightPhase, -0.9f, 0.9f, "%.2f",
-                      "How every point light scatters in the fog: 0 evenly in all directions; toward 0.9 mostly in "
-                      "the fog between you and the light; below 0 the fog behind the light, steeply brighter toward "
-                      "-0.9. The modern client uses one such value for all its lights; 0.3 is a calibration");
+                      "Scatter phase of file lamps: 0 evenly in all directions; toward 0.9 mostly in the fog "
+                      "between you and the light; below 0 the fog behind the light. 0.3 is a calibration");
+    changed |= Slider("Client light intensity", c.clientLightIntensity, 0.0f, 8.0f, "%.2f",
+                      "Extra brightness for point lights the client is already running. 1 leaves Local light "
+                      "intensity in charge. File lamps skip it.");
+    changed |= Slider("Client light phase", c.clientLightPhase, -0.9f, 0.9f, "%.2f",
+                      "Scatter phase of the client's own point lights. File lamps keep Local light phase. "
+                      "0.3 matches that default.");
     changed |= Slider("God rays", c.godRays, 0.0f, 4.0f, "%.2f",
                       "Radial rays from the bright sky around the sun, 0 = off");
     changed |= Toggle("Glow compensation", c.glowCompensation,

@@ -174,6 +174,7 @@ bool PrepareLocalPointLight(LocalPointLight& candidate, const LocalPointLight& l
         upload.intensity < 0.0f)
         return false;
     candidate = light;
+    candidate.scatterPhase = upload.scatterPhase;
     engine::UploadedPointLightColor(candidate.color, upload, candidate.uploadedColor);
     candidate.cutoff = engine::PointLightCutoff(candidate.uploadedColor, candidate.attenuation);
     const float pad = kMaxLocalPointLightRadius;

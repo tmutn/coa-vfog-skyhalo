@@ -20,7 +20,7 @@ wave spectra and foam textures.
 - **Forward scattering** around the visible sun or moon sprite (Henyey–Greenstein phase).
 - **Local lights**: native point lights scatter into the medium with the client's constant, linear and quadratic
   attenuation. Light/ray intersections preserve small light volumes between march samples. Every light scatters
-  with one shared phase (`LocalLightPhase`), and one brighter than 1 keeps its intensity. Fog uploads at most
+  with `LocalLightPhase` on file lamps and `ClientLightPhase` on the client's own lights, and one brighter than 1 keeps its intensity. Fog uploads at most
   eight of those lights, chosen after a wider capture so an off-screen spell does not evict a torch that is in
   view. `MapLights` (off by default) adds file lamps from `maplights.bin`. Eight seats stay reserved for the
   file lamps whose fog ball contains the camera, nearest first, and turning does not touch them. Twenty-four
@@ -95,8 +95,9 @@ Every full-screen pass draws one triangle whose edges lie outside the viewport (
 **Local lights.** The captured diffuse includes the M2 light's animated intensity (see World lights), so a light
 brighter than 1 carries it in the colour. In linear light a colour whose brightest channel is above 1 decodes only
 its chromaticity, `(c/peak)^2.2 · peak`, as the modern client scales light colours linearly (a choice; the kit lacks
-its CPU packing). Every point light scatters with one Henyey–Greenstein phase normalised to 1 toward the light,
-g = `LocalLightPhase`, as the modern fog-light kernel 6227851 reads one g for all local lights.
+its CPU packing). File lamps scatter with one Henyey–Greenstein phase, g = `LocalLightPhase`.
+The client's own point lights use `ClientLightPhase`. Both are normalised to 1 toward the light. The modern
+fog-light kernel 6227851 reads one g.
 
 Fog renders once after the world, including its late geometry and the native sun/moon glare, and before screen
 effects and the UI. While it draws, the stock fog is pushed out of range for the world render and restored
@@ -194,11 +195,13 @@ votes. A lower vote sinks in well under a second. A higher vote climbs over abou
 rim does not empty a pit. A vote more than about 40 yards below its neighbours is ignored. The outer few yards
 of the window fade out. Past the window, the pass draws nothing.
 
-A moving player, and a moving unit within `GroundMistUnits` yards, dips the top by up to about 2 yards and clears
-the sheet by that fraction of the cap. A wake on the cap opens a hole. A lighter wake thins the pool, and the
-fraction does not depend on the thickness. The dent is carried along and `GroundMistDecay` settles it.
-`GroundMistRadius` is the width of that wake and `GroundMistStir` is its strength. Speed under about 0.15 yards
-a second leaves the surface alone. The camera is never a mover. The client exposes no reliable attack or swing
+A moving player, and a moving unit within `GroundMistUnits` yards, dips the top by up to about 2 yards. That dent
+is carried along and `GroundMistDecay` settles it. The sheet hole is separate. `GroundMistStir` scales how much
+of the `GroundMistRadius` disc one pass clears. Stir 1 empties the disc, including the cell under the body.
+Below 1 a pass leaves fog. Above 1 more of the same disc goes empty, and the circle still stops at the radius.
+Speed under about 0.15 yards a second leaves both alone. Stir 0 leaves a walk untouched. A jump that rose and
+then stopped clears one wider disc on that frame, the radius plus a little more for the fall, and stir does not
+scale it. Walking downhill does not. The camera is never a mover. The client exposes no reliable attack or swing
 offset, so a sword swing is approximated by speed. Positions come from the same object-manager reads the water
 wakes already use (`object + 0x798`, or the transport entity at `entity + 0x6C`).
 
@@ -737,7 +740,7 @@ describe every key. In the game, `Ctrl+F7` opens the same settings in a window (
 | `GroundMistRadius` | 5 | Yards a passing body disturbs the top, 1..16 |
 | `GroundMistHeight` | 8 | Thickness of the layer above the stored floor, in yards, 2..24 |
 | `GroundMistDecay` | 0.6 | How fast a wake settles, 0.05..4 |
-| `GroundMistStir` | 1 | How hard movement disturbs the top, 0..4 |
+| `GroundMistStir` | 1 | How hard a moving body clears the sheet inside GroundMistRadius, 0..4. 1 empties that disc. Below 1 one pass leaves fog. The disc does not grow past the radius |
 | `GroundMistUnits` | 24 | Yards around you where other units also disturb the mist. 0 reads no units. 0..40 |
 | `GroundMistFilter` | 1 | Fills quad gaps and blends them. 0 draws each confirmed cell flat. An absent key stays on |
 | `StockFog` | 1 | 1 replaces the stock fog with the distance fog, 0 keeps it |
@@ -748,7 +751,9 @@ describe every key. In the game, `Ctrl+F7` opens the same settings in a window (
 | `ClassicExposure` | 1 | Brightness of the Classic layers (1 = as authored) |
 | `ClassicPhase` | 0 | Classic sun and moon scattering: 0 phase peaks at 1 toward the light, 1 energy-normalised |
 | `LocalLights`, `LocalLightIntensity` | 1, 1 | Scatter up to eight nearby world point lights into the fog, chosen from a capture of sixteen; intensity 0..8 |
-| `LocalLightPhase` | 0.3 | Henyey–Greenstein g of every point light in the fog, −0.9..0.9 (a calibration). See-through fog uses g = 0 for a view lamp past about 80 yards |
+| `LocalLightPhase` | 0.3 | Henyey–Greenstein g of file lamps, −0.9..0.9 (a calibration). See-through fog uses g = 0 for a view lamp past about 80 yards |
+| `ClientLightIntensity` | 1 | Extra brightness of the client's own point lights, 0..8. Multiplies LocalLightIntensity for those lights. File lamps skip it. An absent key is 1 |
+| `ClientLightPhase` | 0.3 | Henyey–Greenstein g of the client's own point lights, −0.9..0.9. File lamps keep LocalLightPhase. An absent key is 0.3 |
 | `MapLights` | 0 | File lamps from maplights.bin. Eight whose 20 yard ball contains the camera, then twenty-four whose ball meets the view. Held torches use eight seats of their own. Off: no file fog and no client links. An absent key stays off. An old FileLights key is read only when this key is absent |
 | `TorchedFileLights` | 1 | Link the nearest 48 marked lamps within 60 yards. File fog does not need this. An absent key stays on |
 | `TorchedFileIntensity` | 1 | Brightness of marked file lamps, 0..4. FileLightEqualize is applied first. Characters and that lamp's fog use the product; LocalLightIntensity scales the fog again. An absent key is 1 |

@@ -19,10 +19,7 @@ constexpr float kWave = 6.0f;
 constexpr float kSheetDrag = 1.2f;
 constexpr float kSheetRefill = 0.25f;
 constexpr float kLandSpeed = 3.0f;
-constexpr float kLandMaxDrop = 12.0f;
-constexpr float kBurstLife = 0.6f;
-constexpr float kBurstSpread = 0.35f;
-constexpr float kBurstPush = 4.0f;
+constexpr float kJumpExtra = 0.35f;
 constexpr float kMaxStep = 0.05f;
 constexpr float kDropTau = 0.4f;
 constexpr float kClimbTau = 2.0f;
@@ -152,7 +149,8 @@ void GroundMistField::Reset()
     m_havePlayer = false;
     m_haveZ = false;
     m_burst = false;
-    m_burstAge = 0.0f;
+    m_ascended = false;
+    m_fallVz = 0.0f;
     m_prevZ = 0.0f;
     m_prevVz = 0.0f;
     m_active = false;
@@ -412,14 +410,9 @@ void GroundMistField::CarveSheet(float x, float y, float vx, float vy, float rad
             if (!(dist < radius))
                 continue;
             float& fog = grid.fog[static_cast<size_t>(CellIndex(ix, iy))];
-            if (dist < 1.0e-3f)
-            {
-                fog = 0.0f;
-                continue;
-            }
-            const float fall = 1.0f - dist / radius;
-            const float cover = (ix == cx && iy == cy) ? 1.0f : fall;
-            fog *= (1.0f - cover);
+            const float cover = (dist < 1.0e-3f || (ix == cx && iy == cy)) ? 1.0f : (1.0f - dist / radius);
+            const float taken = std::min(cover * stir, 1.0f);
+            fog *= (1.0f - taken);
             if (fog < 0.0f)
                 fog = 0.0f;
         }
@@ -570,6 +563,8 @@ void GroundMistField::NoteLanding(const GroundMistDrive& drive)
     {
         m_haveZ = false;
         m_prevVz = 0.0f;
+        m_ascended = false;
+        m_fallVz = 0.0f;
         return;
     }
     const float step = drive.dt;
@@ -577,20 +572,31 @@ void GroundMistField::NoteLanding(const GroundMistDrive& drive)
     {
         const float drop = drive.playerZ - m_prevZ;
         const float fall = drop / step;
-        const bool slowed = fall > m_prevVz * 0.5f;
-        const bool falling = m_prevVz < -kLandSpeed && m_prevVz > -40.0f;
-        if (falling && slowed && drop > -kLandMaxDrop && drop < 0.0f)
+        if (fall > 1.0f)
         {
+            m_ascended = true;
+            m_fallVz = 0.0f;
+        }
+        else if (m_ascended && fall < 0.0f && fall > -40.0f && fall < m_fallVz)
+            m_fallVz = fall;
+        else if (m_ascended && m_fallVz < -kLandSpeed && fall >= 0.0f)
+        {
+            const float impact = std::min(-m_fallVz, 12.0f);
             m_burst = true;
             m_burstX = drive.playerX;
             m_burstY = drive.playerY;
-            m_burstAge = 0.0f;
-            m_burstImpact = std::min(-m_prevVz, 12.0f);
+            m_burstRadius = drive.radius + impact * kJumpExtra;
+            m_ascended = false;
+            m_fallVz = 0.0f;
         }
         m_prevVz = fall;
     }
     else
+    {
         m_prevVz = 0.0f;
+        m_ascended = false;
+        m_fallVz = 0.0f;
+    }
     m_prevZ = drive.playerZ;
     m_haveZ = true;
 }
@@ -599,16 +605,10 @@ void GroundMistField::ApplyBurst(float dt)
 {
     if (!m_burst || !(dt > 0.0f))
         return;
-    m_burstAge += dt;
-    if (m_burstAge > kBurstLife)
-    {
-        m_burst = false;
+    m_burst = false;
+    const float radius = m_burstRadius;
+    if (!(radius > 0.0f))
         return;
-    }
-    const float t = m_burstAge / kBurstLife;
-    const float ease = 1.0f - (1.0f - t) * (1.0f - t);
-    const float radius = 1.5f + m_burstImpact * kBurstSpread * ease;
-    const float strength = std::clamp(m_burstImpact / 8.0f, 0.3f, 1.0f) * (1.0f - t);
     const int reach = static_cast<int>(std::ceil(radius / kGroundMistTexel)) + 1;
     const int cx = static_cast<int>(std::floor((m_burstX - m_originX) / kGroundMistTexel));
     const int cy = static_cast<int>(std::floor((m_burstY - m_originY) / kGroundMistTexel));
@@ -626,20 +626,7 @@ void GroundMistField::ApplyBurst(float dt)
             const float dist = std::sqrt(dx * dx + dy * dy);
             if (!(dist < radius))
                 continue;
-            const size_t index = static_cast<size_t>(CellIndex(ix, iy));
-            const bool core = ix == cx && iy == cy;
-            const float fall = core ? 1.0f : (1.0f - dist / radius);
-            float& fog = grid.fog[index];
-            fog *= (1.0f - fall * strength);
-            if (fog < 0.0f)
-                fog = 0.0f;
-            if (!(dist > 0.4f))
-                continue;
-            float& sheetVx = grid.sx[index];
-            float& sheetVy = grid.sy[index];
-            sheetVx += dx / dist * kBurstPush * strength;
-            sheetVy += dy / dist * kBurstPush * strength;
-            CapSpeed(sheetVx, sheetVy, kSheetSpeed);
+            grid.fog[static_cast<size_t>(CellIndex(ix, iy))] = 0.0f;
         }
     }
 }

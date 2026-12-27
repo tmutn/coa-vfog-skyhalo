@@ -332,9 +332,13 @@ void AccumulatePointLightPiece(const StepLayers& stepLayers, const RayPointLight
         if (distant)
             scattering = 2.0f * PointLightScattering(lit, light, middle, 0.0f);
         else
+        {
+            const float shared = lit.points->phase;
+            const float stored = lit.points->lights[light].scatterPhase;
+            const float phase = stored > 0.5f ? stored - 2.0f : shared;
             for (int node = 0; node < kQuadratureSamples; ++node)
-                scattering += PointLightScattering(lit, light, from + length * QuadratureFraction(node),
-                                                   lit.points->phase);
+                scattering += PointLightScattering(lit, light, from + length * QuadratureFraction(node), phase);
+        }
         const float* colour = lit.points->lights[light].uploadedColor;
         for (int c = 0; c < 3; ++c)
             radiance[c] += colour[c] * weightedDensity * scattering * kLocalLightFogGain;

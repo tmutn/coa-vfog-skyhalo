@@ -50,6 +50,8 @@ struct Config
     float torchedFileReach = 1.0f;
     float localLightIntensity = 1.0f;
     float localLightPhase = 0.3f;
+    float clientLightIntensity = 1.0f;
+    float clientLightPhase = 0.3f;
     float groundTint = 0.0f;
     int proximityLights = 8;
     float groundCell = 8.0f;
