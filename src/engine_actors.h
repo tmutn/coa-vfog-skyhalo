@@ -43,4 +43,5 @@ bool CaptureWaterContactsFrom(uintptr_t objectManager, const float centre[3], Wa
 bool WaterContactsSupported();
 bool CaptureWaterContacts(const float centre[3], WaterContactFrame& out);
 bool CaptureGroundMistMovers(const float centre[2], float range, GroundMistMover* out, int& count);
+bool CaptureLocalPlayerPosition(float xyz[3]);
 }

@@ -202,8 +202,10 @@ Below 1 a pass leaves fog. Above 1 more of the same disc goes empty, and the cir
 Speed under about 0.15 yards a second leaves both alone. Stir 0 leaves a walk untouched. A jump that rose and
 then stopped clears one wider disc on that frame, the radius plus a little more for the fall, and stir does not
 scale it. Walking downhill does not. The camera is never a mover. The client exposes no reliable attack or swing
-offset, so a sword swing is approximated by speed. Positions come from the same object-manager reads the water
-wakes already use (`object + 0x798`, or the transport entity at `entity + 0x6C`).
+offset, so a sword swing is approximated by speed. Other units use the same object-manager reads as the water
+wakes (`object + 0x798`, or the transport entity at `entity + 0x6C`). The player's disc and landing use that
+read on the local player, so the hole stays on the feet while the camera orbits. The camera look-at is used
+only when that read is missing.
 
 A fixed drift, two sines in world X and Y, varies the thickness and does not retint the colour. There is no
 slider for it. The same local-light texture that lights the volumetric fog lights this layer, with a short

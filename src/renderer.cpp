@@ -1060,14 +1060,27 @@ void Renderer::DrawGroundMist(IDirect3DDevice9* dev, IDirect3DTexture9* depthTex
         return;
     }
 
-    const float targetX = in.camTarget[0];
-    const float targetY = in.camTarget[1];
-    const float adx = targetX - in.camPos[0];
-    const float ady = targetY - in.camPos[1];
-    const bool playerValid = std::isfinite(targetX) && std::isfinite(targetY) &&
+    float body[3] = {};
+    const bool haveBody = engine::CaptureLocalPlayerPosition(body);
+    float centreX = haveBody ? body[0] : in.camTarget[0];
+    float centreY = haveBody ? body[1] : in.camTarget[1];
+    float centreZ = haveBody ? body[2] : in.camTarget[2];
+    if (!haveBody)
+    {
+        const float tdx = in.camTarget[0] - in.camPos[0];
+        const float tdy = in.camTarget[1] - in.camPos[1];
+        const bool targetNear = std::isfinite(in.camTarget[0]) && std::isfinite(in.camTarget[1]) &&
+                                tdx * tdx + tdy * tdy <= kGroundMistAnchorReach * kGroundMistAnchorReach;
+        if (!targetNear)
+        {
+            centreX = in.camPos[0];
+            centreY = in.camPos[1];
+        }
+    }
+    const float adx = centreX - in.camPos[0];
+    const float ady = centreY - in.camPos[1];
+    const bool playerValid = std::isfinite(centreX) && std::isfinite(centreY) &&
                              adx * adx + ady * ady <= kGroundMistAnchorReach * kGroundMistAnchorReach;
-    const float centreX = playerValid ? targetX : in.camPos[0];
-    const float centreY = playerValid ? targetY : in.camPos[1];
     float dt = 0.0f;
     if (m_prevTicks != 0)
         dt = static_cast<float>(TickSeconds(now) - TickSeconds(m_prevTicks));
@@ -1093,8 +1106,8 @@ void Renderer::DrawGroundMist(IDirect3DDevice9* dev, IDirect3DTexture9* depthTex
     drive.dt = dt;
     drive.playerX = centreX;
     drive.playerY = centreY;
-    drive.playerZ = in.camTarget[2];
-    drive.playerHasZ = playerValid && std::isfinite(in.camTarget[2]);
+    drive.playerZ = centreZ;
+    drive.playerHasZ = playerValid && std::isfinite(centreZ);
     drive.movers = movers;
     drive.moverCount = moverCount;
     const bool running = m_groundMistField.Advance(drive);

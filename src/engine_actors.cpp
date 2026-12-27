@@ -14,6 +14,8 @@ namespace
 constexpr uintptr_t kClientImageBase = 0x00400000;
 constexpr uint32_t kClientTimestamp = 0x4C2452FE;
 constexpr uintptr_t kClientConnection = 0x00C79CE0;
+constexpr uintptr_t kLocalPlayerGuid = 0x00BD07A8;
+constexpr uintptr_t kLocalPlayerGuidLoad = 0x00418D50;
 constexpr uintptr_t kConnectionObjectManager = 0x2ED0;
 constexpr uintptr_t kObjectManagerSize = 0xD8;
 constexpr uintptr_t kManagerVisibleLinkOffset = 0xA4;
@@ -256,6 +258,63 @@ bool ValidCentre(const float centre[3])
             return false;
     return true;
 }
+
+bool ReadLocalGuid(uint64_t& guid)
+{
+    __try
+    {
+        guid = Read<uint64_t>(kLocalPlayerGuid);
+        return true;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return false;
+    }
+}
+
+bool FindLocalPlayerUnsafe(uintptr_t manager, uint64_t guid, float xyz[3])
+{
+    if (!guid || !ValidPointer(manager, kObjectManagerSize) ||
+        Read<uint32_t>(manager + kManagerVisibleLinkOffset) != kVisibleListLinkOffset)
+        return false;
+    uintptr_t previousLink = manager + kManagerVisibleHead;
+    uintptr_t object = Read<uintptr_t>(manager + kManagerVisibleFirst);
+    for (uint32_t visited = 0; object && !(object & kListEndMarker); ++visited)
+    {
+        if (visited == kMaxVisibleObjects)
+            return false;
+        if (!ValidPointer(object, kObjectNext + sizeof(uintptr_t)) ||
+            Read<uintptr_t>(object + kObjectPreviousLink) != previousLink)
+            return false;
+        if (IsUnit(object) && Read<uint64_t>(object + kObjectGuid) == guid)
+        {
+            const bool onTransport = Read<uint64_t>(object + kUnitTransportGuid) != 0;
+            const uintptr_t entity = Read<uintptr_t>(object + kObjectWorldEntity);
+            if (onTransport && !ValidPointer(entity, kEntitySize))
+                return false;
+            const uintptr_t position = onTransport ? entity + kEntityWorldPosition : object + kUnitPosition;
+            std::memcpy(xyz, reinterpret_cast<const void*>(position), sizeof(float) * 3);
+            return FiniteWithin(xyz[0], -kMaxWorldCoordinate, kMaxWorldCoordinate) &&
+                   FiniteWithin(xyz[1], -kMaxWorldCoordinate, kMaxWorldCoordinate) &&
+                   FiniteWithin(xyz[2], -kMaxWorldCoordinate, kMaxWorldCoordinate);
+        }
+        previousLink = object + kObjectPreviousLink;
+        object = Read<uintptr_t>(object + kObjectNext);
+    }
+    return false;
+}
+
+bool FindLocalPlayer(uintptr_t manager, uint64_t guid, float xyz[3])
+{
+    __try
+    {
+        return FindLocalPlayerUnsafe(manager, guid, xyz);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return false;
+    }
+}
 }
 
 float WaterContactDepth(const WaterContact& contact)
@@ -449,6 +508,47 @@ bool CaptureGroundMistMovers(const float centre[2], float range, GroundMistMover
     for (int i = 0; i < gathered.count; ++i)
         out[i] = gathered.movers[i];
     count = gathered.count;
+    return true;
+}
+
+bool LocalPlayerGuidSupported()
+{
+    static int cached = -1;
+    if (cached >= 0)
+        return cached == 1;
+    if (!WaterContactsSupported())
+    {
+        cached = 0;
+        return false;
+    }
+    const unsigned char bytes[] = {0x55, 0x8B, 0xEC, 0xA1, 0xA8, 0x07, 0xBD, 0x00,
+                                   0x8B, 0x0D, 0xAC, 0x07, 0xBD, 0x00};
+    if (std::memcmp(reinterpret_cast<const void*>(kLocalPlayerGuidLoad), bytes, sizeof(bytes)) != 0)
+    {
+        VF_LOG_ERROR("local player: guid load at 0x00418D50 differs from the 12340 client; ground mist keeps "
+                     "the camera look-at");
+        cached = 0;
+        return false;
+    }
+    cached = 1;
+    return true;
+}
+
+bool CaptureLocalPlayerPosition(float xyz[3])
+{
+    if (!xyz || !LocalPlayerGuidSupported())
+        return false;
+    uint64_t guid = 0;
+    if (!ReadLocalGuid(guid) || guid == 0)
+        return false;
+    uintptr_t manager = 0;
+    if (!ReadObjectManager(manager) || !manager)
+        return false;
+    if (!FindLocalPlayer(manager, guid, xyz))
+        return false;
+    uintptr_t after = 0;
+    if (!ReadObjectManager(after) || after != manager)
+        return false;
     return true;
 }
 }
