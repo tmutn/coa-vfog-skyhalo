@@ -1062,25 +1062,23 @@ void Renderer::DrawGroundMist(IDirect3DDevice9* dev, IDirect3DTexture9* depthTex
 
     float body[3] = {};
     const bool haveBody = engine::CaptureLocalPlayerPosition(body);
-    float centreX = haveBody ? body[0] : in.camTarget[0];
-    float centreY = haveBody ? body[1] : in.camTarget[1];
-    float centreZ = haveBody ? body[2] : in.camTarget[2];
-    if (!haveBody)
+    float centreX = in.camPos[0];
+    float centreY = in.camPos[1];
+    float centreZ = in.camPos[2];
+    bool playerValid = false;
+    if (haveBody)
     {
-        const float tdx = in.camTarget[0] - in.camPos[0];
-        const float tdy = in.camTarget[1] - in.camPos[1];
-        const bool targetNear = std::isfinite(in.camTarget[0]) && std::isfinite(in.camTarget[1]) &&
-                                tdx * tdx + tdy * tdy <= kGroundMistAnchorReach * kGroundMistAnchorReach;
-        if (!targetNear)
+        const float adx = body[0] - in.camPos[0];
+        const float ady = body[1] - in.camPos[1];
+        playerValid = std::isfinite(body[0]) && std::isfinite(body[1]) &&
+                      adx * adx + ady * ady <= kGroundMistAnchorReach * kGroundMistAnchorReach;
+        if (playerValid)
         {
-            centreX = in.camPos[0];
-            centreY = in.camPos[1];
+            centreX = body[0];
+            centreY = body[1];
+            centreZ = body[2];
         }
     }
-    const float adx = centreX - in.camPos[0];
-    const float ady = centreY - in.camPos[1];
-    const bool playerValid = std::isfinite(centreX) && std::isfinite(centreY) &&
-                             adx * adx + ady * ady <= kGroundMistAnchorReach * kGroundMistAnchorReach;
     float dt = 0.0f;
     if (m_prevTicks != 0)
         dt = static_cast<float>(TickSeconds(now) - TickSeconds(m_prevTicks));

@@ -14,8 +14,10 @@ namespace
 constexpr uintptr_t kClientImageBase = 0x00400000;
 constexpr uint32_t kClientTimestamp = 0x4C2452FE;
 constexpr uintptr_t kClientConnection = 0x00C79CE0;
-constexpr uintptr_t kLocalPlayerGuid = 0x00BD07A8;
-constexpr uintptr_t kLocalPlayerGuidLoad = 0x00518D50;
+constexpr uintptr_t kManagerLocalGuid = 0xC0;
+constexpr uintptr_t kManagerActivePlayer = 0xC8;
+constexpr uintptr_t kActivePlayerGuidLoad = 0x004D3790;
+constexpr uintptr_t kActivePlayerLoad = 0x004D37C0;
 constexpr uintptr_t kConnectionObjectManager = 0x2ED0;
 constexpr uintptr_t kObjectManagerSize = 0xD8;
 constexpr uintptr_t kManagerVisibleLinkOffset = 0xA4;
@@ -259,56 +261,32 @@ bool ValidCentre(const float centre[3])
     return true;
 }
 
-bool ReadLocalGuid(uint64_t& guid)
+bool ReadActivePlayerUnsafe(uintptr_t manager, float xyz[3])
 {
-    __try
-    {
-        guid = Read<uint64_t>(kLocalPlayerGuid);
-        return true;
-    }
-    __except (EXCEPTION_EXECUTE_HANDLER)
-    {
-        return false;
-    }
-}
-
-bool FindLocalPlayerUnsafe(uintptr_t manager, uint64_t guid, float xyz[3])
-{
-    if (!guid || !ValidPointer(manager, kObjectManagerSize) ||
+    if (!ValidPointer(manager, kObjectManagerSize) ||
         Read<uint32_t>(manager + kManagerVisibleLinkOffset) != kVisibleListLinkOffset)
         return false;
-    uintptr_t previousLink = manager + kManagerVisibleHead;
-    uintptr_t object = Read<uintptr_t>(manager + kManagerVisibleFirst);
-    for (uint32_t visited = 0; object && !(object & kListEndMarker); ++visited)
-    {
-        if (visited == kMaxVisibleObjects)
-            return false;
-        if (!ValidPointer(object, kObjectNext + sizeof(uintptr_t)) ||
-            Read<uintptr_t>(object + kObjectPreviousLink) != previousLink)
-            return false;
-        if (IsUnit(object) && Read<uint64_t>(object + kObjectGuid) == guid)
-        {
-            const bool onTransport = Read<uint64_t>(object + kUnitTransportGuid) != 0;
-            const uintptr_t entity = Read<uintptr_t>(object + kObjectWorldEntity);
-            if (onTransport && !ValidPointer(entity, kEntitySize))
-                return false;
-            const uintptr_t position = onTransport ? entity + kEntityWorldPosition : object + kUnitPosition;
-            std::memcpy(xyz, reinterpret_cast<const void*>(position), sizeof(float) * 3);
-            return FiniteWithin(xyz[0], -kMaxWorldCoordinate, kMaxWorldCoordinate) &&
-                   FiniteWithin(xyz[1], -kMaxWorldCoordinate, kMaxWorldCoordinate) &&
-                   FiniteWithin(xyz[2], -kMaxWorldCoordinate, kMaxWorldCoordinate);
-        }
-        previousLink = object + kObjectPreviousLink;
-        object = Read<uintptr_t>(object + kObjectNext);
-    }
-    return false;
+    const uint64_t guid = Read<uint64_t>(manager + kManagerLocalGuid);
+    const uintptr_t object = Read<uintptr_t>(manager + kManagerActivePlayer);
+    if (!guid || !IsUnit(object) || Read<uint64_t>(object + kObjectGuid) != guid)
+        return false;
+    const bool onTransport = Read<uint64_t>(object + kUnitTransportGuid) != 0;
+    const uintptr_t entity = Read<uintptr_t>(object + kObjectWorldEntity);
+    if (onTransport && !ValidPointer(entity, kEntitySize))
+        return false;
+    const uintptr_t position = onTransport ? entity + kEntityWorldPosition : object + kUnitPosition;
+    std::memcpy(xyz, reinterpret_cast<const void*>(position), sizeof(float) * 3);
+    const uintptr_t still = Read<uintptr_t>(manager + kManagerActivePlayer);
+    return still == object && FiniteWithin(xyz[0], -kMaxWorldCoordinate, kMaxWorldCoordinate) &&
+           FiniteWithin(xyz[1], -kMaxWorldCoordinate, kMaxWorldCoordinate) &&
+           FiniteWithin(xyz[2], -kMaxWorldCoordinate, kMaxWorldCoordinate);
 }
 
-bool FindLocalPlayer(uintptr_t manager, uint64_t guid, float xyz[3])
+bool ReadActivePlayer(uintptr_t manager, float xyz[3])
 {
     __try
     {
-        return FindLocalPlayerUnsafe(manager, guid, xyz);
+        return ReadActivePlayerUnsafe(manager, xyz);
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {
@@ -511,7 +489,7 @@ bool CaptureGroundMistMovers(const float centre[2], float range, GroundMistMover
     return true;
 }
 
-bool LocalPlayerGuidSupported()
+bool ActivePlayerSupported()
 {
     static int cached = -1;
     if (cached >= 0)
@@ -521,12 +499,21 @@ bool LocalPlayerGuidSupported()
         cached = 0;
         return false;
     }
-    const unsigned char bytes[] = {0x55, 0x8B, 0xEC, 0xA1, 0xA8, 0x07, 0xBD, 0x00,
-                                   0x8B, 0x0D, 0xAC, 0x07, 0xBD, 0x00};
-    if (std::memcmp(reinterpret_cast<const void*>(kLocalPlayerGuidLoad), bytes, sizeof(bytes)) != 0)
+    const unsigned char guidLoad[] = {
+        0x64, 0x8B, 0x0D, 0x2C, 0x00, 0x00, 0x00, 0xA1, 0xBC, 0x39, 0xD4, 0x00, 0x8B, 0x14, 0x81, 0x8B, 0x8A, 0x08,
+        0x00, 0x00, 0x00, 0x85, 0xC9, 0x75, 0x05, 0x33, 0xC0, 0x33, 0xD2, 0xC3, 0x8B, 0x81, 0xC0, 0x00, 0x00, 0x00,
+        0x8B, 0x91, 0xC4, 0x00, 0x00, 0x00, 0xC3};
+    const unsigned char objectLoad[] = {
+        0xA1, 0xBC, 0x39, 0xD4, 0x00, 0x64, 0x8B, 0x0D, 0x2C, 0x00, 0x00, 0x00, 0x8B, 0x14, 0x81, 0x8B, 0x82, 0x08,
+        0x00, 0x00, 0x00, 0x8B, 0x80, 0xC8, 0x00, 0x00, 0x00, 0xC3};
+    const bool guidMatches =
+        std::memcmp(reinterpret_cast<const void*>(kActivePlayerGuidLoad), guidLoad, sizeof(guidLoad)) == 0;
+    const bool objectMatches =
+        std::memcmp(reinterpret_cast<const void*>(kActivePlayerLoad), objectLoad, sizeof(objectLoad)) == 0;
+    if (!guidMatches || !objectMatches)
     {
-        VF_LOG_ERROR("local player: guid load at 0x00518D50 differs from the 12340 client; ground mist keeps "
-                     "the camera look-at");
+        VF_LOG_ERROR("local player: active player at object manager +0xC8 differs from the 12340 client; the "
+                     "sheet does not carve a disc for a missing body");
         cached = 0;
         return false;
     }
@@ -536,15 +523,12 @@ bool LocalPlayerGuidSupported()
 
 bool CaptureLocalPlayerPosition(float xyz[3])
 {
-    if (!xyz || !LocalPlayerGuidSupported())
-        return false;
-    uint64_t guid = 0;
-    if (!ReadLocalGuid(guid) || guid == 0)
+    if (!xyz || !ActivePlayerSupported())
         return false;
     uintptr_t manager = 0;
     if (!ReadObjectManager(manager) || !manager)
         return false;
-    if (!FindLocalPlayer(manager, guid, xyz))
+    if (!ReadActivePlayer(manager, xyz))
         return false;
     uintptr_t after = 0;
     if (!ReadObjectManager(after) || after != manager)
