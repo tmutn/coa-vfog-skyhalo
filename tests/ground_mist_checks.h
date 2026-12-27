@@ -34,8 +34,9 @@ void StepPlayer(GroundMistField& field, float x, float y, int steps)
 
 void CheckGroundMist(const std::wstring& outDir, const std::wstring& shippedIni)
 {
-    float kept[3] = {1.0f, 2.0f, 3.0f};
-    Check(!engine::CaptureLocalPlayerPosition(kept) && kept[0] == 1.0f && kept[1] == 2.0f && kept[2] == 3.0f,
+    float playerOut[3] = {1.0f, 2.0f, 3.0f};
+    Check(!engine::CaptureLocalPlayerPosition(playerOut) && playerOut[0] == 1.0f && playerOut[1] == 2.0f &&
+              playerOut[2] == 3.0f,
           "the local player read stays off outside the 12340 client and leaves its output alone");
     Check(GroundMistZone(0, -9477.0f, 53.0f), "Goldshire is inside the Elwynn ground-mist zone");
     Check(!GroundMistZone(0, -9276.0f, -2206.0f), "Lakeshire is outside every ground-mist zone");
