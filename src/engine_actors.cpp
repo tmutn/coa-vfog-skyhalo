@@ -15,7 +15,7 @@ constexpr uintptr_t kClientImageBase = 0x00400000;
 constexpr uint32_t kClientTimestamp = 0x4C2452FE;
 constexpr uintptr_t kClientConnection = 0x00C79CE0;
 constexpr uintptr_t kLocalPlayerGuid = 0x00BD07A8;
-constexpr uintptr_t kLocalPlayerGuidLoad = 0x00418D50;
+constexpr uintptr_t kLocalPlayerGuidLoad = 0x00518D50;
 constexpr uintptr_t kConnectionObjectManager = 0x2ED0;
 constexpr uintptr_t kObjectManagerSize = 0xD8;
 constexpr uintptr_t kManagerVisibleLinkOffset = 0xA4;
@@ -525,7 +525,7 @@ bool LocalPlayerGuidSupported()
                                    0x8B, 0x0D, 0xAC, 0x07, 0xBD, 0x00};
     if (std::memcmp(reinterpret_cast<const void*>(kLocalPlayerGuidLoad), bytes, sizeof(bytes)) != 0)
     {
-        VF_LOG_ERROR("local player: guid load at 0x00418D50 differs from the 12340 client; ground mist keeps "
+        VF_LOG_ERROR("local player: guid load at 0x00518D50 differs from the 12340 client; ground mist keeps "
                      "the camera look-at");
         cached = 0;
         return false;

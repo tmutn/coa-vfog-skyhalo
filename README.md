@@ -204,8 +204,8 @@ then stopped clears one wider disc on that frame, the radius plus a little more 
 scale it. Walking downhill does not. The camera is never a mover. The client exposes no reliable attack or swing
 offset, so a sword swing is approximated by speed. Other units use the same object-manager reads as the water
 wakes (`object + 0x798`, or the transport entity at `entity + 0x6C`). The player's disc and landing use that
-read on the local player, so the hole stays on the feet while the camera orbits. The camera look-at is used
-only when that read is missing.
+read on the local player. The guarded load is `0x00518D50`. The stored look-at is about one yard in front of
+the camera, so a missing read parks the disc there instead of on the feet.
 
 A fixed drift, two sines in world X and Y, varies the thickness and does not retint the colour. There is no
 slider for it. The same local-light texture that lights the volumetric fog lights this layer, with a short
@@ -361,6 +361,7 @@ Gx is the graphics device `[0xC5DF88]`.
 | Liquid settings bank: count, entries | `0xD43B18`, `0xD43B1C` |
 | `LiquidType` rows: maximum id, minimum id, row pointers | `0xAD4070`, `0xAD4074`, `0xAD4084` |
 | Object manager, visible list: link offset, first object | `[[0xC79CE0] + 0x2ED0]`, `+0xA4`, `+0xAC` |
+| Local player GUID, guarded load | `0x00BD07A8`, `0x00518D50` |
 | Object: descriptors (type mask `+8`), GUID, list link, world entity | `+0x08`, `+0x30`, `+0x38`, `+0xB8` |
 | Unit: movement block (pointer, embedded block), transport GUID, raw position | `+0xD8`, `+0x788`, `+0x790`, `+0x798` |
 | Unit movement flags (swimming), collision radius and height | `+0x7CC`, `+0x850`, `+0x854` |
