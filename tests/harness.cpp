@@ -1792,6 +1792,7 @@ void CheckSettingsWindowKeepsItsSize(Harness& h, const PanelRect& expected, cons
 #include "ground_mist_checks.h"
 #include "ground_tint_checks.h"
 #include "client_lights_checks.h"
+#include "world_clock_checks.h"
 #include "noise_variation_checks.h"
 #include "classic_phase_checks.h"
 #include "march_layer_checks.h"
@@ -1899,6 +1900,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     CheckMapLights(outDir, FullPath(iniPath));
     CheckGroundMist(outDir, FullPath(iniPath));
     CheckGroundTint(outDir, FullPath(iniPath));
+    CheckWorldClock();
     CheckDuskwoodClientLights(outDir, FullPath(iniPath));
 
     if (cpuOnly)

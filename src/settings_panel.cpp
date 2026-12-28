@@ -17,7 +17,7 @@ constexpr float kMinPanelHeightInLines = 16.0f;
 constexpr float kPanelMarginInLines = 2.0f;
 constexpr float kLabelWidthInLines = 11.0f;
 constexpr float kLabelShareOfWidth = 0.45f;
-constexpr float kFirstFooterLines = 4.0f;
+constexpr float kFirstFooterLines = 9.0f;
 constexpr float kNoTextWrap = -1.0f;
 constexpr size_t kStatusTextSize = 512;
 const ImVec4 kDrawnColour = {0.45f, 0.85f, 0.45f, 1.0f};
@@ -140,6 +140,46 @@ void DrawWaterStatus(const WaterFrameStatus& status)
         StatusLine(kSkippedColour, "Water: Not drawing (%s)", named ? status.reason : "no reason given");
 }
 
+const char* const kSkyBandNames[kClockSkyBands] = {"Sky top",    "Sky middle", "Sky band 1",
+                                                   "Sky band 2", "Sky smog",   "Sky fog"};
+
+ImVec4 SkyChip(uint32_t argb)
+{
+    return ImVec4{((argb >> 16) & 0xFF) / 255.0f, ((argb >> 8) & 0xFF) / 255.0f, (argb & 0xFF) / 255.0f, 1.0f};
+}
+
+void DrawSkyBands(const WorldClockStatus& status)
+{
+    if (!status.valid)
+    {
+        StatusLine(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), "Sky: waiting");
+        return;
+    }
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(kDrawnColour, "Sky:");
+    const ImVec2 size(ImGui::GetFrameHeight(), ImGui::GetFrameHeight());
+    const ImGuiColorEditFlags flags = ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoDragDrop;
+    for (int band = 0; band < kClockSkyBands; ++band)
+    {
+        ImGui::SameLine();
+        char id[16];
+        std::snprintf(id, sizeof id, "##sky%d", band);
+        ImGui::ColorButton(id, SkyChip(status.sky[band]), flags, size);
+        ImGui::SetItemTooltip("%s", kSkyBandNames[band]);
+    }
+}
+
+void DrawWorldClock(const WorldClockStatus& status)
+{
+    WorldClockText text;
+    FormatWorldClock(status, text);
+    const ImVec4 colour = status.valid ? kDrawnColour : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+    StatusLine(colour, "%s", text.time);
+    StatusLine(colour, "%s", text.storm);
+    DrawSkyBands(status);
+    StatusLine(colour, "%s", text.interior);
+}
+
 void DrawMultisamplingStatus(const MultisamplingStatus& status)
 {
     if (status.method && *status.method)
@@ -254,6 +294,10 @@ bool DrawLight(Config& c)
     changed |= SliderInt("Radius seats", c.proximityLights, 0, 8,
                          "How many of the eight around-you seats are filled. 0 leaves that set empty. The twenty-four "
                          "view seats stay.");
+    changed |= Toggle("Dim around-you lamps", c.shellClientDim,
+                      "On turns the client colour of an around-you lamp down to a quarter. The floor wedge and anyone "
+                      "standing in it catch less of that lamp. A lamp that is only in the view seats stays full. The "
+                      "light grid is unchanged. Off leaves the current colour.");
     changed |= Slider("Ground tint", c.groundTint, 0.0f, 2.0f, "%.2f",
                       "Multiplies the scene by a light grid around you. 0 leaves surfaces as the client drew them. "
                       "Each cell sums nearby lamp colours, wide and nearly flat, and stops at the ceiling. Cobbles, "
@@ -458,18 +502,19 @@ bool SettingsPanel::DrawSettings(Config& edited, const FogFrameStatus& fogStatus
 }
 
 void SettingsPanel::DrawFooter(ConfigStore& store, const WaterFrameStatus& waterStatus,
-                               const MultisamplingStatus& multisampling)
+                               const MultisamplingStatus& multisampling, const WorldClockStatus& clock)
 {
     const float top = ImGui::GetCursorPosY();
     ImGui::Separator();
     DrawWaterStatus(waterStatus);
+    DrawWorldClock(clock);
     DrawMultisamplingStatus(multisampling);
     DrawSaveRow(store);
     m_footerHeight = ImGui::GetCursorPosY() - top;
 }
 
 void SettingsPanel::Draw(ConfigStore& store, const FogFrameStatus& fogStatus, const WaterFrameStatus& waterStatus,
-                         const MultisamplingStatus& multisampling, bool& open)
+                         const MultisamplingStatus& multisampling, const WorldClockStatus& clock, bool& open)
 {
     PlaceWindow();
     const bool expanded =
@@ -486,7 +531,7 @@ void SettingsPanel::Draw(ConfigStore& store, const FogFrameStatus& fogStatus, co
         store.Apply(edited);
     if (!ImGui::IsAnyItemActive())
         store.LogSettledEdits();
-    DrawFooter(store, waterStatus, multisampling);
+    DrawFooter(store, waterStatus, multisampling, clock);
     ImGui::PopTextWrapPos();
     ImGui::End();
 }

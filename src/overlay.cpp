@@ -5,6 +5,7 @@
 #include "hooks.h"
 #include "log.h"
 #include "settings_panel.h"
+#include "world_clock.h"
 
 #include "imgui.h"
 #include "imgui_impl_dx9.h"
@@ -436,7 +437,7 @@ void BuildPanelFrame(const D3DSURFACE_DESC& backBuffer)
     }
     bool open = true;
     g_overlay.panel.Draw(GlobalConfig(), LastFogFrameStatus(), LastWaterFrameStatus(), CurrentMultisamplingStatus(),
-                         open);
+                         LastWorldClock(), open);
     ImGui::Render();
     if (!open)
         SetVisible(false);

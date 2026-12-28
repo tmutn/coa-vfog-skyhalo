@@ -39,7 +39,10 @@ wave spectra and foam textures.
   `MapLightIntensity` (1, range 0..4) scales the fog of every file lamp. The client's own lights skip it.
   `TorchedFileReach` (1, range 0.25..2) sets every file fog ball: 1 is 20 yards and 2 is about twice
   that. A shorter reach can drop lamps from the around-you seats and the view, so the four lights on a
-  character can change. The stored radius still sizes the light grid. The intensities do not. The lamps are
+  character can change. The stored radius still sizes the light grid. The intensities do not.
+  `ShellClientDim` (off by default) turns the client colour of an around-you lamp down to a quarter.
+  The floor wedge and anyone standing in that light catch less of it. A lamp only in the view seats
+  stays full. The light grid does not use this. The lamps are
   unlinked on a map change before the client frees the list. Cobbles
   and building walls stay on their baked colour and on the grid. A seated light is still a sphere: walls do
   not block it. The file holds authored M2 point lights plus one light for each placed lamp, lantern, torch,
@@ -584,7 +587,10 @@ settings changed in the window back to `CoAVolFog.ini`, keeping the comments and
 changed in the window keep what the file holds. **Revert** reloads the file, and a hand edit of the file also
 replaces unsaved changes. The window shows whether the fog drew in the last frame, or why it did not.
 It also shows whether the game's multisampling is kept, or why it is off (`Multisampling` applies later, see
-Settings). It can be moved and resized, and keeps its place and size for the session.
+Settings). While it is open it shows the day or night and how far that half has run, or Static when the
+clock is stopped or the light is fixed. It shows the storm weight, the six sky colours, and whether the
+camera is inside, with the building group when one is known. It can be moved and resized, and keeps its
+place and size for the session.
 
 While the window is open, clicks and the wheel go to it only while the cursor is over it or a drag started on
 it, and keys only while one of its text fields is active (Ctrl+click on a slider). The hotkey never reaches the
@@ -767,6 +773,7 @@ describe every key. In the game, `Ctrl+F7` opens the same settings in a window (
 | `FileLightEqualize` | 1.52 | Colour scale on marked file lamps, on the projected light and on that lamp's fog, 0..8. 1.52 lifts the median stored glow colour to the median authored colour. Unmarked fog skips it. An absent key is 1.52 |
 | `TorchedFileReach` | 1 | Fog ball of every file lamp, 0.25..2. 1 is 20 yards. 2 is about twice that. A shorter reach can drop lamps from the around-you seats and the view, so the four lights on a character can change. The light grid does not use this. An absent key is 1 |
 | `ProximityLights` | 8 | How many of the eight around-you seats are filled, 0..8. 0 leaves that set empty. The twenty-four view seats stay. An absent key is 8 |
+| `ShellClientDim` | 0 | Turns the client colour of an around-you lamp down to a quarter. The floor wedge and anyone in that light catch less of it. A view-seat lamp stays full. The light grid does not use this. An absent key stays off |
 | `GroundTint` | 0 | Multiplies the scene by the light grid, 0..2. 0 leaves surfaces alone. Characters and creatures already in the scene are brightened too |
 | `GroundCell` | 8 | Grid cell size in yards, 4..16. The grid is 64 cells across. Larger cells are softer. A 4 yard cell reaches 124 yards and an 8 yard cell reaches 240 |
 | `GroundPool` | 1 | Pool radius as a fraction of each lamp's reach, 0.25..2 |

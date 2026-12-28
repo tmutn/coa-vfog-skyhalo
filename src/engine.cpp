@@ -835,6 +835,35 @@ bool ReadClassicLightInputs(ClassicLightInputs& out)
     }
 }
 
+bool ReadDayWindow(float& start, float& end)
+{
+    __try
+    {
+        start = Read<float>(kSunDayStart);
+        end = Read<float>(kSunDayEnd);
+        return std::isfinite(start) && std::isfinite(end);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return false;
+    }
+}
+
+bool ReadSkyColours(uint32_t* out, int count)
+{
+    if (out == nullptr || count < kSkyColorCount)
+        return false;
+    __try
+    {
+        ReadColors(kLightSkyColors, out, kSkyColorCount);
+        return true;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return false;
+    }
+}
+
 StockFog ReadStockFog()
 {
     StockFog fog;

@@ -44,6 +44,7 @@ struct Config
     bool localLights = true;
     bool mapLights = false;
     bool torchedFileLights = true;
+    bool shellClientDim = false;
     float torchedFileIntensity = 1.0f;
     float mapLightIntensity = 1.0f;
     float fileLightEqualize = 1.52f;

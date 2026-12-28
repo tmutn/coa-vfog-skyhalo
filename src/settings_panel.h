@@ -3,6 +3,7 @@
 #include "config.h"
 #include "hooks.h"
 #include "msaa_depth.h"
+#include "world_clock.h"
 
 #include <string>
 
@@ -17,14 +18,15 @@ class SettingsPanel
 {
 public:
     void Draw(ConfigStore& store, const FogFrameStatus& fogStatus, const WaterFrameStatus& waterStatus,
-              const MultisamplingStatus& multisampling, bool& open);
+              const MultisamplingStatus& multisampling, const WorldClockStatus& clock, bool& open);
     const PanelPlacement& Placement() const { return m_placement; }
 
 private:
     void PlaceWindow();
     void RememberPlacement();
     bool DrawSettings(Config& edited, const FogFrameStatus& fogStatus);
-    void DrawFooter(ConfigStore& store, const WaterFrameStatus& waterStatus, const MultisamplingStatus& multisampling);
+    void DrawFooter(ConfigStore& store, const WaterFrameStatus& waterStatus, const MultisamplingStatus& multisampling,
+                    const WorldClockStatus& clock);
     void DrawSaveRow(ConfigStore& store);
 
     bool m_saveFailed = false;

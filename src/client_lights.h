@@ -5,6 +5,7 @@
 #include <cstdint>
 
 constexpr uint32_t kTorchedLinkCap = 48;
+constexpr float kShellClientDim = 0.25f;
 static_assert(kProximityMapLights + kViewMapLights <= kTorchedLinkCap, "marked fog seats fit in the link list");
 
 constexpr uintptr_t kClientLightRegister = 0x00834C70;
@@ -26,6 +27,8 @@ float ClientNodeFogCutoff();
 
 void TorchedFileShading(const float sourceColor[3], const float sourceAttenuation[3], float intensity, float reach,
                         float color[3], float attenuation[3]);
+float ShellClientIntensity(float markedScale, bool shellSeat, bool dim);
+bool FileFogShellSeat(const MapLightHold& hold, uint32_t index);
 
 void SetClientLightClaims(const uint8_t* claimed, uint32_t count);
 bool ClientLightClaimed(uint32_t index);

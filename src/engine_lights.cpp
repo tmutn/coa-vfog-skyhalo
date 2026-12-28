@@ -249,6 +249,7 @@ LocalLightCapture CapturePointLightsUnsafe(uintptr_t sceneSlot, const float came
 
 bool CaptureInteriorUnsafe(LocalLightInputs& out)
 {
+    out.wmoGroupCount = 0;
     const uintptr_t instance = Read<uintptr_t>(kCameraWmoInstance);
     const uint32_t count = Read<uint32_t>(kCameraWmoGroupCount);
     if (!instance || !count)
@@ -273,7 +274,14 @@ bool CaptureInteriorUnsafe(LocalLightInputs& out)
             return false;
         if ((Read<uint32_t>(group + kWmoGroupLoaded) & 1) &&
             !(Read<uint32_t>(group + kWmoGroupFlags) & kWmoExteriorFogFlags))
+        {
             out.cameraInterior = true;
+            bool seen = false;
+            for (uint32_t n = 0; n < out.wmoGroupCount; ++n)
+                seen = seen || out.wmoGroup[n] == groupId;
+            if (!seen && out.wmoGroupCount < kNotedWmoGroups)
+                out.wmoGroup[out.wmoGroupCount++] = groupId;
+        }
     }
     const float weight = Read<float>(kCameraInteriorFogBlend);
     if (out.cameraInterior && std::isfinite(weight))

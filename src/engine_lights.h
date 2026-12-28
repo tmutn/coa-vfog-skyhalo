@@ -12,6 +12,7 @@ constexpr float kFarFogLodYards = 80.0f;
 constexpr float kFileLiveYieldYards = 2.0f;
 constexpr uint32_t kFileViewNearSeats = 16;
 constexpr uint32_t kFileViewFarSeats = 8;
+constexpr uint32_t kNotedWmoGroups = 4;
 static_assert(kMaxLocalPointLights * 3 <= kLocalLightTextureWidth,
               "each selected point light occupies three texels");
 static_assert(kFileViewNearSeats + kFileViewFarSeats == kViewMapLights, "view seats split near and far");
@@ -61,6 +62,8 @@ struct LocalLightInputs
     uint32_t mapRecordCount = 0;
     float interiorBlend = 0.0f;
     bool cameraInterior = false;
+    uint32_t wmoGroupCount = 0;
+    uint32_t wmoGroup[kNotedWmoGroups] = {};
     LocalLightCapture capture = LocalLightCapture::Captured;
 };
 

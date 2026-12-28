@@ -13,6 +13,7 @@
 #include "water_classify.h"
 #include "water_renderer.h"
 #include "status_log.h"
+#include "world_clock.h"
 
 #include <windows.h>
 
@@ -538,10 +539,32 @@ struct WorldFogInputs
 
 MapLightHold g_mapLightHold;
 
+void NoteFrameClock(const FrameInputs& in)
+{
+    float dayStart = 0.0f;
+    float dayEnd = 0.0f;
+    uint32_t sky[kSkyColorCount] = {};
+    if (!engine::ReadDayWindow(dayStart, dayEnd) || !engine::ReadSkyColours(sky, kSkyColorCount))
+        return;
+    CycleSample sample;
+    sample.milliseconds = GetTickCount();
+    sample.fraction = in.dayFraction;
+    sample.dayStart = dayStart;
+    sample.dayEnd = dayEnd;
+    sample.ambient = in.ambientColor;
+    sample.direct = in.directColor;
+    sample.sun = in.sunColor;
+    sample.interior = in.localLights.cameraInterior;
+    NoteWorldClock(sample, in.lightParams.stormBlend, sky, in.localLights.interiorBlend, in.localLights.wmoGroup,
+                   in.localLights.wmoGroupCount);
+}
+
 WorldFogInputs ReadWorldFogInputs(const Config& cfg)
 {
     WorldFogInputs world = {};
     world.valid = g_worldClient->frameInputs(world.in, cfg.localLights, LocalLightUpload(cfg));
+    if (world.valid)
+        NoteFrameClock(world.in);
     if (world.valid)
         SelectSharedPointLights(world.in, cfg.localLights, cfg.mapLights, GlobalMapLights(), MapLightUpload(cfg),
                                 g_mapLightHold, cfg.proximityLights, cfg.fileLightEqualize, cfg.torchedFileReach,
