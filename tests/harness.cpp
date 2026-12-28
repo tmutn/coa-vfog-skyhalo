@@ -12,6 +12,7 @@
 #include "ground_mist.h"
 #include "ground_tint.h"
 #include "client_lights.h"
+#include "world_clock.h"
 #include "msaa_depth.h"
 #include "noise_volume.h"
 #include "water_contacts.h"
