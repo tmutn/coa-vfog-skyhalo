@@ -556,18 +556,18 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     GlobalConfig().Override(dimOn);
     MapLight markedLamp = DuskLamp(0, 0.0f, 0.0f, 4.0f, false);
     markedLamp.torch = true;
-    MapLightSet markedSet;
-    markedSet.lights.push_back(markedLamp);
+    MapLightSet dimFogSet;
+    dimFogSet.lights.push_back(markedLamp);
     ResetFileSeatIndex();
     FrameInputs dimFog = DuskView(0);
     MapLightHold dimFogHold;
-    SelectSharedPointLights(dimFog, true, true, markedSet, {}, dimFogHold, 8, 1.52f, 1.0f, 1.0f);
+    SelectSharedPointLights(dimFog, true, true, dimFogSet, {}, dimFogHold, 8, 1.52f, 1.0f, 1.0f);
     dimOn.shellClientDim = false;
     GlobalConfig().Override(dimOn);
     ResetFileSeatIndex();
     FrameInputs fullFog = DuskView(0);
     MapLightHold fullFogHold;
-    SelectSharedPointLights(fullFog, true, true, markedSet, {}, fullFogHold, 8, 1.52f, 1.0f, 1.0f);
+    SelectSharedPointLights(fullFog, true, true, dimFogSet, {}, fullFogHold, 8, 1.52f, 1.0f, 1.0f);
     GlobalConfig().Override(dimSaved);
     const float dimColour =
         dimFog.localLights.pointLightCount > 0 ? dimFog.localLights.pointLights[0].uploadedColor[0] : 0.0f;
