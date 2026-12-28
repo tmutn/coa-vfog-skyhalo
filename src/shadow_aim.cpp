@@ -3,6 +3,21 @@
 #include <cmath>
 #include <cstring>
 
+constexpr float kShadowAimLowBandSin = 0.17364818f;
+constexpr float kShadowAimSteepenScale = 5.0f;
+constexpr float kShadowAimSteepenCap = -1.2f;
+
+static void SteepenShadowAim(float ray[3])
+{
+    ray[2] *= kShadowAimSteepenScale;
+    if (ray[2] < kShadowAimSteepenCap)
+        ray[2] = kShadowAimSteepenCap;
+    const float length = std::sqrt(ray[0] * ray[0] + ray[1] * ray[1] + ray[2] * ray[2]);
+    ray[0] /= length;
+    ray[1] /= length;
+    ray[2] /= length;
+}
+
 bool ShadowAimDirection(const float client[3], const float toLight[3], bool enabled, float out[3])
 {
     if (out == nullptr)
@@ -24,6 +39,15 @@ bool ShadowAimDirection(const float client[3], const float toLight[3], bool enab
             out[2] = 0.0f;
         }
         return false;
+    }
+    if (toLight[2] < kShadowAimLowBandSin * length)
+    {
+        float ray[3] = {-toLight[0] / length, -toLight[1] / length, -toLight[2] / length};
+        SteepenShadowAim(ray);
+        out[0] = ray[0];
+        out[1] = ray[1];
+        out[2] = ray[2];
+        return true;
     }
     out[0] = -toLight[0];
     out[1] = -toLight[1];

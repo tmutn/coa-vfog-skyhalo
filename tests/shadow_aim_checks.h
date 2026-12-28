@@ -46,4 +46,24 @@ void CheckShadowAim()
     const float length = std::sqrt(stored[0] * stored[0] + stored[1] * stored[1] + stored[2] * stored[2]);
     Check(CloseTo(length, 1.0f) && stored[0] != client[0],
           "the stored direction keeps unit length and differs from the client on the flipped axis");
+
+    float lowSun[3] = {0.9958844f, 0.0f, 0.0906326f};
+    Check(ShadowAimDirection(client, lowSun, true, stored) && CloseTo(stored[0], -0.9101983f) &&
+              CloseTo(stored[1], 0.0f) && CloseTo(stored[2], -0.4141727f),
+          "a 5.2 degree sun keeps the compass and steepens Z");
+
+    float harborSun[3] = {0.9897762f, 0.0f, 0.1426289f};
+    Check(ShadowAimDirection(client, harborSun, true, stored) && CloseTo(stored[0], -0.8113377f) &&
+              CloseTo(stored[1], 0.0f) && CloseTo(stored[2], -0.5845777f),
+          "an 8.2 degree sun keeps the compass and steepens Z");
+
+    float highSun[3] = {0.8660254f, 0.0f, 0.5f};
+    Check(ShadowAimDirection(client, highSun, true, stored) && stored[0] == -highSun[0] && stored[1] == 0.0f &&
+              stored[2] == -0.5f,
+          "a 30 degree sun stays the raw negated direction");
+
+    float belowHorizon[3] = {0.9958844f, 0.0f, -0.0906326f};
+    Check(ShadowAimDirection(client, belowHorizon, true, stored) && CloseTo(stored[0], -0.9101983f) &&
+              CloseTo(stored[1], 0.0f) && CloseTo(stored[2], 0.4141727f),
+          "a body 5.2 degrees below the horizon keeps the compass and steepens the upward ray");
 }

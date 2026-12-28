@@ -351,7 +351,7 @@ Gx is the graphics device `[0xC5DF88]`.
 | Zone fog distance (light float band 0) | `0xD38C1C` |
 | Light colours: ambient, direct, sun | `0xD38BD4`, `0xD38BD8`, `0xD38BF8` |
 | Visible sun / moon sprite, sky centre | `0xD38E28`, `0xD38E48`, `0xD38B18` (day window `[0xA41CA4, 0xA41CA0]`) |
-| Exterior shadow aim | `0x7BB628` calls `0x875C10`, which stores the direction at `0xD43180`. The sample camera `0x7BAC10` and the depth camera `0x7BBC50` look along `2000` times that direction. Yaw follows the stored direction. The world-frame light position only slides the pair. The DLL writes the opposite of the fog's sun or moon vector for that rebuild and leaves the light position alone |
+| Exterior shadow aim | `0x7BB628` calls `0x875C10`, which stores the direction at `0xD43180`. The sample camera `0x7BAC10` and the depth camera `0x7BBC50` look along `2000` times that direction. Yaw follows the stored direction. The world-frame light position only slides the pair. The DLL writes the opposite of the fog's sun or moon vector for that rebuild and leaves the light position alone. Under 10 degrees that compass stays and Z uses the client's steepen |
 | Camera in liquid | `0xCD8794` |
 | Storm weight (0..1) blending the clear and storm light params | `0xD38B88` |
 | Light params slot forced by the current screen effect (−1 = none) | `0xD38B58` |
@@ -773,7 +773,7 @@ describe every key. In the game, `Ctrl+F7` opens the same settings in a window (
 | `FileLightEqualize` | 1.52 | Colour scale on marked file lamps, on the projected light and on that lamp's fog, 0..8. 1.52 lifts the median stored glow colour to the median authored colour. Unmarked fog skips it. An absent key is 1.52 |
 | `TorchedFileReach` | 1 | Fog ball of every file lamp, 0.25..2. 1 is 20 yards. 2 is about twice that. A shorter reach can drop lamps from the around-you seats and the view, so the four lights on a character can change. The light grid does not use this. An absent key is 1 |
 | `ProximityLights` | 8 | How many of the eight around-you seats are filled, 0..8. 0 leaves that set empty. The twenty-four view seats stay. An absent key is 8 |
-| `ShadowAim` | 1 | Aims the exterior shadow maps with the sun inside the day window and the moon outside it, the same body the fog uses. Off keeps the client's aim, including its downward steepen. An absent key stays on |
+| `ShadowAim` | 1 | Aims the exterior shadow maps with the sun inside the day window and the moon outside it, the same body the fog uses. Under 10 degrees that compass stays and Z uses the client's steepen. Off keeps the client's aim, including its downward steepen. An absent key stays on |
 | `GroundTint` | 0 | Multiplies the scene by the light grid, 0..2. 0 leaves surfaces alone. Characters and creatures already in the scene are brightened too |
 | `GroundCell` | 8 | Grid cell size in yards, 4..16. The grid is 64 cells across. Larger cells are softer. A 4 yard cell reaches 124 yards and an 8 yard cell reaches 240 |
 | `GroundPool` | 1 | Pool radius as a fraction of each lamp's reach, 0.25..2 |
