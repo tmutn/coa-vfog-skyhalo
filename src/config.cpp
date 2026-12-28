@@ -80,7 +80,7 @@ const FloatSetting kFloatSettings[] = {
     {"GroundPool", &Config::groundPool, 0.25f, 2.0f},
     {"GroundFlat", &Config::groundFlat, 0.0f, 1.0f},
     {"GroundCeiling", &Config::groundCeiling, 0.0f, 1.5f},
-    {"GroundExtent", &Config::groundExtent, 40.0f, 120.0f},
+    {"GroundExtent", &Config::groundExtent, 40.0f, 240.0f},
     {"GroundHeight", &Config::groundHeight, 4.0f, 40.0f},
     {"InteriorDensity", &Config::interiorDensity, 0.0f, 1.0f},
     {"InteriorFarFog", &Config::interiorFarFog, 0.0f, 1.0f},

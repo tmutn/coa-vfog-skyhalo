@@ -8,7 +8,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
+#include <unordered_map>
 #include <vector>
 
 namespace
@@ -432,6 +434,105 @@ void LightGridOrigin(const float camera[3], float cell, float origin[3])
     for (int axis = 0; axis < 3; ++axis)
         origin[axis] = std::floor(camera[axis] / cell) * cell - span * 0.5f;
 }
+
+struct GroundTintBucketKey
+{
+    int32_t map = 0;
+    int32_t x = 0;
+    int32_t y = 0;
+    bool operator==(const GroundTintBucketKey& other) const
+    {
+        return map == other.map && x == other.x && y == other.y;
+    }
+};
+
+struct GroundTintBucketHash
+{
+    size_t operator()(const GroundTintBucketKey& key) const
+    {
+        size_t hash = static_cast<size_t>(static_cast<uint32_t>(key.map)) * 1315423911u;
+        hash ^= static_cast<size_t>(static_cast<uint32_t>(key.x)) * 2654435761u;
+        hash ^= static_cast<size_t>(static_cast<uint32_t>(key.y)) * 97531u;
+        return hash;
+    }
+};
+
+struct GroundTintIndex
+{
+    const MapLight* lights = nullptr;
+    uint32_t count = 0;
+    uint32_t generation = 0;
+    bool linear = false;
+    std::vector<float> radius;
+    std::unordered_map<GroundTintBucketKey, std::vector<uint32_t>, GroundTintBucketHash> buckets;
+};
+
+uint32_t g_groundTintGeneration = 1;
+GroundTintIndex g_groundTintIndex;
+
+void EnsureGroundTintIndex(const MapLight* lights, uint32_t count, bool linear)
+{
+    const bool sameSet = g_groundTintIndex.lights == lights && g_groundTintIndex.count == count &&
+                         g_groundTintIndex.generation == g_groundTintGeneration;
+    if (sameSet && g_groundTintIndex.linear == linear && g_groundTintIndex.radius.size() == count)
+        return;
+    if (!sameSet || g_groundTintIndex.radius.size() != count)
+    {
+        g_groundTintIndex.buckets.clear();
+        g_groundTintIndex.radius.assign(count, 0.0f);
+        if (lights != nullptr)
+        {
+            g_groundTintIndex.buckets.reserve(count / 4 + 1);
+            for (uint32_t index = 0; index < count; ++index)
+            {
+                const MapLight& light = lights[index];
+                if (!Finite3(light.position))
+                    continue;
+                const int bucketX = static_cast<int>(std::floor(light.position[0] / kGroundTintIndexCell));
+                const int bucketY = static_cast<int>(std::floor(light.position[1] / kGroundTintIndexCell));
+                GroundTintBucketKey key;
+                key.map = light.mapId;
+                key.x = bucketX;
+                key.y = bucketY;
+                g_groundTintIndex.buckets[key].push_back(index);
+            }
+        }
+        g_groundTintIndex.lights = lights;
+        g_groundTintIndex.count = count;
+        g_groundTintIndex.generation = g_groundTintGeneration;
+    }
+    const PointLightUpload reachUpload{linear, 1.0f, 0.0f};
+    if (lights != nullptr)
+    {
+        for (uint32_t index = 0; index < count; ++index)
+            g_groundTintIndex.radius[index] = MapLightRuntimeRadius(lights[index], reachUpload);
+    }
+    g_groundTintIndex.linear = linear;
+}
+}
+
+void NotifyMapLightsReleased()
+{
+    ++g_groundTintGeneration;
+}
+
+float GroundTintReach(float extent, float cell)
+{
+    const float slider = std::isfinite(extent) && extent > 0.0f ? extent : 0.0f;
+    if (!(cell > 0.0f) || !std::isfinite(cell))
+        return slider;
+    const float face = static_cast<float>(kLightGridReachCells) * cell;
+    return slider < face ? slider : face;
+}
+
+void GroundTintOrigin(const float camera[3], float cell, float origin[3])
+{
+    if (origin == nullptr)
+        return;
+    origin[0] = origin[1] = origin[2] = 0.0f;
+    if (!(cell > 0.0f) || !std::isfinite(cell) || !Finite3(camera))
+        return;
+    LightGridOrigin(camera, cell, origin);
 }
 
 int CollectLightGridSamples(LightGridSample* out, int capacity, const float camera[3], int mapId,
@@ -443,8 +544,7 @@ int CollectLightGridSamples(LightGridSample* out, int capacity, const float came
     const float gather = extent > 0.0f ? extent : 0.0f;
     const float gatherSq = gather * gather;
     std::vector<GridPick> picks;
-    uint32_t order = 0;
-    auto consider = [&](const float* position, const float* color, float radius) {
+    auto consider = [&](const float* position, const float* color, float radius, uint32_t pickOrder) {
         if (!(radius > 0.0f) || !std::isfinite(radius) || !Finite3(position) || !ColourContributes(color))
             return;
         const float dx = position[0] - camera[0];
@@ -455,7 +555,7 @@ int CollectLightGridSamples(LightGridSample* out, int capacity, const float came
             return;
         GridPick pick;
         pick.distanceSq = distanceSq;
-        pick.order = order++;
+        pick.order = pickOrder;
         std::memcpy(pick.sample.position, position, sizeof(pick.sample.position));
         pick.sample.radius = radius;
         pick.sample.color[0] = color[0] > 0.0f ? color[0] : 0.0f;
@@ -465,12 +565,29 @@ int CollectLightGridSamples(LightGridSample* out, int capacity, const float came
     };
     if (lights != nullptr)
     {
-        for (uint32_t index = 0; index < lightCount; ++index)
+        EnsureGroundTintIndex(lights, lightCount, upload.linear);
+        const float cell = kGroundTintIndexCell;
+        const int x0 = static_cast<int>(std::floor((camera[0] - gather) / cell));
+        const int x1 = static_cast<int>(std::floor((camera[0] + gather) / cell));
+        const int y0 = static_cast<int>(std::floor((camera[1] - gather) / cell));
+        const int y1 = static_cast<int>(std::floor((camera[1] + gather) / cell));
+        for (int bucketY = y0; bucketY <= y1; ++bucketY)
         {
-            const MapLight& light = lights[index];
-            if (light.mapId != mapId)
-                continue;
-            consider(light.position, light.color, MapLightRuntimeRadius(light, upload));
+            for (int bucketX = x0; bucketX <= x1; ++bucketX)
+            {
+                GroundTintBucketKey key;
+                key.map = mapId;
+                key.x = bucketX;
+                key.y = bucketY;
+                const auto found = g_groundTintIndex.buckets.find(key);
+                if (found == g_groundTintIndex.buckets.end())
+                    continue;
+                for (uint32_t index : found->second)
+                {
+                    const MapLight& light = lights[index];
+                    consider(light.position, light.color, g_groundTintIndex.radius[index], index);
+                }
+            }
         }
     }
     if (groundLive && live != nullptr)
@@ -482,7 +599,7 @@ int CollectLightGridSamples(LightGridSample* out, int capacity, const float came
                 continue;
             if (ClientLightNode(light.nativeId))
                 continue;
-            consider(light.position, light.color, light.cutoff);
+            consider(light.position, light.color, light.cutoff, lightCount + index);
         }
     }
     std::sort(picks.begin(), picks.end(), EarlierPick);

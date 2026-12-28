@@ -42,8 +42,14 @@ int SelectGroundTintLamps(GroundTintLamp* out, int capacity, const float camera[
 
 bool InstallGroundTintHooks();
 
-constexpr int kLightGridCells = 32;
-constexpr int kLightGridSampleCap = 512;
+constexpr int kLightGridCells = 64;
+constexpr int kLightGridSampleCap = 544;
+constexpr int kLightGridReachCells = kLightGridCells / 2 - 1;
+constexpr float kGroundTintIndexCell = 64.0f;
+
+float GroundTintReach(float extent, float cell);
+void GroundTintOrigin(const float camera[3], float cell, float origin[3]);
+void NotifyMapLightsReleased();
 
 struct LightGridSample
 {

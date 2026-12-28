@@ -209,29 +209,29 @@ void CheckGroundTint(const std::wstring& outDir, const std::wstring& shippedIni)
     float gridOrigin[3] = {};
     const LightGridSample home = GridLamp(4.0f, 4.0f, 4.0f, 1.0f, 0.0f, 0.0f, 32.0f);
     Check(FillLightGrid(grid.data(), standOnCell, 8.0f, &home, 1, 1.0f, 0.0f, 1.5f, 16.0f, gridOrigin) &&
-              gridOrigin[0] == -128.0f && gridOrigin[1] == -128.0f && gridOrigin[2] == -128.0f &&
-              CloseTo(GridChannel(grid, 16, 16, 16, 0), 1.0f) && CloseTo(GridChannel(grid, 17, 16, 16, 0), 0.75f),
+              gridOrigin[0] == -256.0f && gridOrigin[1] == -256.0f && gridOrigin[2] == -256.0f &&
+              CloseTo(GridChannel(grid, 32, 32, 32, 0), 1.0f) && CloseTo(GridChannel(grid, 33, 32, 32, 0), 0.75f),
           "a lamp paints its own cell and the next cell falls off across the pool");
     const LightGridSample pairLamps[] = {
         GridLamp(4.0f, 4.0f, 4.0f, 0.5f, 0.0f, 0.0f, 32.0f),
         GridLamp(4.0f, 4.0f, 4.0f, 0.25f, 0.0f, 0.0f, 32.0f),
     };
     Check(FillLightGrid(grid.data(), standOnCell, 8.0f, pairLamps, 2, 1.0f, 0.0f, 1.5f, 16.0f, gridOrigin) &&
-              CloseTo(GridChannel(grid, 16, 16, 16, 0), 0.75f),
+              CloseTo(GridChannel(grid, 32, 32, 32, 0), 0.75f),
           "two lamps add their colours in the same cell");
     const LightGridSample bright[] = {
         GridLamp(4.0f, 4.0f, 4.0f, 1.0f, 0.0f, 0.0f, 32.0f),
         GridLamp(4.0f, 4.0f, 4.0f, 1.0f, 0.0f, 0.0f, 32.0f),
     };
     Check(FillLightGrid(grid.data(), standOnCell, 8.0f, bright, 2, 1.0f, 0.0f, 0.5f, 16.0f, gridOrigin) &&
-              CloseTo(GridChannel(grid, 16, 16, 16, 0), 0.5f),
+              CloseTo(GridChannel(grid, 32, 32, 32, 0), 0.5f),
           "the ceiling stops a cell when two lamps would pass it");
     Check(FillLightGrid(grid.data(), standOnCell, 8.0f, &home, 1, 1.0f, 1.0f, 1.5f, 16.0f, gridOrigin) &&
-              CloseTo(GridChannel(grid, 17, 16, 16, 0), 1.0f) && CloseTo(GridChannel(grid, 20, 16, 16, 0), 1.0f) &&
-              CloseTo(GridChannel(grid, 21, 16, 16, 0), 0.0f),
+              CloseTo(GridChannel(grid, 33, 32, 32, 0), 1.0f) && CloseTo(GridChannel(grid, 36, 32, 32, 0), 1.0f) &&
+              CloseTo(GridChannel(grid, 37, 32, 32, 0), 0.0f),
           "flatness 1 keeps the pool even out to its edge");
     Check(FillLightGrid(grid.data(), standOnCell, 8.0f, &home, 1, 1.0f, 0.0f, 1.5f, 16.0f, gridOrigin) &&
-              CloseTo(GridChannel(grid, 16, 16, 17, 0), 1.0f) && CloseTo(GridChannel(grid, 16, 16, 19, 0), 0.0f),
+              CloseTo(GridChannel(grid, 32, 32, 33, 0), 1.0f) && CloseTo(GridChannel(grid, 32, 32, 35, 0), 0.0f),
           "a lamp lights cells within its height window and leaves the cell past that window dark");
     float shifted[3] = {};
     float stepped[3] = {};
@@ -239,7 +239,7 @@ void CheckGroundTint(const std::wstring& outDir, const std::wstring& shippedIni)
     const float nextCell[3] = {8.0f, 4.0f, 4.0f};
     FillLightGrid(grid.data(), still, 8.0f, nullptr, 0, 1.0f, 0.0f, 1.5f, 16.0f, shifted);
     FillLightGrid(grid.data(), nextCell, 8.0f, nullptr, 0, 1.0f, 0.0f, 1.5f, 16.0f, stepped);
-    Check(shifted[0] == -128.0f && stepped[0] == -120.0f,
+    Check(shifted[0] == -256.0f && stepped[0] == -248.0f,
           "the grid origin stays put inside a cell and steps by one cell at the boundary");
 
     const float gatherAt[3] = {0.0f, 0.0f, 0.0f};
@@ -319,5 +319,135 @@ void CheckGroundTint(const std::wstring& outDir, const std::wstring& shippedIni)
               shipped.find("GroundExtent=80") != std::string::npos &&
               shipped.find("GroundHeight=16") != std::string::npos && shipped.find("GroundLive=1") != std::string::npos,
           "the shipped ini documents the radius seats and the light grid");
+
+    WritePrivateProfileStringW(L"CoAVolFog", L"GroundExtent", L"241", tintIni.c_str());
+    store.Load(NarrowPath(tintIni));
+    Check(store.Get().groundExtent == 240.0f, "GroundExtent=241 clamps to 240");
+    WritePrivateProfileStringW(L"CoAVolFog", L"GroundExtent", L"39", tintIni.c_str());
+    store.Load(NarrowPath(tintIni));
+    Check(store.Get().groundExtent == 40.0f, "GroundExtent=39 clamps to 40");
+    WritePrivateProfileStringW(L"CoAVolFog", L"GroundExtent", L"240", tintIni.c_str());
+    store.Load(NarrowPath(tintIni));
+    Check(store.Get().groundExtent == 240.0f, "GroundExtent=240 stays 240");
+    WritePrivateProfileStringW(L"CoAVolFog", L"GroundExtent", nullptr, tintIni.c_str());
+    Check(GroundTintReach(240.0f, 8.0f) == 240.0f && GroundTintReach(240.0f, 4.0f) == 124.0f,
+          "an 8 yard cell keeps a 240 yard reach and a 4 yard cell shortens it to 124");
+    const float originCamera[3] = {0.0f, 0.0f, 0.0f};
+    float faceOrigin[3] = {};
+    GroundTintOrigin(originCamera, 8.0f, faceOrigin);
+    const float farUv = (200.0f - faceOrigin[0]) / (8.0f * static_cast<float>(kLightGridCells));
+    float shortOrigin[3] = {};
+    GroundTintOrigin(originCamera, 4.0f, shortOrigin);
+    const float shortUv = (200.0f - shortOrigin[0]) / (4.0f * static_cast<float>(kLightGridCells));
+    Check(faceOrigin[0] == -256.0f && farUv > 0.0f && farUv < 1.0f && shortUv > 1.0f,
+          "a pixel 200 yards out is inside the 8 yard volume and outside the 4 yard volume");
+
+    const MapLight yard200 = GroundLamp(0, 200.0f, 0.0f, 0.0f, 1.0f, 0.4f, 0.1f, 40.0f, false);
+    LightGridSample farGathered[1] = {};
+    const int seenFar = CollectLightGridSamples(farGathered, 1, gatherAt, 0, &yard200, 1, nullptr, 0, false, 240.0f,
+                                                unitUpload);
+    const int hiddenFar = CollectLightGridSamples(farGathered, 1, gatherAt, 0, &yard200, 1, nullptr, 0, false, 120.0f,
+                                                  unitUpload);
+    Check(seenFar == 1 && farGathered[0].position[0] == 200.0f && hiddenFar == 0,
+          "a lamp 200 yards out is gathered at extent 240 and left out at extent 120");
+
+    const MapLight edgeLamps[] = {
+        GroundLamp(0, 63.0f, 0.0f, 0.0f, 0.4f, 0.2f, 0.1f, 40.0f, false),
+        GroundLamp(0, 65.0f, 0.0f, 0.0f, 0.5f, 0.2f, 0.1f, 40.0f, false),
+        GroundLamp(1, 10.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 40.0f, false),
+    };
+    LightGridSample edgeGathered[4] = {};
+    const int edgeCount = CollectLightGridSamples(edgeGathered, 4, gatherAt, 0, edgeLamps, 3, nullptr, 0, false, 80.0f,
+                                                  unitUpload);
+    Check(edgeCount == 2 && edgeGathered[0].position[0] == 63.0f && edgeGathered[1].position[0] == 65.0f,
+          "a lamp across a 64 yard bucket edge is kept and a lamp on another map is not");
+    const MapLight west = GroundLamp(0, -65.0f, 0.0f, 0.0f, 0.3f, 0.1f, 0.0f, 40.0f, false);
+    LightGridSample westGathered[1] = {};
+    const int westCount = CollectLightGridSamples(westGathered, 1, gatherAt, 0, &west, 1, nullptr, 0, false, 80.0f,
+                                                  unitUpload);
+    Check(westCount == 1 && westGathered[0].position[0] == -65.0f, "a lamp in a negative bucket is kept");
+
+    std::vector<MapLight> heap;
+    heap.push_back(GroundLamp(0, 12.0f, 0.0f, 0.0f, 0.4f, 0.1f, 0.0f, 40.0f, false));
+    heap.push_back(GroundLamp(1, 8.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 40.0f, false));
+    heap.push_back(GroundLamp(0, 70.0f, 0.0f, 0.0f, 0.2f, 0.2f, 0.0f, 40.0f, false));
+    heap.push_back(GroundLamp(0, 400.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 40.0f, false));
+    heap.push_back(GroundLamp(0, -30.0f, 0.0f, 0.0f, 0.3f, 0.0f, 0.1f, 200.0f, false));
+    std::vector<LightGridSample> indexed(4);
+    const int indexedCount = CollectLightGridSamples(indexed.data(), 4, gatherAt, 0, heap.data(),
+                                                     static_cast<uint32_t>(heap.size()), nullptr, 0, false, 80.0f,
+                                                     unitUpload);
+    const float scannedRadius = MapLightRuntimeRadius(heap[4], unitUpload);
+    Check(indexedCount == 3 && indexed[0].position[0] == 12.0f && indexed[1].position[0] == -30.0f &&
+              indexed[2].position[0] == 70.0f && CloseTo(indexed[1].radius, scannedRadius),
+          "a heap of lamps gathered through the index matches a scan");
+    MapLight broken[] = {
+        GroundLamp(0, 10.0f, 0.0f, 0.0f, 0.4f, 0.2f, 0.0f, 40.0f, false),
+        GroundLamp(0, 4.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 40.0f, false),
+    };
+    broken[1].position[0] = std::numeric_limits<float>::quiet_NaN();
+    LightGridSample brokenGathered[2] = {};
+    const int brokenCount = CollectLightGridSamples(brokenGathered, 2, gatherAt, 0, broken, 2, nullptr, 0, false, 80.0f,
+                                                    unitUpload);
+    Check(brokenCount == 1 && brokenGathered[0].position[0] == 10.0f, "a lamp with a non-finite position is left out");
+
+    const MapLight tied[] = {
+        GroundLamp(0, 5.0f, 0.0f, 0.0f, 0.2f, 0.0f, 0.0f, 40.0f, false),
+        GroundLamp(0, 5.0f, 0.0f, 0.0f, 0.8f, 0.0f, 0.0f, 40.0f, false),
+    };
+    LightGridSample tiedGathered[2] = {};
+    const int tiedCount = CollectLightGridSamples(tiedGathered, 2, gatherAt, 0, tied, 2, nullptr, 0, false, 80.0f,
+                                                  unitUpload);
+    Check(tiedCount == 2 && CloseTo(tiedGathered[0].color[0], 0.2f) && CloseTo(tiedGathered[1].color[0], 0.8f),
+          "two lamps at the same distance keep file order");
+
+    const MapLight dim = GroundLamp(0, 4.0f, 0.0f, 0.0f, 0.2f, 0.1f, 0.05f, 200.0f, false);
+    const PointLightUpload gammaUpload = {false, 1.0f};
+    const PointLightUpload linearUpload = {true, 1.0f};
+    const PointLightUpload brightUploadAgain = {true, 4.0f};
+    LightGridSample radiusGathered[1] = {};
+    const int gammaCount = CollectLightGridSamples(radiusGathered, 1, gatherAt, 0, &dim, 1, nullptr, 0, false, 80.0f,
+                                                   gammaUpload);
+    const float gammaRadius = radiusGathered[0].radius;
+    const int linearCount = CollectLightGridSamples(radiusGathered, 1, gatherAt, 0, &dim, 1, nullptr, 0, false, 80.0f,
+                                                    linearUpload);
+    const float linearRadius = radiusGathered[0].radius;
+    const int brightKept = CollectLightGridSamples(radiusGathered, 1, gatherAt, 0, &dim, 1, nullptr, 0, false, 80.0f,
+                                                   brightUploadAgain);
+    const float brightRadius = radiusGathered[0].radius;
+    Check(gammaCount == 1 && linearCount == 1 && brightKept == 1 &&
+              CloseTo(gammaRadius, MapLightRuntimeRadius(dim, gammaUpload)) &&
+              CloseTo(linearRadius, MapLightRuntimeRadius(dim, linearUpload)) && CloseTo(brightRadius, linearRadius) &&
+              !CloseTo(gammaRadius, linearRadius),
+          "indexed reach follows the linear flag and ignores file light intensity");
+
+    std::vector<MapLight> moved(1, GroundLamp(0, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 40.0f, false));
+    LightGridSample movedGathered[1] = {};
+    Check(CollectLightGridSamples(movedGathered, 1, gatherAt, 0, moved.data(), 1, nullptr, 0, false, 30.0f,
+                                  unitUpload) == 1,
+          "a lamp at the origin is gathered before it is moved");
+    moved[0].position[0] = 1000.0f;
+    NotifyMapLightsReleased();
+    const float movedCamera[3] = {1000.0f, 0.0f, 0.0f};
+    const int movedCount = CollectLightGridSamples(movedGathered, 1, movedCamera, 0, moved.data(), 1, nullptr, 0,
+                                                   false, 30.0f, unitUpload);
+    const int staleCount = CollectLightGridSamples(movedGathered, 1, gatherAt, 0, moved.data(), 1, nullptr, 0, false,
+                                                   30.0f, unitUpload);
+    Check(movedCount == 1 && movedGathered[0].position[0] == 1000.0f && staleCount == 0,
+          "releasing the light file drops the previous buckets");
+
+    std::vector<MapLight> crowd(static_cast<size_t>(kLightGridSampleCap) + 1);
+    for (int i = 0; i < kLightGridSampleCap + 1; ++i)
+        crowd[static_cast<size_t>(i)] = GroundLamp(0, static_cast<float>(i + 1), 0.0f, 0.0f, 0.2f, 0.1f, 0.0f, 40.0f,
+                                                   false);
+    std::vector<LightGridSample> capped(static_cast<size_t>(kLightGridSampleCap));
+    const int capCount = CollectLightGridSamples(capped.data(), kLightGridSampleCap, gatherAt, 0, crowd.data(),
+                                                 static_cast<uint32_t>(crowd.size()), nullptr, 0, false, 10000.0f,
+                                                 unitUpload);
+    Check(capCount == kLightGridSampleCap && capped[0].position[0] == 1.0f &&
+              capped[static_cast<size_t>(kLightGridSampleCap - 1)].position[0] ==
+                  static_cast<float>(kLightGridSampleCap),
+          "the gather keeps the nearest 544 lamps and drops the farther one");
+    NotifyMapLightsReleased();
 }
 }

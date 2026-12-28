@@ -1,6 +1,7 @@
 #include "map_lights.h"
 
 #include "client_lights.h"
+#include "ground_tint.h"
 #include "log.h"
 
 #include <algorithm>
@@ -501,6 +502,7 @@ void KeepDiskLight(const DiskRecord& disk, uint32_t flags, MapLightSet& out)
 
 bool LoadMapLights(const std::string& path, MapLightSet& out)
 {
+    NotifyMapLightsReleased();
     out.lights.clear();
     out.rooms.clear();
     std::FILE* file = std::fopen(path.c_str(), "rb");

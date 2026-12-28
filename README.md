@@ -770,11 +770,11 @@ describe every key. In the game, `Ctrl+F7` opens the same settings in a window (
 | `TorchedFileReach` | 1 | Fog ball of every file lamp, 0.25..2. 1 is 20 yards. 2 is about twice that. The stored radius still sizes the light grid. An absent key is 1 |
 | `ProximityLights` | 8 | How many of those eight radius seats are filled, 0..8. 0 leaves the set empty |
 | `GroundTint` | 0 | Multiplies the scene by the light grid, 0..2. 0 leaves surfaces alone. Characters and creatures already in the scene are brightened too |
-| `GroundCell` | 8 | Grid cell size in yards, 4..16. The grid is 32 cells across. Larger cells are softer |
+| `GroundCell` | 8 | Grid cell size in yards, 4..16. The grid is 64 cells across. Larger cells are softer. A 4 yard cell reaches 124 yards and an 8 yard cell reaches 240 |
 | `GroundPool` | 1 | Pool radius as a fraction of each lamp's reach, 0.25..2 |
 | `GroundFlat` | 0.8 | 0 is brightest at the lamp, 1 is even across the pool |
 | `GroundCeiling` | 0.5 | Maximum added gain in a cell, 0..1.5 |
-| `GroundExtent` | 80 | Yards around the camera that lamps are gathered from, 40..120 |
+| `GroundExtent` | 80 | Yards around the camera that lamps are gathered from, 40..240. A smaller cell shortens the reach |
 | `GroundHeight` | 16 | How far a lamp lights above and below itself, in yards, 4..40 |
 | `GroundLive` | 1 | Live point lights also paint the grid. 0 uses file lamps only |
 | `InteriorAware`, `InteriorDensity` | 1, 0.15 | Fade outdoor layers indoors, keeping this fraction of their density |

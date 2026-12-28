@@ -259,16 +259,16 @@ bool DrawLight(Config& c)
                       "walls, terrain, and characters already drawn are brightened. Map light intensity does not "
                       "scale this.");
     changed |= Slider("Grid cell", c.groundCell, 4.0f, 16.0f, "%.0f yd",
-                      "Size of one light-grid cell in yards. The grid is 32 cells across and recentres on you. "
-                      "Larger cells are softer.");
+                      "Size of one light-grid cell in yards. The grid is 64 cells across and recentres on you. "
+                      "Larger cells are softer. A 4 yard cell reaches 124 yards. An 8 yard cell reaches 240.");
     changed |= Slider("Grid pool", c.groundPool, 0.25f, 2.0f, "%.2f",
                       "How far a lamp's pool reaches, as a fraction of that lamp's reach.");
     changed |= Slider("Grid flatness", c.groundFlat, 0.0f, 1.0f, "%.2f",
                       "0 is brightest at the lamp. 1 is the same brightness across the whole pool.");
     changed |= Slider("Grid ceiling", c.groundCeiling, 0.0f, 1.5f, "%.2f",
                       "The most gain one cell can add. A row of posts stops here instead of going white.");
-    changed |= Slider("Grid extent", c.groundExtent, 40.0f, 120.0f, "%.0f yd",
-                      "Yards around you that lamps are gathered into the grid.");
+    changed |= Slider("Grid extent", c.groundExtent, 40.0f, 240.0f, "%.0f yd",
+                      "Yards around you that lamps are gathered into the grid. A smaller cell shortens this.");
     changed |= Slider("Grid height", c.groundHeight, 4.0f, 40.0f, "%.0f yd",
                       "How far a lamp lights above and below itself.");
     changed |= Toggle("Grid live lights", c.groundLive,
