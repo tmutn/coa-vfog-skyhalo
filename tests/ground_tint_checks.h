@@ -381,15 +381,15 @@ void CheckGroundTint(const std::wstring& outDir, const std::wstring& shippedIni)
     Check(indexedCount == 3 && indexed[0].position[0] == 12.0f && indexed[1].position[0] == -30.0f &&
               indexed[2].position[0] == 70.0f && CloseTo(indexed[1].radius, scannedRadius),
           "a heap of lamps gathered through the index matches a scan");
-    MapLight broken[] = {
+    MapLight openPosition[] = {
         GroundLamp(0, 10.0f, 0.0f, 0.0f, 0.4f, 0.2f, 0.0f, 40.0f, false),
         GroundLamp(0, 4.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 40.0f, false),
     };
-    broken[1].position[0] = std::numeric_limits<float>::quiet_NaN();
-    LightGridSample brokenGathered[2] = {};
-    const int brokenCount = CollectLightGridSamples(brokenGathered, 2, gatherAt, 0, broken, 2, nullptr, 0, false, 80.0f,
-                                                    unitUpload);
-    Check(brokenCount == 1 && brokenGathered[0].position[0] == 10.0f, "a lamp with a non-finite position is left out");
+    openPosition[1].position[0] = std::numeric_limits<float>::quiet_NaN();
+    LightGridSample openGathered[2] = {};
+    const int openCount = CollectLightGridSamples(openGathered, 2, gatherAt, 0, openPosition, 2, nullptr, 0, false,
+                                                  80.0f, unitUpload);
+    Check(openCount == 1 && openGathered[0].position[0] == 10.0f, "a lamp with a non-finite position is left out");
 
     const MapLight tied[] = {
         GroundLamp(0, 5.0f, 0.0f, 0.0f, 0.2f, 0.0f, 0.0f, 40.0f, false),
@@ -401,23 +401,24 @@ void CheckGroundTint(const std::wstring& outDir, const std::wstring& shippedIni)
     Check(tiedCount == 2 && CloseTo(tiedGathered[0].color[0], 0.2f) && CloseTo(tiedGathered[1].color[0], 0.8f),
           "two lamps at the same distance keep file order");
 
-    const MapLight dim = GroundLamp(0, 4.0f, 0.0f, 0.0f, 0.2f, 0.1f, 0.05f, 200.0f, false);
+    const MapLight wideReach = GroundLamp(0, 4.0f, 0.0f, 0.0f, 0.2f, 0.1f, 0.05f, 200.0f, false);
     const PointLightUpload gammaUpload = {false, 1.0f};
     const PointLightUpload linearUpload = {true, 1.0f};
     const PointLightUpload brightUploadAgain = {true, 4.0f};
     LightGridSample radiusGathered[1] = {};
-    const int gammaCount = CollectLightGridSamples(radiusGathered, 1, gatherAt, 0, &dim, 1, nullptr, 0, false, 80.0f,
-                                                   gammaUpload);
+    const int gammaCount = CollectLightGridSamples(radiusGathered, 1, gatherAt, 0, &wideReach, 1, nullptr, 0, false,
+                                                   80.0f, gammaUpload);
     const float gammaRadius = radiusGathered[0].radius;
-    const int linearCount = CollectLightGridSamples(radiusGathered, 1, gatherAt, 0, &dim, 1, nullptr, 0, false, 80.0f,
-                                                    linearUpload);
+    const int linearCount = CollectLightGridSamples(radiusGathered, 1, gatherAt, 0, &wideReach, 1, nullptr, 0, false,
+                                                    80.0f, linearUpload);
     const float linearRadius = radiusGathered[0].radius;
-    const int brightKept = CollectLightGridSamples(radiusGathered, 1, gatherAt, 0, &dim, 1, nullptr, 0, false, 80.0f,
-                                                   brightUploadAgain);
+    const int brightKept = CollectLightGridSamples(radiusGathered, 1, gatherAt, 0, &wideReach, 1, nullptr, 0, false,
+                                                   80.0f, brightUploadAgain);
     const float brightRadius = radiusGathered[0].radius;
     Check(gammaCount == 1 && linearCount == 1 && brightKept == 1 &&
-              CloseTo(gammaRadius, MapLightRuntimeRadius(dim, gammaUpload)) &&
-              CloseTo(linearRadius, MapLightRuntimeRadius(dim, linearUpload)) && CloseTo(brightRadius, linearRadius) &&
+              CloseTo(gammaRadius, MapLightRuntimeRadius(wideReach, gammaUpload)) &&
+              CloseTo(linearRadius, MapLightRuntimeRadius(wideReach, linearUpload)) &&
+              CloseTo(brightRadius, linearRadius) &&
               !CloseTo(gammaRadius, linearRadius),
           "indexed reach follows the linear flag and ignores file light intensity");
 
@@ -436,16 +437,16 @@ void CheckGroundTint(const std::wstring& outDir, const std::wstring& shippedIni)
     Check(movedCount == 1 && movedGathered[0].position[0] == 1000.0f && staleCount == 0,
           "releasing the light file drops the previous buckets");
 
-    std::vector<MapLight> crowd(static_cast<size_t>(kLightGridSampleCap) + 1);
+    std::vector<MapLight> gridCrowd(static_cast<size_t>(kLightGridSampleCap) + 1);
     for (int i = 0; i < kLightGridSampleCap + 1; ++i)
-        crowd[static_cast<size_t>(i)] = GroundLamp(0, static_cast<float>(i + 1), 0.0f, 0.0f, 0.2f, 0.1f, 0.0f, 40.0f,
-                                                   false);
-    std::vector<LightGridSample> capped(static_cast<size_t>(kLightGridSampleCap));
-    const int capCount = CollectLightGridSamples(capped.data(), kLightGridSampleCap, gatherAt, 0, crowd.data(),
-                                                 static_cast<uint32_t>(crowd.size()), nullptr, 0, false, 10000.0f,
+        gridCrowd[static_cast<size_t>(i)] =
+            GroundLamp(0, static_cast<float>(i + 1), 0.0f, 0.0f, 0.2f, 0.1f, 0.0f, 40.0f, false);
+    std::vector<LightGridSample> capSamples(static_cast<size_t>(kLightGridSampleCap));
+    const int capCount = CollectLightGridSamples(capSamples.data(), kLightGridSampleCap, gatherAt, 0, gridCrowd.data(),
+                                                 static_cast<uint32_t>(gridCrowd.size()), nullptr, 0, false, 10000.0f,
                                                  unitUpload);
-    Check(capCount == kLightGridSampleCap && capped[0].position[0] == 1.0f &&
-              capped[static_cast<size_t>(kLightGridSampleCap - 1)].position[0] ==
+    Check(capCount == kLightGridSampleCap && capSamples[0].position[0] == 1.0f &&
+              capSamples[static_cast<size_t>(kLightGridSampleCap - 1)].position[0] ==
                   static_cast<float>(kLightGridSampleCap),
           "the gather keeps the nearest 544 lamps and drops the farther one");
     NotifyMapLightsReleased();
