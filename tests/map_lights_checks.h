@@ -1127,7 +1127,7 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     MapLightSet crowdLights;
     crowdLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 0.0f, 40.0f));
     for (int i = 0; i < 24; ++i)
-        crowdLights.lights.push_back(MapLamp(0, static_cast<float>(i) * 0.5f, 0.0f, 30.0f, 10.0f));
+        crowdLights.lights.push_back(MapLamp(0, static_cast<float>(i) * 0.5f, 0.0f, 45.0f, 10.0f));
     FrameInputs crowd = MapView(0, 1000.0f);
     MapLightHold crowdHold;
     SelectNear(crowd, true, crowdLights, crowdHold, 8);
