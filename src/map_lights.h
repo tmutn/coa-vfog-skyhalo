@@ -13,8 +13,9 @@ constexpr float kMapLightAttenuation0 = 0.0f;
 constexpr float kMapLightAttenuation1 = 0.7f;
 constexpr float kMapLightAttenuation2 = 0.03f;
 constexpr float kMapLightIncumbentScale = 1.25f;
-constexpr float kSameBandChallenge = 2.0f;
-constexpr float kRadiusStayScale = 1.1f;
+constexpr float kFileShellPadYards = 20.0f;
+constexpr float kFileViewAdmitDegrees = 8.0f;
+constexpr float kFileViewStayDegrees = 12.0f;
 constexpr float kTorchedFogChord = 20.0f;
 constexpr uint32_t kMapLightTorchFlag = 2u;
 
@@ -55,6 +56,7 @@ struct MapLightHold
 
 bool LoadMapLights(const std::string& path, MapLightSet& out);
 MapLightSet& GlobalMapLights();
+void ResetFileSeatIndex();
 
 float MapLightRuntimeRadius(const MapLight& light, const PointLightUpload& upload);
 

@@ -117,32 +117,96 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     Check(DuskwoodClientLamp(post, 0, stormCamera),
           "a marked lamp stays eligible while the camera is in Stormwind");
 
-    MapLightSet crowd;
-    for (int i = 1; i <= 50; ++i)
+    const Config linkSaved = GlobalConfig().Get();
+    Config linkCfg = linkSaved;
+    linkCfg.mapLights = true;
+    linkCfg.torchedFileLights = false;
+    GlobalConfig().Override(linkCfg);
+    const float linkCamera[3] = {};
+
+    MapLightSet quietSet;
+    MapLight quietLamp = DuskLamp(0, 0.0f, 0.0f, 10.0f, false);
+    quietLamp.torch = true;
+    quietSet.lights.push_back(quietLamp);
+    FrameInputs quietView = DuskView(0);
+    MapLightHold quietHold;
+    SelectSharedPointLights(quietView, true, true, quietSet, {}, quietHold, 8);
+    uint32_t quietChosen[kTorchedLinkCap] = {};
+    const uint32_t quietCount = GatherTorchedFileLinks(quietSet, quietHold, linkCamera, quietChosen, kTorchedLinkCap);
+    Check(quietView.localLights.mapLightCount == 1 && quietCount == 0,
+          "map lights on and torched file lights off still upload fog, and the client list stays empty");
+
+    linkCfg.torchedFileLights = true;
+    GlobalConfig().Override(linkCfg);
+    MapLightSet markedSet;
+    MapLight markedNear = DuskLamp(0, 0.0f, 0.0f, 10.0f, false);
+    markedNear.torch = true;
+    MapLight unmarkedNear = DuskLamp(0, 0.0f, 0.0f, 12.0f, false);
+    MapLight markedSixty = DuskLamp(0, 0.0f, 0.0f, 61.0f, false);
+    markedSixty.torch = true;
+    MapLight farSeat = DuskLamp(0, 0.0f, 0.0f, 150.0f, false);
+    farSeat.torch = true;
+    markedSet.lights.push_back(markedNear);
+    markedSet.lights.push_back(unmarkedNear);
+    markedSet.lights.push_back(markedSixty);
+    markedSet.lights.push_back(farSeat);
+    FrameInputs markedView = DuskView(0);
+    MapLightHold markedHold;
+    SelectSharedPointLights(markedView, true, true, markedSet, {}, markedHold, 8);
+    uint32_t markedChosen[kTorchedLinkCap] = {};
+    const uint32_t markedCount =
+        GatherTorchedFileLinks(markedSet, markedHold, linkCamera, markedChosen, kTorchedLinkCap);
+    bool sawMarkedNear = false;
+    bool sawUnmarked = false;
+    bool sawSixty = false;
+    bool sawHundredFifty = false;
+    for (uint32_t i = 0; i < markedCount; ++i)
     {
-        MapLight lamp = DuskLamp(0, static_cast<float>(i), 0.0f, 0.0f, false);
+        sawMarkedNear = sawMarkedNear || markedChosen[i] == 0;
+        sawUnmarked = sawUnmarked || markedChosen[i] == 1;
+        sawSixty = sawSixty || markedChosen[i] == 2;
+        sawHundredFifty = sawHundredFifty || markedChosen[i] == 3;
+    }
+    Check(markedView.localLights.mapLightCount == 4 && markedCount == 3 && sawMarkedNear && !sawUnmarked && sawSixty &&
+              sawHundredFifty,
+          "marked fog seats are linked, including 61 and 150 yards, and an unmarked seat stays off");
+
+    MapLightSet quotaSet;
+    for (int i = 0; i < 8; ++i)
+    {
+        MapLight lamp = DuskLamp(0, static_cast<float>(i) * 0.2f, 0.0f, -5.0f, false);
         lamp.torch = true;
-        crowd.lights.push_back(lamp);
+        quotaSet.lights.push_back(lamp);
     }
-    MapLight distant = DuskLamp(0, 61.0f, 0.0f, 0.0f, false);
-    distant.torch = true;
-    crowd.lights.push_back(distant);
-    const float origin[3] = {};
-    uint32_t chosen[kTorchedLinkCap];
-    const uint32_t chosenCount = GatherTorchedFileLinks(crowd, 0, origin, chosen, kTorchedLinkCap);
-    bool sawFortyNine = false;
-    bool sawSixtyOne = false;
-    float farthest = 0.0f;
-    for (uint32_t i = 0; i < chosenCount; ++i)
+    for (int i = 0; i < 20; ++i)
     {
-        const float x = crowd.lights[chosen[i]].position[0];
-        if (x > farthest)
-            farthest = x;
-        sawFortyNine = sawFortyNine || x == 49.0f;
-        sawSixtyOne = sawSixtyOne || x == 61.0f;
+        MapLight lamp = DuskLamp(0, static_cast<float>(i) * 0.2f, 0.0f, 50.0f, false);
+        lamp.torch = true;
+        quotaSet.lights.push_back(lamp);
     }
-    Check(chosenCount == kTorchedLinkCap && farthest == 48.0f && !sawFortyNine && !sawSixtyOne,
-          "the nearest 48 marked lamps inside 60 yards are linked, and the 49th and the 61 yard lamp stay out");
+    for (int i = 0; i < 10; ++i)
+    {
+        MapLight lamp = DuskLamp(0, static_cast<float>(i) * 0.2f, 0.0f, 150.0f, false);
+        lamp.torch = true;
+        quotaSet.lights.push_back(lamp);
+    }
+    FrameInputs quotaView = DuskView(0);
+    MapLightHold quotaHold;
+    SelectSharedPointLights(quotaView, true, true, quotaSet, {}, quotaHold, 8);
+    uint32_t quotaChosen[kTorchedLinkCap] = {};
+    const uint32_t quotaCount = GatherTorchedFileLinks(quotaSet, quotaHold, linkCamera, quotaChosen, kTorchedLinkCap);
+    bool sawFarSeat = false;
+    bool sawDroppedFar = false;
+    for (uint32_t i = 0; i < quotaCount; ++i)
+    {
+        sawFarSeat = sawFarSeat || quotaChosen[i] == 28;
+        sawDroppedFar = sawDroppedFar || quotaChosen[i] == 37;
+    }
+    const bool quotaMatch = quotaCount == quotaHold.radiusCount + quotaHold.count;
+    Check(quotaView.localLights.mapLightCount == 32 && quotaHold.radiusCount == 8 && quotaHold.count == 24 &&
+              quotaCount == 32 && quotaCount <= kTorchedLinkCap && quotaMatch && sawFarSeat && !sawDroppedFar,
+          "every marked fog seat is linked, including a far-quota lamp, and the link list stays within 48");
+    GlobalConfig().Override(linkSaved);
 
     MapLight blue = DuskLamp(0, 0.0f, 0.0f, 0.0f, false);
     blue.torch = true;
@@ -299,7 +363,7 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     ClearDuskwoodClientState();
 
     MapLightSet set;
-    set.lights.push_back(DuskLamp(0, 0.0f, 0.0f, 0.0f, false));
+    set.lights.push_back(DuskLamp(0, 0.0f, 0.0f, 4.0f, false));
     set.lights.push_back(DuskLamp(0, 0.0f, 0.0f, 10.0f, false));
     const uint8_t linked[] = {1, 0};
     SetClientLightClaims(linked, 2);
@@ -451,4 +515,5 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     store.Load(NarrowPath(duskIni));
     Check(store.Get().torchedFileLights, "an absent TorchedFileLights key stays on");
     ClearDuskwoodClientState();
+    ResetFileSeatIndex();
 }

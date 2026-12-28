@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <unordered_map>
 #include <vector>
 
 namespace
@@ -100,29 +101,6 @@ bool SphereInView(const float* center, float radius, const float* proj, float fa
            PlaneKeeps(0.0f, -sy, 1.0f - oy, center, radius);
 }
 
-float ReachScore(float radius, float distance, float nearPlane)
-{
-    return radius / std::max(distance, nearPlane);
-}
-
-struct Candidate
-{
-    uint32_t index = 0;
-    float score = 0.0f;
-    float radius = 0.0f;
-    float distance = 0.0f;
-    int band = 0;
-    bool incumbent = false;
-    bool handoff = false;
-};
-
-bool BetterScore(const Candidate& a, const Candidate& b)
-{
-    if (a.score != b.score)
-        return a.score > b.score;
-    return a.index < b.index;
-}
-
 bool LiveIdHeld(const MapLightHold& hold, uintptr_t id);
 
 void KeepLiveLightsInView(LocalLightInputs& lights, const FrameInputs& frame, const MapLightHold& hold)
@@ -204,268 +182,417 @@ void AppendMapLight(LocalLightInputs& lights, const MapLight& source, uint32_t i
     ++lights.mapLightCount;
 }
 
-void PublishChosen(LocalLightInputs& lights, const std::vector<Candidate>& chosen, const MapLightSet& file,
-                   const PointLightUpload& upload, MapLightHold& hold, float fileEqualize, float torchedReach,
-                   float mapIntensity, const float* camera)
+bool YieldsToLive(const MapLight& source, const LocalLightInputs& live);
+
+struct FileCandidate
 {
-    hold.count = 0;
-    for (const Candidate& candidate : chosen)
-    {
-        if (hold.count >= kViewMapLights || lights.pointLightCount >= kMaxLocalPointLights)
-            break;
-        hold.index[hold.count++] = candidate.index;
-        const MapLight& source = file.lights[candidate.index];
-        const FileFog fog = ShadeFileFog(source, upload, fileEqualize, torchedReach, mapIntensity);
-        AppendMapLight(lights, source, candidate.index, fog, camera);
-    }
+    uint32_t index = 0;
+    float distance = 0.0f;
+    bool shell = false;
+    bool admit = false;
+    bool stay = false;
+};
+
+struct FileSeatPick
+{
+    uint32_t shell[kProximityMapLights] = {};
+    uint32_t shellCount = 0;
+    uint32_t view[kViewMapLights] = {};
+    uint32_t viewCount = 0;
+};
+
+bool CloserCandidate(const FileCandidate& a, const FileCandidate& b)
+{
+    if (a.distance != b.distance)
+        return a.distance < b.distance;
+    return a.index < b.index;
 }
 
-constexpr float kViewBandNearYards = 40.0f;
-constexpr float kViewBandFarYards = 80.0f;
-
-int ViewBand(float distance)
+bool WasViewSeat(const uint32_t* previous, uint32_t count, uint32_t index)
 {
-    if (distance < kViewBandNearYards)
-        return 0;
-    if (distance <= kViewBandFarYards)
-        return 1;
-    return 2;
-}
-
-bool AlreadySeated(const std::vector<Candidate>& placed, uint32_t index)
-{
-    for (const Candidate& kept : placed)
-        if (kept.index == index)
+    for (uint32_t i = 0; i < count; ++i)
+        if (previous[i] == index)
             return true;
     return false;
 }
 
-std::vector<Candidate> SeatPinnedView(std::vector<Candidate> candidates)
+bool KeepFileSeat(const MapLightSet& lights, const LocalLightInputs& live, uint32_t index)
 {
-    if (candidates.size() <= kViewMapLights)
-        return candidates;
-    std::vector<Candidate> bands[3];
-    for (const Candidate& candidate : candidates)
-        bands[candidate.band].push_back(candidate);
-    const uint32_t share = kViewMapLights / 3;
-    uint32_t base[3] = {};
-    uint32_t quota[3] = {};
-    uint32_t leftover = kViewMapLights;
-    for (int band = 0; band < 3; ++band)
-    {
-        base[band] = static_cast<uint32_t>(std::min(bands[band].size(), static_cast<size_t>(share)));
-        leftover -= base[band];
-        quota[band] = base[band];
-    }
-    const int growOrder[3] = {2, 1, 0};
-    for (int step = 0; step < 3; ++step)
-    {
-        const int band = growOrder[step];
-        const uint32_t room = static_cast<uint32_t>(bands[band].size() - base[band]);
-        const uint32_t extra = std::min(room, leftover);
-        leftover -= extra;
-        quota[band] += extra;
-    }
+    return index < lights.lights.size() && !YieldsToLive(lights.lights[index], live);
+}
 
-    std::vector<Candidate> placed;
-    std::vector<Candidate> handoffs;
-    std::vector<Candidate> newcomers;
-    placed.reserve(kViewMapLights);
-    for (const Candidate& candidate : candidates)
-    {
-        if (candidate.incumbent)
-            placed.push_back(candidate);
-        else if (candidate.handoff)
-            handoffs.push_back(candidate);
-        else
-            newcomers.push_back(candidate);
-    }
-    if (placed.size() > kViewMapLights)
-    {
-        std::sort(placed.begin(), placed.end(), BetterScore);
-        placed.resize(kViewMapLights);
-    }
+bool ShellWon(const std::vector<FileCandidate>& shell, uint32_t index)
+{
+    for (const FileCandidate& candidate : shell)
+        if (candidate.index == index)
+            return true;
+    return false;
+}
 
-    std::sort(newcomers.begin(), newcomers.end(), BetterScore);
-    for (const Candidate& neu : newcomers)
+constexpr float kDegreesToRadians = 0.01745329251994f;
+constexpr float kFileSeatCellYards = 64.0f;
+constexpr float kFileSeatCoordLimit = 10000000.0f;
+constexpr int kFileSeatWindowCells = 96;
+
+struct SeatCell
+{
+    int mapId = 0;
+    int x = 0;
+    int y = 0;
+    bool operator==(const SeatCell& other) const
     {
-        int weakest = -1;
-        for (int i = 0; i < static_cast<int>(placed.size()); ++i)
+        return mapId == other.mapId && x == other.x && y == other.y;
+    }
+};
+
+struct SeatCellHash
+{
+    size_t operator()(const SeatCell& cell) const
+    {
+        size_t value = static_cast<size_t>(cell.mapId);
+        value ^= static_cast<size_t>(cell.x) * 0x9E3779B1u;
+        value ^= static_cast<size_t>(cell.y) * 0x85EBCA77u;
+        return value;
+    }
+};
+
+struct FileSeatIndex
+{
+    const MapLightSet* owner = nullptr;
+    const MapLight* data = nullptr;
+    uint32_t count = 0;
+    uint32_t generation = 1;
+    uint32_t builtGeneration = 0;
+    std::unordered_map<SeatCell, std::vector<uint32_t>, SeatCellHash> cells;
+    std::unordered_map<int, uint32_t> mapCounts;
+};
+
+FileSeatIndex& SeatIndex()
+{
+    static FileSeatIndex index;
+    return index;
+}
+
+bool SeatCoord(float value, int& cell)
+{
+    if (!std::isfinite(value) || value < -kFileSeatCoordLimit || value > kFileSeatCoordLimit)
+        return false;
+    cell = static_cast<int>(std::floor(value / kFileSeatCellYards));
+    return true;
+}
+
+bool SeatCellOf(float x, float y, int mapId, SeatCell& cell)
+{
+    cell.mapId = mapId;
+    return SeatCoord(x, cell.x) && SeatCoord(y, cell.y);
+}
+
+void ClearFileSeatIndex()
+{
+    FileSeatIndex& index = SeatIndex();
+    index.owner = nullptr;
+    index.data = nullptr;
+    index.count = 0;
+    index.cells.clear();
+    index.mapCounts.clear();
+    ++index.generation;
+}
+
+void RebuildFileSeatIndex(const MapLightSet& lights)
+{
+    FileSeatIndex& index = SeatIndex();
+    index.cells.clear();
+    index.mapCounts.clear();
+    index.owner = &lights;
+    index.data = lights.lights.empty() ? nullptr : lights.lights.data();
+    index.count = static_cast<uint32_t>(lights.lights.size());
+    index.builtGeneration = index.generation;
+    for (uint32_t lamp = 0; lamp < index.count; ++lamp)
+    {
+        const MapLight& light = lights.lights[lamp];
+        if (light.mapId < 0)
+            continue;
+        index.mapCounts[light.mapId] += 1;
+        SeatCell cell;
+        if (!Finite3(light.position) || !SeatCellOf(light.position[0], light.position[1], light.mapId, cell))
+            continue;
+        index.cells[cell].push_back(lamp);
+    }
+}
+
+void EnsureFileSeatIndex(const MapLightSet& lights)
+{
+    FileSeatIndex& index = SeatIndex();
+    const MapLight* data = lights.lights.empty() ? nullptr : lights.lights.data();
+    const auto count = static_cast<uint32_t>(lights.lights.size());
+    const bool sameSet = index.owner == &lights && index.data == data && index.count == count;
+    if (sameSet && index.builtGeneration == index.generation)
+        return;
+    RebuildFileSeatIndex(lights);
+}
+
+uint32_t FileSeatMapCount(int mapId)
+{
+    if (mapId < 0)
+        return 0;
+    const FileSeatIndex& index = SeatIndex();
+    const auto found = index.mapCounts.find(mapId);
+    if (found == index.mapCounts.end())
+        return 0;
+    return found->second;
+}
+
+bool InverseViewDelta(const float* view, float vx, float vy, float vz, float* delta)
+{
+    const float a00 = view[0];
+    const float a01 = view[4];
+    const float a02 = view[8];
+    const float a10 = view[1];
+    const float a11 = view[5];
+    const float a12 = view[9];
+    const float a20 = view[2];
+    const float a21 = view[6];
+    const float a22 = view[10];
+    const float c00 = a11 * a22 - a12 * a21;
+    const float c01 = a12 * a20 - a10 * a22;
+    const float c02 = a10 * a21 - a11 * a20;
+    const float det = a00 * c00 + a01 * c01 + a02 * c02;
+    if (!(std::fabs(det) > 1.0e-8f))
+        return false;
+    const float inv = 1.0f / det;
+    const float i00 = c00 * inv;
+    const float i01 = (a02 * a21 - a01 * a22) * inv;
+    const float i02 = (a01 * a12 - a02 * a11) * inv;
+    const float i10 = c01 * inv;
+    const float i11 = (a00 * a22 - a02 * a20) * inv;
+    const float i12 = (a02 * a10 - a00 * a12) * inv;
+    const float i20 = c02 * inv;
+    const float i21 = (a01 * a20 - a00 * a21) * inv;
+    const float i22 = (a00 * a11 - a01 * a10) * inv;
+    delta[0] = i00 * vx + i01 * vy + i02 * vz;
+    delta[1] = i10 * vx + i11 * vy + i12 * vz;
+    delta[2] = i20 * vx + i21 * vy + i22 * vz;
+    return std::isfinite(delta[0]) && std::isfinite(delta[1]) && std::isfinite(delta[2]);
+}
+
+float ClampSeatCoord(float value)
+{
+    if (!std::isfinite(value))
+        return 0.0f;
+    if (value < -kFileSeatCoordLimit)
+        return -kFileSeatCoordLimit;
+    if (value > kFileSeatCoordLimit)
+        return kFileSeatCoordLimit;
+    return value;
+}
+
+void IncludePoint(float x, float y, float& minX, float& maxX, float& minY, float& maxY)
+{
+    if (!std::isfinite(x) || !std::isfinite(y))
+        return;
+    if (x < minX)
+        minX = x;
+    if (x > maxX)
+        maxX = x;
+    if (y < minY)
+        minY = y;
+    if (y > maxY)
+        maxY = y;
+}
+
+void ExpandViewWindow(const FrameInputs& frame, float fogRadius, float& minX, float& maxX, float& minY, float& maxY)
+{
+    const float* proj = frame.glProjection;
+    const float stayTan = std::tan(kFileViewStayDegrees * kDegreesToRadians);
+    const float denom = 1.0f - stayTan;
+    if (!(denom > 0.1f) || !(std::fabs(proj[0]) > 1.0e-4f) || !(std::fabs(proj[5]) > 1.0e-4f))
+        return;
+    if (!std::isfinite(frame.farClip) || !(frame.farClip > 1.0f))
+        return;
+    const float depth = (frame.farClip + fogRadius) / denom;
+    const float admit = fogRadius + depth * stayTan;
+    if (!std::isfinite(depth) || !std::isfinite(admit))
+        return;
+    const float x0 = -(proj[8] + 1.0f) / proj[0] * depth - admit;
+    const float x1 = (1.0f - proj[8]) / proj[0] * depth + admit;
+    const float y0 = -(proj[9] + 1.0f) / proj[5] * depth - admit;
+    const float y1 = (1.0f - proj[9]) / proj[5] * depth + admit;
+    const float xs[2] = {x0, x1};
+    const float ys[2] = {y0, y1};
+    for (float vx : xs)
+    {
+        for (float vy : ys)
         {
-            if (!placed[static_cast<size_t>(i)].incumbent || placed[static_cast<size_t>(i)].band != neu.band)
+            float delta[3];
+            if (!InverseViewDelta(frame.cameraRelativeView, vx, vy, depth, delta))
                 continue;
-            if (weakest < 0 || BetterScore(placed[static_cast<size_t>(weakest)], placed[static_cast<size_t>(i)]))
-                weakest = i;
+            IncludePoint(frame.camPos[0] + delta[0], frame.camPos[1] + delta[1], minX, maxX, minY, maxY);
         }
-        if (weakest < 0)
-            continue;
-        if (!(neu.score > placed[static_cast<size_t>(weakest)].score * kSameBandChallenge))
-            continue;
-        Candidate taken = neu;
-        taken.incumbent = false;
-        taken.handoff = false;
-        placed[static_cast<size_t>(weakest)] = taken;
     }
+}
 
-    std::sort(handoffs.begin(), handoffs.end(), BetterScore);
-    std::vector<Candidate> pending;
-    for (const Candidate& hand : handoffs)
+void GatherFileLampCandidates(const MapLightSet& lights, const FrameInputs& frame, float fogRadius,
+                              const uint32_t* previousView, uint32_t previousViewCount,
+                              std::vector<FileCandidate>& out)
+{
+    out.clear();
+    EnsureFileSeatIndex(lights);
+    if (frame.mapId < 0 || !Finite3(frame.camPos) || !(fogRadius > 0.0f))
+        return;
+    const float pad = fogRadius > kFileShellPadYards ? fogRadius : kFileShellPadYards;
+    const float shellLimit = fogRadius + pad;
+    float minX = frame.camPos[0] - shellLimit;
+    float maxX = frame.camPos[0] + shellLimit;
+    float minY = frame.camPos[1] - shellLimit;
+    float maxY = frame.camPos[1] + shellLimit;
+    ExpandViewWindow(frame, fogRadius, minX, maxX, minY, maxY);
+    minX = ClampSeatCoord(minX);
+    maxX = ClampSeatCoord(maxX);
+    minY = ClampSeatCoord(minY);
+    maxY = ClampSeatCoord(maxY);
+    int cellMinX = 0;
+    int cellMaxX = 0;
+    int cellMinY = 0;
+    int cellMaxY = 0;
+    int cameraX = 0;
+    int cameraY = 0;
+    if (!SeatCoord(frame.camPos[0], cameraX) || !SeatCoord(frame.camPos[1], cameraY))
+        return;
+    if (!SeatCoord(minX, cellMinX) || !SeatCoord(maxX, cellMaxX) || !SeatCoord(minY, cellMinY) ||
+        !SeatCoord(maxY, cellMaxY))
+        return;
+    if (cellMinX < cameraX - kFileSeatWindowCells)
+        cellMinX = cameraX - kFileSeatWindowCells;
+    if (cellMaxX > cameraX + kFileSeatWindowCells)
+        cellMaxX = cameraX + kFileSeatWindowCells;
+    if (cellMinY < cameraY - kFileSeatWindowCells)
+        cellMinY = cameraY - kFileSeatWindowCells;
+    if (cellMaxY > cameraY + kFileSeatWindowCells)
+        cellMaxY = cameraY + kFileSeatWindowCells;
+    const float admitTan = std::tan(kFileViewAdmitDegrees * kDegreesToRadians);
+    const float stayTan = std::tan(kFileViewStayDegrees * kDegreesToRadians);
+    const FileSeatIndex& index = SeatIndex();
+    for (int cellY = cellMinY; cellY <= cellMaxY; ++cellY)
     {
-        if (placed.size() < kViewMapLights)
-            placed.push_back(hand);
-        else
-            pending.push_back(hand);
-    }
-    for (const Candidate& hand : pending)
-    {
-        int weakest = -1;
-        for (int i = 0; i < static_cast<int>(placed.size()); ++i)
+        for (int cellX = cellMinX; cellX <= cellMaxX; ++cellX)
         {
-            if (placed[static_cast<size_t>(i)].band != hand.band)
+            SeatCell cell;
+            cell.mapId = frame.mapId;
+            cell.x = cellX;
+            cell.y = cellY;
+            const auto found = index.cells.find(cell);
+            if (found == index.cells.end())
                 continue;
-            if (weakest < 0)
+            for (uint32_t lampIndex : found->second)
             {
-                weakest = i;
-                continue;
+                if (lampIndex >= lights.lights.size())
+                    continue;
+                const MapLight& source = lights.lights[lampIndex];
+                if (source.mapId != frame.mapId || !Finite3(source.position))
+                    continue;
+                const float dx = source.position[0] - frame.camPos[0];
+                const float dy = source.position[1] - frame.camPos[1];
+                const float dz = source.position[2] - frame.camPos[2];
+                const float distanceSq = dx * dx + dy * dy + dz * dz;
+                if (!std::isfinite(distanceSq))
+                    continue;
+                float view[3];
+                ViewOffset(source.position, frame.camPos, frame.cameraRelativeView, view);
+                FileCandidate candidate;
+                candidate.index = lampIndex;
+                candidate.distance = std::sqrt(distanceSq);
+                candidate.shell = candidate.distance <= shellLimit;
+                if (Finite3(view) && view[2] > 0.0f)
+                {
+                    const bool incumbent = WasViewSeat(previousView, previousViewCount, lampIndex);
+                    candidate.admit =
+                        SphereInView(view, fogRadius + view[2] * admitTan, frame.glProjection, frame.farClip);
+                    if (incumbent)
+                        candidate.stay =
+                            SphereInView(view, fogRadius + view[2] * stayTan, frame.glProjection, frame.farClip);
+                }
+                if (!candidate.shell && !candidate.admit && !candidate.stay)
+                    continue;
+                out.push_back(candidate);
             }
-            const float here = placed[static_cast<size_t>(i)].distance;
-            const float held = placed[static_cast<size_t>(weakest)].distance;
-            if (here > held || (here == held && placed[static_cast<size_t>(i)].index >
-                                                  placed[static_cast<size_t>(weakest)].index))
-                weakest = i;
         }
-        if (weakest < 0)
-            continue;
-        if (!(hand.distance < placed[static_cast<size_t>(weakest)].distance))
-            continue;
-        Candidate taken = hand;
-        taken.handoff = false;
-        placed[static_cast<size_t>(weakest)] = taken;
     }
-
-    std::vector<Candidate> pool[3];
-    for (const Candidate& neu : newcomers)
-    {
-        if (!AlreadySeated(placed, neu.index))
-            pool[neu.band].push_back(neu);
-    }
-    for (int band = 0; band < 3; ++band)
-        std::sort(pool[band].begin(), pool[band].end(), BetterScore);
-    uint32_t occupied[3] = {};
-    for (const Candidate& kept : placed)
-        if (kept.band >= 0 && kept.band < 3)
-            ++occupied[kept.band];
-    uint32_t holes = placed.size() >= kViewMapLights
-                         ? 0u
-                         : static_cast<uint32_t>(kViewMapLights - placed.size());
-    for (int step = 0; step < 3 && holes > 0; ++step)
-    {
-        const int band = growOrder[step];
-        const uint32_t room = quota[band] > occupied[band] ? quota[band] - occupied[band] : 0u;
-        uint32_t take = std::min(room, holes);
-        take = std::min(take, static_cast<uint32_t>(pool[band].size()));
-        for (uint32_t n = 0; n < take; ++n)
-            placed.push_back(pool[band][n]);
-        occupied[band] += take;
-        holes -= take;
-    }
-    if (placed.size() > kViewMapLights)
-        placed.resize(kViewMapLights);
-    return placed;
 }
 
-struct ProximityLamp
+void AssignFileFogSeats(const std::vector<FileCandidate>& candidates, int budget, const MapLightSet& lights,
+                        const LocalLightInputs& live, FileSeatPick& pick)
 {
-    uint32_t index = 0;
-    float distanceSq = 0.0f;
-    float radius = 0.0f;
-};
-
-bool CloserLamp(const ProximityLamp& a, const ProximityLamp& b)
-{
-    if (a.distanceSq != b.distanceSq)
-        return a.distanceSq < b.distanceSq;
-    return a.index < b.index;
-}
-
-struct LampFog
-{
-    bool usable = false;
-    float radius = 0.0f;
-    float distanceSq = 0.0f;
-};
-
-void SeatRadius(const std::vector<LampFog>& measured, const uint32_t* previous, uint32_t previousCount, int budget,
-                std::vector<ProximityLamp>& staying, std::vector<uint32_t>& handoff)
-{
-    staying.clear();
-    handoff.clear();
+    pick = {};
     if (budget < 0)
         budget = 0;
     if (budget > static_cast<int>(kProximityMapLights))
         budget = static_cast<int>(kProximityMapLights);
-    std::vector<uint8_t> was(measured.size(), 0);
-    for (uint32_t n = 0; n < previousCount; ++n)
-        if (previous[n] < was.size())
-            was[previous[n]] = 1;
-    std::vector<ProximityLamp> entering;
-    entering.reserve(measured.size());
-    for (uint32_t index = 0; index < measured.size(); ++index)
+    std::vector<FileCandidate> shell;
+    for (const FileCandidate& candidate : candidates)
+        if (candidate.shell)
+            shell.push_back(candidate);
+    std::sort(shell.begin(), shell.end(), CloserCandidate);
+    if (static_cast<int>(shell.size()) > budget)
+        shell.resize(static_cast<size_t>(budget));
+    std::vector<FileCandidate> closeSeats;
+    std::vector<FileCandidate> farSeats;
+    for (const FileCandidate& candidate : candidates)
     {
-        const LampFog& fog = measured[index];
-        if (!fog.usable || !(fog.radius > 0.0f))
+        if (ShellWon(shell, candidate.index))
             continue;
-        const float stayRadius = fog.radius * kRadiusStayScale;
-        ProximityLamp lamp;
-        lamp.index = index;
-        lamp.distanceSq = fog.distanceSq;
-        lamp.radius = fog.radius;
-        if (was[index] != 0 && fog.distanceSq <= stayRadius * stayRadius)
-            staying.push_back(lamp);
-        else if (fog.distanceSq <= fog.radius * fog.radius)
-            entering.push_back(lamp);
+        if (!(candidate.admit || candidate.stay))
+            continue;
+        if (candidate.distance < kFarFogLodYards)
+            closeSeats.push_back(candidate);
+        else
+            farSeats.push_back(candidate);
     }
-    std::sort(staying.begin(), staying.end(), CloserLamp);
-    std::sort(entering.begin(), entering.end(), CloserLamp);
-    if (static_cast<int>(staying.size()) > budget)
-        staying.resize(static_cast<size_t>(budget));
-    for (const ProximityLamp& lamp : entering)
+    std::sort(closeSeats.begin(), closeSeats.end(), CloserCandidate);
+    std::sort(farSeats.begin(), farSeats.end(), CloserCandidate);
+    uint32_t closeTake = static_cast<uint32_t>(
+        std::min(closeSeats.size(), static_cast<size_t>(kFileViewNearSeats)));
+    uint32_t farTake =
+        static_cast<uint32_t>(std::min(farSeats.size(), static_cast<size_t>(kFileViewFarSeats)));
+    uint32_t spare = kViewMapLights - closeTake - farTake;
+    if (spare > 0 && closeSeats.size() > closeTake)
     {
-        if (static_cast<int>(staying.size()) >= budget)
+        const uint32_t extra = static_cast<uint32_t>(
+            std::min(closeSeats.size() - closeTake, static_cast<size_t>(spare)));
+        closeTake += extra;
+        spare -= extra;
+    }
+    if (spare > 0 && farSeats.size() > farTake)
+    {
+        const uint32_t extra =
+            static_cast<uint32_t>(std::min(farSeats.size() - farTake, static_cast<size_t>(spare)));
+        farTake += extra;
+    }
+    for (const FileCandidate& candidate : shell)
+    {
+        if (pick.shellCount >= kProximityMapLights)
             break;
-        staying.push_back(lamp);
-    }
-    if (budget > 0 && static_cast<int>(staying.size()) == budget)
-    {
-        const float scaleSq = kMapLightIncumbentScale * kMapLightIncumbentScale;
-        for (const ProximityLamp& neu : entering)
-        {
-            bool already = false;
-            for (const ProximityLamp& kept : staying)
-                already = already || kept.index == neu.index;
-            if (already)
-                continue;
-            int farthest = 0;
-            for (int i = 1; i < static_cast<int>(staying.size()); ++i)
-                if (CloserLamp(staying[static_cast<size_t>(farthest)], staying[static_cast<size_t>(i)]))
-                    farthest = i;
-            if (!(neu.distanceSq * scaleSq < staying[static_cast<size_t>(farthest)].distanceSq))
-                break;
-            staying[static_cast<size_t>(farthest)] = neu;
-        }
-    }
-    std::vector<uint8_t> now(measured.size(), 0);
-    for (const ProximityLamp& lamp : staying)
-        if (lamp.index < now.size())
-            now[lamp.index] = 1;
-    for (uint32_t n = 0; n < previousCount; ++n)
-    {
-        const uint32_t index = previous[n];
-        if (index >= measured.size() || now[index] != 0 || !measured[index].usable)
+        if (!KeepFileSeat(lights, live, candidate.index))
             continue;
-        handoff.push_back(index);
+        pick.shell[pick.shellCount++] = candidate.index;
+    }
+    for (uint32_t i = 0; i < closeTake && pick.viewCount < kViewMapLights; ++i)
+    {
+        if (!KeepFileSeat(lights, live, closeSeats[i].index))
+            continue;
+        pick.view[pick.viewCount++] = closeSeats[i].index;
+    }
+    for (uint32_t i = 0; i < farTake && pick.viewCount < kViewMapLights; ++i)
+    {
+        if (!KeepFileSeat(lights, live, farSeats[i].index))
+            continue;
+        pick.view[pick.viewCount++] = farSeats[i].index;
     }
 }
+}
+
+void ResetFileSeatIndex()
+{
+    ClearFileSeatIndex();
 }
 
 namespace
@@ -474,7 +601,7 @@ bool RejectMapLights(std::FILE* file, MapLightSet& out, const char* path)
 {
     out.lights.clear();
     out.rooms.clear();
-    ResetTorchedLinkGrid();
+    ResetFileSeatIndex();
     if (file)
         std::fclose(file);
     VF_LOG_ERROR("map lights %s rejected", path);
@@ -508,6 +635,7 @@ bool LoadMapLights(const std::string& path, MapLightSet& out)
     std::FILE* file = std::fopen(path.c_str(), "rb");
     if (!file)
     {
+        ResetFileSeatIndex();
         VF_LOG_INFO("no map lights at %s", path.c_str());
         return false;
     }
@@ -564,7 +692,7 @@ bool LoadMapLights(const std::string& path, MapLightSet& out)
         out.rooms.push_back(box);
     }
     std::fclose(file);
-    ResetTorchedLinkGrid();
+    ResetFileSeatIndex();
     VF_LOG_INFO("map lights: %u records, %u rooms from %s", static_cast<unsigned>(out.lights.size()),
                 static_cast<unsigned>(out.rooms.size()), path.c_str());
     return true;
@@ -727,6 +855,7 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
         hold.liveCount = 0;
         hold.radiusCount = 0;
         ClearClientFogCandidates();
+        NoteFileFogHold(hold);
         return;
     }
     frame.localLights.mapLightCount = 0;
@@ -743,101 +872,55 @@ void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLight
         hold.count = 0;
         hold.radiusCount = 0;
         ClearClientFogCandidates();
+        NoteFileFogHold(hold);
         return;
     }
     KeepLiveLightsInView(frame.localLights, frame, hold);
     SeatLiveFog(frame.localLights, frame, hold);
-    for (const MapLight& light : lights.lights)
-    {
-        if (light.mapId < 0 || light.mapId != frame.mapId)
-            continue;
-        ++frame.localLights.mapRecordCount;
-    }
+    EnsureFileSeatIndex(lights);
+    frame.localLights.mapRecordCount = FileSeatMapCount(frame.mapId);
     if (!mapLights)
     {
         hold.count = 0;
         hold.radiusCount = 0;
+        NoteFileFogHold(hold);
         return;
     }
 
-    const float nearPlane = ViewNear(frame.glProjection);
     int budget = proximityLights;
     if (budget < 0)
         budget = 0;
     if (budget > static_cast<int>(kProximityMapLights))
         budget = static_cast<int>(kProximityMapLights);
+    uint32_t previousView[kViewMapLights] = {};
+    uint32_t previousViewCount = hold.count;
+    if (previousViewCount > kViewMapLights)
+        previousViewCount = kViewMapLights;
+    for (uint32_t i = 0; i < previousViewCount; ++i)
+        previousView[i] = hold.index[i];
 
-    std::vector<uint32_t> previousView(hold.index, hold.index + hold.count);
-    std::vector<uint32_t> previousRadius(hold.radiusIndex, hold.radiusIndex + hold.radiusCount);
-    std::vector<LampFog> measured(lights.lights.size());
-    for (uint32_t index = 0; index < lights.lights.size(); ++index)
+    const float fogRadius = kTorchedFogChord * TorchedSpan(torchedReach);
+    std::vector<FileCandidate> candidates;
+    GatherFileLampCandidates(lights, frame, fogRadius, previousView, previousViewCount, candidates);
+    FileSeatPick pick;
+    AssignFileFogSeats(candidates, budget, lights, frame.localLights, pick);
+    hold.radiusCount = 0;
+    hold.count = 0;
+    for (uint32_t n = 0; n < pick.shellCount; ++n)
     {
+        const uint32_t index = pick.shell[n];
+        hold.radiusIndex[hold.radiusCount++] = index;
         const MapLight& source = lights.lights[index];
-        if (source.mapId < 0 || source.mapId != frame.mapId)
-            continue;
-        if (YieldsToLive(source, frame.localLights))
-            continue;
         const FileFog fog = ShadeFileFog(source, upload, fileEqualize, torchedReach, mapIntensity);
-        if (!(fog.radius > 0.0f))
-            continue;
-        measured[index].usable = true;
-        measured[index].radius = fog.radius;
-        measured[index].distanceSq = DistanceSquared(source.position, frame.camPos);
+        AppendMapLight(frame.localLights, source, index, fog, frame.camPos);
     }
-
-    std::vector<ProximityLamp> covering;
-    std::vector<uint32_t> handoff;
-    SeatRadius(measured, previousRadius.data(), static_cast<uint32_t>(previousRadius.size()), budget, covering,
-               handoff);
-    std::vector<uint8_t> inRadius(lights.lights.size(), 0);
-    std::vector<uint8_t> wasView(lights.lights.size(), 0);
-    std::vector<uint8_t> wasHandoff(lights.lights.size(), 0);
-    for (const ProximityLamp& lamp : covering)
-        if (lamp.index < inRadius.size())
-            inRadius[lamp.index] = 1;
-    for (uint32_t index : previousView)
-        if (index < wasView.size())
-            wasView[index] = 1;
-    for (uint32_t index : handoff)
-        if (index < wasHandoff.size())
-            wasHandoff[index] = 1;
-
-    std::vector<Candidate> candidates;
-    candidates.reserve(lights.lights.size());
-    for (uint32_t index = 0; index < lights.lights.size(); ++index)
+    for (uint32_t n = 0; n < pick.viewCount; ++n)
     {
-        if (inRadius[index] != 0 || !measured[index].usable)
-            continue;
+        const uint32_t index = pick.view[n];
+        hold.index[hold.count++] = index;
         const MapLight& source = lights.lights[index];
-        const float radius = measured[index].radius;
-        const bool fromView = wasView[index] != 0;
-        const bool fromHandoff = wasHandoff[index] != 0 && !fromView;
-        float view[3];
-        ViewOffset(source.position, frame.camPos, frame.cameraRelativeView, view);
-        const float admit = fromView || fromHandoff ? radius * kMapLightIncumbentScale : radius;
-        if (!SphereInView(view, admit, frame.glProjection, frame.farClip))
-            continue;
-        const float distance = std::sqrt(view[0] * view[0] + view[1] * view[1] + view[2] * view[2]);
-        Candidate candidate;
-        candidate.index = index;
-        candidate.score = ReachScore(radius, distance, nearPlane);
-        candidate.radius = radius;
-        candidate.distance = distance;
-        candidate.band = ViewBand(distance);
-        candidate.incumbent = fromView;
-        candidate.handoff = fromHandoff;
-        candidates.push_back(candidate);
-    }
-    const std::vector<Candidate> chosen = SeatPinnedView(std::move(candidates));
-    PublishChosen(frame.localLights, chosen, lights, upload, hold, fileEqualize, torchedReach, mapIntensity,
-                  frame.camPos);
-    hold.radiusCount = static_cast<uint32_t>(covering.size());
-    for (uint32_t i = 0; i < hold.radiusCount && i < kProximityMapLights; ++i)
-        hold.radiusIndex[i] = covering[i].index;
-    for (const ProximityLamp& lamp : covering)
-    {
-        const MapLight& source = lights.lights[lamp.index];
         const FileFog fog = ShadeFileFog(source, upload, fileEqualize, torchedReach, mapIntensity);
-        AppendMapLight(frame.localLights, source, lamp.index, fog, frame.camPos);
+        AppendMapLight(frame.localLights, source, index, fog, frame.camPos);
     }
+    NoteFileFogHold(hold);
 }

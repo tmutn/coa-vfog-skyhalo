@@ -169,6 +169,15 @@ bool RadiusHeld(const MapLightHold& hold, uint32_t index)
     return false;
 }
 
+bool HoldDisjoint(const MapLightHold& hold)
+{
+    for (uint32_t shell = 0; shell < hold.radiusCount; ++shell)
+        for (uint32_t view = 0; view < hold.count; ++view)
+            if (hold.radiusIndex[shell] == hold.index[view])
+                return false;
+    return true;
+}
+
 bool UploadedNative(const FrameInputs& frame, uintptr_t nativeId)
 {
     const uint32_t begin = frame.localLights.pointLightCount - frame.localLights.mapLightCount;
@@ -360,10 +369,10 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     FrameInputs reachFrame = MapView(0, 1000.0f);
     MapLightHold reachHold;
     SelectMap(reachFrame, true, reach, reachHold);
-    Check(reachFrame.localLights.mapLightCount == 3 && UploadedNative(reachFrame, 0) &&
-              !UploadedNative(reachFrame, 1) && !UploadedNative(reachFrame, 2) && UploadedNative(reachFrame, 3) &&
+    Check(reachFrame.localLights.mapLightCount == 4 && UploadedNative(reachFrame, 0) &&
+              !UploadedNative(reachFrame, 1) && UploadedNative(reachFrame, 2) && UploadedNative(reachFrame, 3) &&
               UploadedNative(reachFrame, 4),
-          "a ball that still crosses the far plane fills a slot; one that starts beyond it stays out");
+          "a padded ball that still crosses the far plane fills a slot, and one behind the camera stays out");
 
     MapLightSet graze;
     graze.lights.push_back(MapLamp(0, 30.0f, 0.0f, 10.0f, 40.0f));
@@ -388,9 +397,10 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     FrameInputs tunnelFrame = MapView(0, 1000.0f);
     MapLightHold tunnelHold;
     SelectMap(tunnelFrame, true, tunnel, tunnelHold);
-    Check(tunnelFrame.localLights.mapLightCount == 2 && UploadedNative(tunnelFrame, 0) &&
-              UploadedNative(tunnelFrame, 1) && !UploadedNative(tunnelFrame, 22),
-          "tunnel brackets keep their seats, and a ball that misses the view stays out");
+    bool tunnelKept = tunnelFrame.localLights.mapLightCount == 22 && !UploadedNative(tunnelFrame, 22);
+    for (uint32_t i = 0; i < 22; ++i)
+        tunnelKept = tunnelKept && UploadedNative(tunnelFrame, i);
+    Check(tunnelKept, "lamps inside the view pad upload with the brackets, and a lamp off to the side stays out");
 
     MapLightSet spread;
     const float cell[4] = {-75.0f, -25.0f, 25.0f, 75.0f};
@@ -490,9 +500,9 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     signedLights.lights.push_back(MapLamp(0, 8.0f, 0.0f, -2.0f, 15.0f));
     MapLightHold signedHold;
     SelectMap(signedCell, true, signedLights, signedHold);
-    Check(signedCell.localLights.mapLightCount == 4 && UploadedNative(signedCell, 0) &&
-              UploadedNative(signedCell, 1) && UploadedNative(signedCell, 2) && UploadedNative(signedCell, 3),
-          "four file lamps whose 20 yard balls meet the view all upload");
+    Check(signedCell.localLights.mapLightCount == 2 && !UploadedNative(signedCell, 0) &&
+              UploadedNative(signedCell, 1) && UploadedNative(signedCell, 2) && !UploadedNative(signedCell, 3),
+          "lamps in front upload, and lamps behind the camera are not view seats");
 
     FrameInputs turned = MapView(0, 1000.0f);
     MapLightSet turnedLights;
@@ -503,10 +513,11 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
         turnedLights.lights.push_back(MapLamp(0, static_cast<float>(i - 8) * 8.0f, 0.0f, 50.0f, 10.0f));
     MapLightHold turnedHold;
     SelectMap(turned, true, turnedLights, turnedHold);
-    Check(turned.localLights.mapLightCount == 18 && UploadedNative(turned, 0) && UploadedNative(turned, 1) &&
-              !UploadedNative(turned, 2),
-          "lamps whose 20 yard ball meets the view upload, including one behind the camera, and one beyond it stays "
-          "out");
+    bool turnedKept = turned.localLights.mapLightCount == 17 && !UploadedNative(turned, 0) &&
+                      UploadedNative(turned, 1) && !UploadedNative(turned, 2);
+    for (uint32_t i = 3; i < 19; ++i)
+        turnedKept = turnedKept && UploadedNative(turned, i);
+    Check(turnedKept, "lamps in front upload, and lamps behind the camera stay out when radius seats are zero");
 
     MapLightSet crowdedNear;
     for (int i = 0; i < 30; ++i)
@@ -514,19 +525,14 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     FrameInputs bandFrame = MapView(0, 1000.0f);
     MapLightHold bandHold;
     SelectMap(bandFrame, true, crowdedNear, bandHold);
-    const bool opened = bandFrame.localLights.mapLightCount == 24 && UploadedNative(bandFrame, 0) &&
-                        UploadedNative(bandFrame, 23) && !UploadedNative(bandFrame, 24);
+    bool opened = bandFrame.localLights.mapLightCount == 24 && bandHold.radiusCount == 0 &&
+                  UploadedNative(bandFrame, 0) && UploadedNative(bandFrame, 23) && !UploadedNative(bandFrame, 24);
     crowdedNear.lights.push_back(MapLamp(0, 0.0f, 0.0f, 28.0f, 10.0f));
     bandFrame = MapView(0, 1000.0f);
     SelectMap(bandFrame, true, crowdedNear, bandHold);
-    const bool mildStays = opened && bandFrame.localLights.mapLightCount == 24 && UploadedNative(bandFrame, 0) &&
-                           UploadedNative(bandFrame, 23) && !UploadedNative(bandFrame, 30);
-    crowdedNear.lights.push_back(MapLamp(0, 0.0f, 0.0f, 10.0f, 10.0f));
-    bandFrame = MapView(0, 1000.0f);
-    SelectMap(bandFrame, true, crowdedNear, bandHold);
-    Check(mildStays && bandFrame.localLights.mapLightCount == 24 && UploadedNative(bandFrame, 0) &&
-              UploadedNative(bandFrame, 31) && !UploadedNative(bandFrame, 23) && !UploadedNative(bandFrame, 30),
-          "a full near band keeps its incumbents against a mild newcomer and yields one seat to a much closer lamp");
+    Check(opened && bandFrame.localLights.mapLightCount == 24 && UploadedNative(bandFrame, 0) &&
+              UploadedNative(bandFrame, 30) && !UploadedNative(bandFrame, 23),
+          "the closest twenty-four lamps inside 80 yards stay seated, and a closer lamp takes the last seat");
 
     FrameInputs moved = MapView(0, 1000.0f);
     AddLiveTorch(moved, 0.0f, 0.0f, 20.0f, 15.0f, 9);
@@ -755,9 +761,9 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     nearestLights.rooms.push_back(RoomBox(0, -40.0f, -40.0f, -40.0f, 40.0f, 40.0f, 40.0f));
     MapLightHold nearestHold;
     SelectMap(nearest, true, nearestLights, nearestHold);
-    Check(nearest.localLights.pointLightCount == 9 && nearest.localLights.mapLightCount == 1 &&
-              UploadedNative(nearest, 0) && !UploadedNative(nearest, 1),
-          "eight live seats stay, and the lamp whose 20 yard ball meets the view uploads");
+    Check(nearest.localLights.pointLightCount == 8 && nearest.localLights.mapLightCount == 0 &&
+              !UploadedNative(nearest, 0) && !UploadedNative(nearest, 1),
+          "eight live seats stay, and lamps behind the camera are not view seats");
 
     FrameInputs unmatched = MapView(0, 1000.0f);
     unmatched.localLights.cameraInterior = true;
@@ -772,7 +778,7 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     FrameInputs stacked = MapView(0, 1000.0f);
     stacked.localLights.cameraInterior = true;
     MapLightSet stackedLights;
-    stackedLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 0.0f, 40.0f));
+    stackedLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 4.0f, 40.0f));
     stackedLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 10.0f, 10.0f));
     stackedLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 80.0f, 10.0f));
     stackedLights.lights[0].interior = true;
@@ -813,15 +819,16 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
         fullSeatLights.lights.push_back(MapLamp(0, 0.0f, static_cast<float>(i), 0.0f, 40.0f));
     MapLightHold fullSeatHold;
     SelectNear(fullSeats, true, fullSeatLights, fullSeatHold, 8);
-    bool seatsKept = fullSeats.localLights.pointLightCount == 17 && fullSeats.localLights.mapLightCount == 9 &&
-                     fullSeatHold.count == 1 && fullSeatHold.index[0] == 8 && UploadedNative(fullSeats, 8);
+    bool seatsKept = fullSeats.localLights.pointLightCount == 16 && fullSeats.localLights.mapLightCount == 8 &&
+                     fullSeatHold.count == 0 && !UploadedNative(fullSeats, 8);
     for (int i = 0; i < 8; ++i)
         seatsKept = seatsKept && LiveNative(fullSeats, static_cast<uintptr_t>(100 + i));
     for (int i = 8; i < 16; ++i)
         seatsKept = seatsKept && !LiveNative(fullSeats, static_cast<uintptr_t>(100 + i));
     for (int i = 0; i < 8; ++i)
         seatsKept = seatsKept && UploadedNative(fullSeats, static_cast<uintptr_t>(i));
-    Check(seatsKept, "eight live seats stay, eight radius lamps upload, and the ninth takes a view seat");
+    Check(seatsKept,
+          "eight live seats stay, eight around-you lamps upload, and the ninth beside the camera stays out");
 
     FrameInputs outside = MapView(0, 1000.0f);
     MapLightSet indoorPosts;
@@ -883,9 +890,9 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
         AddLiveTorch(blocked, 0.0f, 0.0f, 20.0f, 15.0f, static_cast<uintptr_t>(300 + i));
     MapLightHold blockedHold;
     SelectNear(blocked, true, rear, blockedHold, 0);
-    Check(blocked.localLights.pointLightCount == 9 && blocked.localLights.mapLightCount == 1 &&
-              UploadedNative(blocked, 0),
-          "zero radius seats still give a covering lamp a view seat of its own");
+    Check(blocked.localLights.pointLightCount == 8 && blocked.localLights.mapLightCount == 0 &&
+              !UploadedNative(blocked, 0),
+          "zero radius seats leave a lamp behind the camera unseated");
 
     FrameInputs switchedOff = MapView(0, 1000.0f);
     MapLightHold switchedHold;
@@ -934,19 +941,31 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
 
     FrameInputs cone = MapView(0, 1000.0f);
     MapLightSet coneLights;
-    coneLights.lights.push_back(MapLamp(0, 30.0f, 0.0f, 10.0f, 10.0f));
+    coneLights.lights.push_back(MapLamp(0, 135.0f, 0.0f, 100.0f, 10.0f));
     MapLightHold coneHold;
     SelectMap(cone, true, coneLights, coneHold);
     const bool coneAdmitted = cone.localLights.mapLightCount == 1 && UploadedNative(cone, 0) && coneHold.count == 1;
-    coneLights.lights[0].position[0] = 40.0f;
+    coneLights.lights[0].position[0] = 155.0f;
     cone = MapView(0, 1000.0f);
     SelectMap(cone, true, coneLights, coneHold);
     const bool coneHeld = coneAdmitted && cone.localLights.mapLightCount == 1 && UploadedNative(cone, 0);
     MapLightHold coneFresh;
     cone = MapView(0, 1000.0f);
     SelectMap(cone, true, coneLights, coneFresh);
-    Check(coneHeld && cone.localLights.mapLightCount == 0 && coneFresh.count == 0,
-          "a view lamp stays while its ball meets the wider cone, and a fresh list drops that same lamp");
+    const bool coneFreshOut = coneHeld && cone.localLights.mapLightCount == 0 && coneFresh.count == 0;
+    coneLights.lights[0].position[0] = 175.0f;
+    cone = MapView(0, 1000.0f);
+    SelectMap(cone, true, coneLights, coneHold);
+    const bool coneDropped = coneFreshOut && cone.localLights.mapLightCount == 0;
+    coneLights.lights[0].position[0] = 135.0f;
+    coneLights.lights[0].position[2] = 100.0f;
+    cone = MapView(0, 1000.0f);
+    SelectMap(cone, true, coneLights, coneHold);
+    coneLights.lights[0].position[2] = -10.0f;
+    cone = MapView(0, 1000.0f);
+    SelectMap(cone, true, coneLights, coneHold);
+    Check(coneDropped && cone.localLights.mapLightCount == 0 && coneHold.count == 0,
+          "a fresh list admits the 8 degree pad, an incumbent stays to 12, and a lamp behind the camera drops");
 
     FrameInputs widen = MapView(0, 1000.0f);
     AddLiveTorch(widen, 0.0f, 0.0f, 20.0f, 15.0f, 41);
@@ -1006,13 +1025,13 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     MapLightHold depthHold;
     SelectMap(depth, true, depthLights, depthHold);
     bool depthKept = depth.localLights.mapLightCount == 24 && UploadedFarStep(depth, 0) == 0 &&
-                     UploadedFarStep(depth, 30) == 1;
-    for (int i = 0; i < 14; ++i)
+                     UploadedFarStep(depth, 30) == 1 && UploadedNative(depth, 30) && !UploadedNative(depth, 38);
+    for (int i = 0; i < 16; ++i)
         depthKept = depthKept && UploadedNative(depth, static_cast<uintptr_t>(i));
-    depthKept = depthKept && !UploadedNative(depth, 14);
-    for (int i = 30; i < 40; ++i)
+    depthKept = depthKept && !UploadedNative(depth, 16);
+    for (int i = 30; i < 38; ++i)
         depthKept = depthKept && UploadedNative(depth, static_cast<uintptr_t>(i));
-    Check(depthKept, "past 24 view lamps, every far lamp stays and the near band keeps the closest 14");
+    Check(depthKept, "sixteen near lamps and eight far lamps upload, and the farther ones in each group stay out");
 
     FrameInputs march = MapView(0, 1000.0f);
     MapLightSet marchLights;
@@ -1025,36 +1044,22 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
 
     depth = MapView(0, 1000.0f);
     SelectMap(depth, true, depthLights, depthHold);
-    bool depthStuck = depth.localLights.mapLightCount == 24 && !UploadedNative(depth, 14);
-    for (int i = 0; i < 14; ++i)
-        depthStuck = depthStuck && UploadedNative(depth, static_cast<uintptr_t>(i));
-    for (int i = 30; i < 40; ++i)
-        depthStuck = depthStuck && UploadedNative(depth, static_cast<uintptr_t>(i));
-    Check(depthStuck, "a second look keeps every far lamp and still leaves the fifteenth near lamp out");
+    bool depthStuck = depth.localLights.mapLightCount == 24 && UploadedNative(depth, 0) &&
+                      UploadedNative(depth, 30) && !UploadedNative(depth, 16) && !UploadedNative(depth, 38);
+    Check(depthStuck, "a second look keeps the closest sixteen near lamps and the closest eight far lamps");
 
-    MapLightSet pinnedLights;
+    MapLightSet middleLights;
+    for (int i = 0; i < 16; ++i)
+        middleLights.lights.push_back(MapLamp(0, static_cast<float>(i) * 0.5f, 0.0f, 30.0f, 10.0f));
+    middleLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 50.0f, 10.0f));
     for (int i = 0; i < 8; ++i)
-        pinnedLights.lights.push_back(MapLamp(0, static_cast<float>(i) * 0.5f, 0.0f, 200.0f, 10.0f));
-    for (int i = 0; i < 8; ++i)
-        pinnedLights.lights.push_back(MapLamp(0, static_cast<float>(i) * 0.5f, 0.0f, 50.0f, 10.0f));
-    for (int i = 0; i < 7; ++i)
-        pinnedLights.lights.push_back(MapLamp(0, static_cast<float>(i), 0.0f, 30.0f, 10.0f));
-    pinnedLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 39.0f, 10.0f));
-    FrameInputs pinned = MapView(0, 1000.0f);
-    MapLightHold pinnedHold;
-    SelectMap(pinned, true, pinnedLights, pinnedHold);
-    const bool pinnedOpen = pinned.localLights.mapLightCount == 24 && UploadedNative(pinned, 23) &&
-                            UploadedNative(pinned, 8) && UploadedNative(pinned, 0);
-    pinnedLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 34.0f, 10.0f));
-    pinned = MapView(0, 1000.0f);
-    SelectMap(pinned, true, pinnedLights, pinnedHold);
-    const bool waiterWaits = pinnedOpen && UploadedNative(pinned, 23) && !UploadedNative(pinned, 24);
-    pinnedLights.lights[23].position[2] = 41.0f;
-    pinned = MapView(0, 1000.0f);
-    SelectMap(pinned, true, pinnedLights, pinnedHold);
-    Check(waiterWaits && UploadedNative(pinned, 23) && UploadedNative(pinned, 8) && UploadedNative(pinned, 0) &&
-              !UploadedNative(pinned, 24),
-          "a seated lamp keeps its seat across 40 yards, and the lamp waiting in the near band stays off");
+        middleLights.lights.push_back(MapLamp(0, static_cast<float>(i) * 0.5f, 0.0f, 120.0f, 10.0f));
+    FrameInputs middle = MapView(0, 1000.0f);
+    MapLightHold middleHold;
+    SelectMap(middle, true, middleLights, middleHold);
+    bool middleKept = middle.localLights.mapLightCount == 24 && !UploadedNative(middle, 16) &&
+                      UploadedNative(middle, 0) && UploadedNative(middle, 17);
+    Check(middleKept, "a lamp between the sixteen nearest and the far quota does not upload");
 
     MapLightSet turnLights;
     for (int i = 0; i < 24; ++i)
@@ -1067,12 +1072,13 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
         turnLights.lights.push_back(MapLamp(0, static_cast<float>(i) * 0.5f, 0.0f, 120.0f, 10.0f));
     turn = MapView(0, 1000.0f);
     SelectMap(turn, true, turnLights, turnHold);
-    bool turnKept = turnFull && turn.localLights.mapLightCount == 24;
-    for (int i = 0; i < 24; ++i)
+    bool turnKept = turnFull && turn.localLights.mapLightCount == 24 && !UploadedNative(turn, 16) &&
+                    !UploadedNative(turn, 32) && UploadedNative(turn, 24);
+    for (int i = 0; i < 16; ++i)
         turnKept = turnKept && UploadedNative(turn, static_cast<uintptr_t>(i));
-    for (int i = 24; i < 33; ++i)
-        turnKept = turnKept && !UploadedNative(turn, static_cast<uintptr_t>(i));
-    Check(turnKept, "twenty-four seated near lamps stay when nine far lamps enter the view");
+    for (int i = 24; i < 32; ++i)
+        turnKept = turnKept && UploadedNative(turn, static_cast<uintptr_t>(i));
+    Check(turnKept, "far lamps take the eight far seats, and the near twenty-four do not all stay");
 
     MapLightSet edgeLights;
     for (int i = 0; i < 9; ++i)
@@ -1085,30 +1091,26 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     edgeLights.lights[8].position[2] = 13.9f;
     edge = MapView(0, 1000.0f);
     SelectNear(edge, true, edgeLights, edgeHold, 8);
-    const bool inchStays = edgeOpen && edgeHold.radiusCount == 8 && RadiusHeld(edgeHold, 7) &&
-                           !RadiusHeld(edgeHold, 8) && edgeHold.count == 1 && edgeHold.index[0] == 8;
-    edgeLights.lights[8].position[2] = 11.0f;
-    edge = MapView(0, 1000.0f);
-    SelectNear(edge, true, edgeLights, edgeHold, 8);
-    Check(inchStays && RadiusHeld(edgeHold, 8) && !RadiusHeld(edgeHold, 7) && UploadedNative(edge, 7) &&
-              UploadedNative(edge, 8),
-          "an inch closer does not take a radius seat, and a lamp 1.25 times closer does");
+    const bool inchTakes = edgeOpen && edgeHold.radiusCount == 8 && RadiusHeld(edgeHold, 8) &&
+                           !RadiusHeld(edgeHold, 7) && edgeHold.count == 1 && edgeHold.index[0] == 7 &&
+                           UploadedNative(edge, 7) && UploadedNative(edge, 8);
+    Check(inchTakes, "an inch closer takes an around-you seat, and the lamp it displaces keeps a view seat");
 
     MapLightSet shellLights;
-    shellLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 19.0f, 40.0f));
+    shellLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 25.0f, 40.0f));
     FrameInputs shell = MapView(0, 1000.0f);
     MapLightHold shellHold;
     SelectNear(shell, true, shellLights, shellHold, 8);
-    const bool shellIn = shellHold.radiusCount == 1 && RadiusHeld(shellHold, 0);
-    shellLights.lights[0].position[2] = 21.0f;
+    const bool shellIn = shellHold.radiusCount == 1 && RadiusHeld(shellHold, 0) && shellHold.count == 0;
+    shellLights.lights[0].position[2] = 50.0f;
     shell = MapView(0, 1000.0f);
     SelectNear(shell, true, shellLights, shellHold, 8);
-    const bool shellStays = shellIn && shellHold.radiusCount == 1 && UploadedNative(shell, 0);
+    const bool shellPast = shellIn && shellHold.radiusCount == 0 && shellHold.count == 1 && UploadedNative(shell, 0);
     FrameInputs shellFresh = MapView(0, 1000.0f);
     MapLightHold shellFreshHold;
     SelectNear(shellFresh, true, shellLights, shellFreshHold, 8);
-    Check(shellStays && shellFreshHold.radiusCount == 0 && UploadedNative(shellFresh, 0),
-          "a radius seat stays out to 1.1 times the ball, and a fresh list at that distance uses a view seat");
+    Check(shellPast && shellFreshHold.radiusCount == 0 && shellFreshHold.count == 1 && UploadedNative(shellFresh, 0),
+          "a lamp inside the shell pad keeps an around-you seat, and past that pad it uses a view seat");
 
     MapLightSet leaveLights;
     leaveLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 0.0f, 40.0f));
@@ -1116,11 +1118,11 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     MapLightHold leaveHold;
     SelectNear(leave, true, leaveLights, leaveHold, 8);
     const bool leaveIn = leaveHold.radiusCount == 1 && leaveHold.count == 0;
-    leaveLights.lights[0].position[2] = 23.0f;
+    leaveLights.lights[0].position[2] = 50.0f;
     leave = MapView(0, 1000.0f);
     SelectNear(leave, true, leaveLights, leaveHold, 8);
     Check(leaveIn && leaveHold.radiusCount == 0 && leaveHold.count == 1 && UploadedNative(leave, 0),
-          "a lamp that leaves the 1.1 ball keeps a view seat in the same frame");
+          "a lamp that leaves the around-you pad keeps a view seat in the same frame");
 
     MapLightSet crowdLights;
     crowdLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 0.0f, 40.0f));
@@ -1131,12 +1133,12 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     SelectNear(crowd, true, crowdLights, crowdHold, 8);
     const bool crowdIn = crowdHold.radiusCount == 1 && RadiusHeld(crowdHold, 0) &&
                          crowd.localLights.mapLightCount == 25;
-    crowdLights.lights[0].position[2] = 23.0f;
+    crowdLights.lights[0].position[2] = 50.0f;
     crowd = MapView(0, 1000.0f);
     SelectNear(crowd, true, crowdLights, crowdHold, 8);
-    Check(crowdIn && crowdHold.radiusCount == 0 && UploadedNative(crowd, 0) && !UploadedNative(crowd, 24) &&
+    Check(crowdIn && crowdHold.radiusCount == 0 && !UploadedNative(crowd, 0) && UploadedNative(crowd, 24) &&
               UploadedNative(crowd, 1),
-          "a lamp leaving the ball replaces the farthest near view lamp and stays uploaded");
+          "a lamp that leaves the around-you pad stays out while twenty-four nearer lamps fill the view");
 
     MapLightSet trimLights;
     for (int i = 0; i < 8; ++i)
@@ -1176,4 +1178,88 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     SelectSharedPointLights(memory, false, true, memoryLights, MapUpload(), memoryHold, 8);
     Check(offCleared && memoryHold.radiusCount == 0 && memoryHold.count == 0,
           "a map change, map lights off, and local lights off clear the radius memory");
+
+    MapLightSet quarterLights;
+    quarterLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 25.0f, 10.0f));
+    quarterLights.lights.push_back(MapLamp(0, 200.0f, 0.0f, 0.0f, 10.0f));
+    FrameInputs quarterFrame = MapView(0, 1000.0f);
+    MapLightHold quarterHold;
+    SelectSharedPointLights(quarterFrame, true, true, quarterLights, MapUpload(), quarterHold, 8, 1.0f, 0.25f);
+    Check(quarterFrame.localLights.mapLightCount == 1 && quarterHold.radiusCount == 1 && RadiusHeld(quarterHold, 0) &&
+              !RadiusHeld(quarterHold, 1) && UploadedNative(quarterFrame, 0) && !UploadedNative(quarterFrame, 1),
+          "reach 0.25 keeps a lamp at 25 yards in the around-you seats and leaves a lamp at 200 yards out");
+
+    MapLightSet overheadLights;
+    overheadLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 400.0f, 10.0f));
+    overheadLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 10.0f, 10.0f));
+    FrameInputs overheadFrame = MapView(0, 1000.0f);
+    MapLightHold overheadHold;
+    SelectNear(overheadFrame, true, overheadLights, overheadHold, 8);
+    Check(!RadiusHeld(overheadHold, 0) && RadiusHeld(overheadHold, 1) && UploadedNative(overheadFrame, 1),
+          "a lamp 400 yards up is not an around-you seat, and the lamp at 10 yards is");
+
+    MapLightSet batchLights;
+    for (int i = 0; i < 8; ++i)
+        batchLights.lights.push_back(MapLamp(0, static_cast<float>(i) * 0.2f, 0.0f, -5.0f, 10.0f));
+    for (int i = 0; i < 20; ++i)
+        batchLights.lights.push_back(MapLamp(0, static_cast<float>(i) * 0.2f, 0.0f, 50.0f, 10.0f));
+    for (int i = 0; i < 10; ++i)
+        batchLights.lights.push_back(MapLamp(0, static_cast<float>(i) * 0.2f, 0.0f, 150.0f, 10.0f));
+    FrameInputs batchFrame = MapView(0, 1000.0f);
+    MapLightHold batchHold;
+    SelectNear(batchFrame, true, batchLights, batchHold, 8);
+    bool batchKept = batchFrame.localLights.mapLightCount == 32 && batchFrame.localLights.pointLightCount == 32 &&
+                     batchHold.radiusCount == 8 && batchHold.count == 24 && HoldDisjoint(batchHold);
+    batchKept = batchKept && UploadedNative(batchFrame, 0) && UploadedNative(batchFrame, 7);
+    batchKept = batchKept && UploadedNative(batchFrame, 8) && UploadedNative(batchFrame, 23) &&
+                !UploadedNative(batchFrame, 24);
+    batchKept = batchKept && UploadedNative(batchFrame, 28) && UploadedNative(batchFrame, 35) &&
+                !UploadedNative(batchFrame, 37);
+    batchFrame = MapView(0, 1000.0f);
+    SelectNear(batchFrame, true, batchLights, batchHold, 0);
+    Check(batchKept && batchHold.radiusCount == 0 && batchFrame.localLights.mapLightCount == 24 &&
+              !UploadedNative(batchFrame, 0) && UploadedNative(batchFrame, 8) && UploadedNative(batchFrame, 28),
+          "thirty-two file lamps fill the around-you seats and the view, and zero radius seats drop only the shell");
+
+    MapLightSet twinLights;
+    twinLights.lights.push_back(MapLamp(0, 0.0f, 0.0f, 10.0f, 10.0f));
+    twinLights.lights.push_back(MapLamp(4418, 0.0f, 0.0f, 10.0f, 10.0f));
+    FrameInputs twinFrame = MapView(0, 1000.0f);
+    MapLightHold twinHold;
+    SelectNear(twinFrame, true, twinLights, twinHold, 8);
+    Check(twinFrame.localLights.mapLightCount == 1 && twinFrame.localLights.mapRecordCount == 1 &&
+              UploadedNative(twinFrame, 0) && !UploadedNative(twinFrame, 1),
+          "the map 4418 twin stays out of a map 0 query, and that map's record count is 1");
+
+    ResetFileSeatIndex();
+    MapLightSet crossLights;
+    crossLights.lights.push_back(MapLamp(0, 3000.0f, 0.0f, 30.0f, 10.0f));
+    FrameInputs crossFrame = MapView(0, 1000.0f);
+    MapLightHold crossHold;
+    SelectNear(crossFrame, true, crossLights, crossHold, 8);
+    const bool crossFar = crossFrame.localLights.mapLightCount == 0;
+    crossLights.lights[0].position[0] = 0.0f;
+    crossFrame = MapView(0, 1000.0f);
+    SelectNear(crossFrame, true, crossLights, crossHold, 8);
+    const bool crossMiss = crossFar && crossFrame.localLights.mapLightCount == 0;
+    ResetFileSeatIndex();
+    crossFrame = MapView(0, 1000.0f);
+    SelectNear(crossFrame, true, crossLights, crossHold, 8);
+    Check(crossMiss && crossFrame.localLights.mapLightCount == 1 && UploadedNative(crossFrame, 0) &&
+              crossHold.radiusCount == 1,
+          "a lamp that crosses into the query cells stays out until the seat index is rebuilt");
+
+    ResetFileSeatIndex();
+    MapLightSet nudgeLights;
+    nudgeLights.lights.push_back(MapLamp(0, 10.0f, 0.0f, 30.0f, 10.0f));
+    FrameInputs nudgeFrame = MapView(0, 1000.0f);
+    MapLightHold nudgeHold;
+    SelectNear(nudgeFrame, true, nudgeLights, nudgeHold, 8);
+    const bool nudgeIn = nudgeFrame.localLights.mapLightCount == 1 && RadiusHeld(nudgeHold, 0);
+    nudgeLights.lights[0].position[0] = 20.0f;
+    nudgeFrame = MapView(0, 1000.0f);
+    SelectNear(nudgeFrame, true, nudgeLights, nudgeHold, 8);
+    Check(nudgeIn && nudgeFrame.localLights.mapLightCount == 1 && RadiusHeld(nudgeHold, 0),
+          "a small move inside the same cell keeps the around-you seat without rebuilding the index");
+    ResetFileSeatIndex();
 }

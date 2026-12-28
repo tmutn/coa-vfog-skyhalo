@@ -10,9 +10,12 @@ constexpr uint32_t kMaxLocalPointLights = kClientFogLights + kViewMapLights + kP
 constexpr uint32_t kLocalLightTextureWidth = 128;
 constexpr float kFarFogLodYards = 80.0f;
 constexpr float kFileLiveYieldYards = 2.0f;
+constexpr uint32_t kFileViewNearSeats = 16;
+constexpr uint32_t kFileViewFarSeats = 8;
 static_assert(kMaxLocalPointLights * 3 <= kLocalLightTextureWidth,
               "each selected point light occupies three texels");
-static_assert(kViewMapLights % 3 == 0, "view seats split into three equal depth bands");
+static_assert(kFileViewNearSeats + kFileViewFarSeats == kViewMapLights, "view seats split near and far");
+static_assert(kProximityMapLights + kViewMapLights == 32u, "file fog seats stay within the march");
 constexpr float kLocalPointLightContributionCutoff = 1.0f / 256.0f;
 constexpr float kMaxLocalPointLightRadius = 200.0f;
 constexpr float kLocalLightGamma = 2.2f;

@@ -230,13 +230,14 @@ bool DrawLight(Config& c)
                       "Off: gamma");
     changed |= Toggle("Local lights", c.localLights, "Scatter nearby point lights from the world into the fog");
     changed |= Toggle("Map lights", c.mapLights,
-                      "File lamps take fog seats. Eight whose ball covers you stay reserved, then twenty-four whose "
-                      "ball meets the view. A held torch or a spell uses eight seats of its own and does not take "
-                      "those. Off: no file fog and no client links.");
+                      "File lamps take fog seats. Up to eight seats take the nearest lamps around you, out to the fog "
+                      "ball plus 20 yards. Twenty-four follow the view, sixteen inside 80 yards and eight farther. A "
+                      "lamp is admitted shortly before its ball enters the view. A held torch or a spell uses eight "
+                      "seats of its own. Off: no file fog and no client links.");
     changed |= Toggle("Torched file lights", c.torchedFileLights,
-                      "The nearest marked file lamps join the client's point-light list, so characters and creatures "
-                      "treat them as torches in the lamp's colour. File fog stays while Map lights is on. Off: no "
-                      "links.");
+                      "Marked lamps that won a fog seat join the client's point-light list. Characters and creatures "
+                      "take the client's four nearest of those. Unmarked lamps stay off. File fog stays while Map "
+                      "lights is on. Off: no links.");
     changed |= Slider("Torched file intensity", c.torchedFileIntensity, 0.0f, 4.0f, "%.2f",
                       "Brightness of the projected light from marked file lamps. Equalize is applied first. "
                       "Characters and creatures use that light. The fog uses Map light intensity.");
@@ -248,11 +249,11 @@ bool DrawLight(Config& c)
                       "It does not scale the projected lamp, reach, or the light grid.");
     changed |= Slider("Torched file reach", c.torchedFileReach, 0.25f, 2.0f, "%.2f",
                       "How far every file lamp's fog ball reaches. 1 is 20 yards. 2 is about twice that, on "
-                      "characters and in the fog. It does not change which four lights a character keeps, or the "
-                      "light grid.");
+                      "characters and in the fog. A shorter reach can drop lamps from the around-you seats and the "
+                      "view, so the four lights on a character can change. The light grid does not use this.");
     changed |= SliderInt("Radius seats", c.proximityLights, 0, 8,
-                         "How many of the eight around-you seats are filled. Those are the file lamps whose fog ball "
-                         "contains you. 0 leaves that set empty.");
+                         "How many of the eight around-you seats are filled. 0 leaves that set empty. The twenty-four "
+                         "view seats stay.");
     changed |= Slider("Ground tint", c.groundTint, 0.0f, 2.0f, "%.2f",
                       "Multiplies the scene by a light grid around you. 0 leaves surfaces as the client drew them. "
                       "Each cell sums nearby lamp colours, wide and nearly flat, and stops at the ceiling. Cobbles, "
