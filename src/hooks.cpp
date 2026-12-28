@@ -12,6 +12,7 @@
 #include "transparent_fog.h"
 #include "water_classify.h"
 #include "water_renderer.h"
+#include "shadow_aim.h"
 #include "status_log.h"
 #include "world_clock.h"
 
@@ -1124,6 +1125,55 @@ float LiftedFarClipClamp(float farClipSetting, int mapId)
     }
     return result;
 }
+
+bool g_loggedShadowAim = false;
+
+void NoteShadowAimFault()
+{
+    static bool logged = false;
+    if (logged)
+        return;
+    logged = true;
+    VF_LOG_INFO("exterior shadow aim threw; that rebuild keeps the client direction");
+}
+
+void ReplaceShadowAim(float* direction)
+{
+    if (direction == nullptr || !GlobalConfig().Get().shadowAim)
+        return;
+    if (engine::CameraInteriorBlocksShadowAim())
+        return;
+    engine::CelestialDirection body;
+    if (!engine::ReadCelestialDirection(body) || !body.valid)
+        return;
+    float stored[3];
+    if (!ShadowAimDirection(direction, body.toLight, true, stored))
+        return;
+    const float dot = direction[0] * stored[0] + direction[1] * stored[1] + direction[2] * stored[2];
+    direction[0] = stored[0];
+    direction[1] = stored[1];
+    direction[2] = stored[2];
+    if (g_loggedShadowAim)
+        return;
+    g_loggedShadowAim = true;
+    VF_LOG_INFO("exterior shadow aim %s %.3f %.3f %.3f dot %.3f", body.moon ? "moon" : "sun", stored[0], stored[1],
+                stored[2], dot);
+}
+}
+
+using ShadowAimStoreFn = void(__cdecl*)(float* direction, float* other);
+
+extern "C" void __cdecl vf_shadow_aim_store(float* direction, float* other)
+{
+    __try
+    {
+        ReplaceShadowAim(direction);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        NoteShadowAimFault();
+    }
+    reinterpret_cast<ShadowAimStoreFn>(engine::kShadowAimStore)(direction, other);
 }
 
 extern "C" float __cdecl vf_far_clip_clamp(float farClipSetting, int mapId)
@@ -1694,6 +1744,15 @@ void InstallFarClipHooks()
     }
     VF_LOG_INFO("far clip hooks installed at 0x%08X and 0x%08X (FarClipMax %.0f)", static_cast<unsigned>(sites[0]),
                 static_cast<unsigned>(sites[1]), GlobalConfig().Get().farClipMax);
+}
+
+void InstallCascadedShadowAimHook()
+{
+    if (!PatchCallSite(engine::kShadowAimStoreSite, engine::kShadowAimStore,
+                       reinterpret_cast<const void*>(&vf_shadow_aim_store)))
+        return;
+    VF_LOG_INFO("exterior shadow aim installed at 0x%08X -> 0x%08X",
+                static_cast<unsigned>(engine::kShadowAimStoreSite), static_cast<unsigned>(engine::kShadowAimStore));
 }
 
 bool InstallWaterHooks()

@@ -81,4 +81,5 @@ LocalLightCapture CapturePointLightTable(uintptr_t sceneSlot, const float camera
                                          const PointLightUpload& upload, LocalLightInputs& out);
 bool CaptureLocalLightInputs(const float cameraPosition[3], bool withPointLights, const PointLightUpload& upload,
                              LocalLightInputs& out);
+bool CameraInteriorBlocksShadowAim();
 }

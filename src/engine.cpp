@@ -1,6 +1,7 @@
 #include "engine.h"
 
 #include "log.h"
+#include "shadow_aim.h"
 #include "water_classify.h"
 
 #include <algorithm>
@@ -845,6 +846,48 @@ bool ReadDayWindow(float& start, float& end)
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {
+        return false;
+    }
+}
+
+bool ReadCelestialDirectionUnsafe(CelestialDirection& out)
+{
+    const float dayFraction = Read<float>(kDayFraction);
+    const float dayStart = Read<float>(kSunDayStart);
+    const float dayEnd = Read<float>(kSunDayEnd);
+    if (!std::isfinite(dayFraction) || !std::isfinite(dayStart) || !std::isfinite(dayEnd))
+        return false;
+    out.moon = !(dayFraction >= dayStart && dayFraction <= dayEnd);
+    float center[3];
+    float body[3];
+    ReadFloats(kSkyCenter, center, 3);
+    ReadFloats(out.moon ? kMoonPosition : kSunPosition, body, 3);
+    out.toLight[0] = body[0] - center[0];
+    out.toLight[1] = body[1] - center[1];
+    out.toLight[2] = body[2] - center[2];
+    if (!Finite(out.toLight, 3))
+        return false;
+    const float length = std::sqrt(out.toLight[0] * out.toLight[0] + out.toLight[1] * out.toLight[1] +
+                                   out.toLight[2] * out.toLight[2]);
+    if (!(length >= kShadowAimMinLength))
+        return false;
+    out.toLight[0] /= length;
+    out.toLight[1] /= length;
+    out.toLight[2] /= length;
+    out.valid = true;
+    return true;
+}
+
+bool ReadCelestialDirection(CelestialDirection& out)
+{
+    out = {};
+    __try
+    {
+        return ReadCelestialDirectionUnsafe(out);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        out = {};
         return false;
     }
 }

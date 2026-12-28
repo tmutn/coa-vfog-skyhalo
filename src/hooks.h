@@ -17,6 +17,7 @@ void EnableForeverLookOnHookedClient();
 bool InstallTransparentFogHooks();
 
 void InstallFarClipHooks();
+void InstallCascadedShadowAimHook();
 
 struct FogFrameStatus
 {

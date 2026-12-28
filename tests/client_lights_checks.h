@@ -444,9 +444,9 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
 
     Check(!Config().mapLights && Config().torchedFileLights && Config().torchedFileIntensity == 1.0f &&
               Config().mapLightIntensity == 1.0f && Config().fileLightEqualize == 1.52f &&
-              Config().torchedFileReach == 1.0f && !Config().shellClientDim,
+              Config().torchedFileReach == 1.0f && Config().shadowAim,
           "map lights default off, torched file lights on, both intensities 1, equalize 1.52, reach 1, and the "
-          "around-you dim off");
+          "exterior shadow aim on");
     Config tuned;
     tuned.mapLights = true;
     Check(!SameFogSettings(Config(), tuned) && SettingChanges(Config(), tuned) == "MapLights 0 -> 1",
@@ -468,8 +468,9 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     tuned.torchedFileLights = false;
     Check(SettingChanges(Config(), tuned) == "TorchedFileLights 1 -> 0", "torched file lights log their change");
     tuned = Config();
-    tuned.shellClientDim = true;
-    Check(SettingChanges(Config(), tuned) == "ShellClientDim 0 -> 1", "the around-you dim logs its change");
+    tuned.shadowAim = false;
+    Check(SettingChanges(Config(), tuned) == "ShadowAim 1 -> 0" && !SameFogSettings(Config(), tuned),
+          "exterior shadow aim logs its change and discards fog history");
     const std::wstring duskIni = FullPath(outDir + L"\\duskwood-lights.ini");
     Check(CopyFileW(shippedIni.c_str(), duskIni.c_str(), FALSE) != FALSE, "shipped ini copied for file lights");
     const std::string shipped = ReadText(shippedIni);
@@ -479,14 +480,16 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
               shipped.find("MapLightIntensity=1") != std::string::npos &&
               shipped.find("FileLightEqualize=1.52") != std::string::npos &&
               shipped.find("TorchedFileReach=1") != std::string::npos &&
-              shipped.find("ShellClientDim=0") != std::string::npos,
-          "the shipped ini documents the file light settings");
+              shipped.find("ShadowAim=1") != std::string::npos &&
+              shipped.find("ShellClientDim") == std::string::npos,
+          "the shipped ini documents the file light settings and the exterior shadow aim");
     ConfigStore store;
     store.Load(NarrowPath(duskIni));
     Check(!store.Get().mapLights && store.Get().torchedFileLights && store.Get().torchedFileIntensity == 1.0f &&
               store.Get().mapLightIntensity == 1.0f && store.Get().fileLightEqualize == 1.52f &&
-              store.Get().torchedFileReach == 1.0f,
-          "MapLights=0 stays off, torched file lights stay on, both intensities are 1, equalize is 1.52, reach is 1");
+              store.Get().torchedFileReach == 1.0f && store.Get().shadowAim,
+          "MapLights=0 stays off, torched file lights stay on, both intensities are 1, equalize is 1.52, reach is 1, "
+          "and the exterior shadow aim stays on");
     WritePrivateProfileStringW(L"CoAVolFog", L"MapLights", nullptr, duskIni.c_str());
     store.Load(NarrowPath(duskIni));
     Check(!store.Get().mapLights, "an absent MapLights key stays off when FileLights is also absent");
@@ -519,62 +522,15 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     WritePrivateProfileStringW(L"CoAVolFog", L"TorchedFileLights", nullptr, duskIni.c_str());
     store.Load(NarrowPath(duskIni));
     Check(store.Get().torchedFileLights, "an absent TorchedFileLights key stays on");
-    WritePrivateProfileStringW(L"CoAVolFog", L"ShellClientDim", nullptr, duskIni.c_str());
+    WritePrivateProfileStringW(L"CoAVolFog", L"ShadowAim", nullptr, duskIni.c_str());
     store.Load(NarrowPath(duskIni));
-    Check(!store.Get().shellClientDim, "an absent ShellClientDim key stays off");
-    WritePrivateProfileStringW(L"CoAVolFog", L"ShellClientDim", L"2", duskIni.c_str());
+    Check(store.Get().shadowAim, "an absent ShadowAim key stays on");
+    WritePrivateProfileStringW(L"CoAVolFog", L"ShadowAim", L"0", duskIni.c_str());
     store.Load(NarrowPath(duskIni));
-    Check(store.Get().shellClientDim, "ShellClientDim=2 clamps on");
-
-    MapLightHold none;
-    MapLightHold seats;
-    seats.radiusCount = 1;
-    seats.radiusIndex[0] = 2;
-    seats.count = 1;
-    seats.index[0] = 5;
-    Check(!FileFogShellSeat(none, 0) && FileFogShellSeat(seats, 2) && !FileFogShellSeat(seats, 5),
-          "only a filled around-you seat is dimmed, and an empty set leaves lamp 0 alone");
-    MapLight lamp = DuskLamp(0, 0.0f, 0.0f, 0.0f, false);
-    float dimmed[3] = {};
-    float full[3] = {};
-    float atten[3] = {};
-    const float marked = 1.52f;
-    TorchedFileShading(lamp.color, lamp.attenuation, ShellClientIntensity(marked, true, true), 1.0f, dimmed, atten);
-    TorchedFileShading(lamp.color, lamp.attenuation, ShellClientIntensity(marked, false, true), 1.0f, full, atten);
-    Check(dimmed[0] == marked * kShellClientDim && dimmed[1] == marked * kShellClientDim &&
-              dimmed[2] == marked * kShellClientDim && full[0] == marked && full[1] == marked && full[2] == marked &&
-              atten[1] == kMapLightAttenuation1,
-          "an around-you seat hands the client a quarter of the marked colour and a view seat keeps it all");
-    TorchedFileShading(lamp.color, lamp.attenuation, ShellClientIntensity(marked, true, false), 1.0f, full, atten);
-    Check(full[0] == marked && ShellClientIntensity(-1.0f, true, true) == 0.0f,
-          "the dim off leaves the around-you colour, and a negative scale hands the client black");
-
-    const Config dimSaved = GlobalConfig().Get();
-    Config dimOn = dimSaved;
-    dimOn.mapLights = true;
-    dimOn.shellClientDim = true;
-    GlobalConfig().Override(dimOn);
-    MapLight markedLamp = DuskLamp(0, 0.0f, 0.0f, 4.0f, false);
-    markedLamp.torch = true;
-    MapLightSet dimFogSet;
-    dimFogSet.lights.push_back(markedLamp);
-    ResetFileSeatIndex();
-    FrameInputs dimFog = DuskView(0);
-    MapLightHold dimFogHold;
-    SelectSharedPointLights(dimFog, true, true, dimFogSet, {}, dimFogHold, 8, 1.52f, 1.0f, 1.0f);
-    dimOn.shellClientDim = false;
-    GlobalConfig().Override(dimOn);
-    ResetFileSeatIndex();
-    FrameInputs fullFog = DuskView(0);
-    MapLightHold fullFogHold;
-    SelectSharedPointLights(fullFog, true, true, dimFogSet, {}, fullFogHold, 8, 1.52f, 1.0f, 1.0f);
-    GlobalConfig().Override(dimSaved);
-    const float dimColour =
-        dimFog.localLights.pointLightCount > 0 ? dimFog.localLights.pointLights[0].uploadedColor[0] : 0.0f;
-    const float fullColour =
-        fullFog.localLights.pointLightCount > 0 ? fullFog.localLights.pointLights[0].uploadedColor[0] : 0.0f;
-    Check(dimColour > 0.0f && dimColour == fullColour,
-          "dimming an around-you lamp leaves that lamp's fog colour unchanged");
+    Check(!store.Get().shadowAim, "ShadowAim=0 loads off");
+    WritePrivateProfileStringW(L"CoAVolFog", L"ShadowAim", L"2", duskIni.c_str());
+    store.Load(NarrowPath(duskIni));
+    Check(store.Get().shadowAim, "ShadowAim=2 clamps on");
     ClearDuskwoodClientState();
     ResetFileSeatIndex();
 }

@@ -82,6 +82,9 @@ constexpr uintptr_t kFarClipClamp = 0x00780770;
 constexpr uintptr_t kFarClipCVarSetSite = 0x00780810;
 constexpr uintptr_t kFarClipMapLoadSite = 0x00781444;
 
+constexpr uintptr_t kShadowAimStoreSite = 0x007BB628;
+constexpr uintptr_t kShadowAimStore = 0x00875C10;
+
 constexpr int kGlowPassLists = 2;
 
 struct ScreenEffects
@@ -144,6 +147,15 @@ void ClearOpaqueState();
 bool BuildFrameInputs(FrameInputs& out, bool withPointLights, const PointLightUpload& upload);
 bool ReadDayWindow(float& start, float& end);
 bool ReadSkyColours(uint32_t* out, int count);
+
+struct CelestialDirection
+{
+    float toLight[3] = {};
+    bool moon = false;
+    bool valid = false;
+};
+
+bool ReadCelestialDirection(CelestialDirection& out);
 bool BuildWaterInputs(WaterInputs& out);
 bool WaterClientLayoutMatches();
 bool TransparentFogClientLayoutMatches();

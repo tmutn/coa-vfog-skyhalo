@@ -267,7 +267,6 @@ void PublishUnsafe()
 
     const uint32_t stamp = ReadValue<uint32_t>(scene + kSceneFrameStamp);
     const float markedScale = cfg.torchedFileIntensity * cfg.fileLightEqualize;
-    const bool dimShell = cfg.shellClientDim;
     for (uint32_t n = 0; n < chosenCount; ++n)
     {
         if (!fresh[n])
@@ -278,8 +277,7 @@ void PublishUnsafe()
         auto* node = static_cast<NativePointLight*>(std::calloc(1, sizeof(NativePointLight)));
         if (node == nullptr)
             break;
-        const float intensity = ShellClientIntensity(markedScale, FileFogShellSeat(seated, index), dimShell);
-        FillNode(node, lights.lights[index], scene, stamp, intensity, cfg.torchedFileReach);
+        FillNode(node, lights.lights[index], scene, stamp, markedScale, cfg.torchedFileReach);
         HeldClientLight held;
         held.fileIndex = index;
         held.node = node;
@@ -294,9 +292,7 @@ void PublishUnsafe()
     {
         if (held.node == nullptr || held.fileIndex >= lights.lights.size())
             continue;
-        const float intensity =
-            ShellClientIntensity(markedScale, FileFogShellSeat(seated, held.fileIndex), dimShell);
-        TorchedFileShading(lights.lights[held.fileIndex].color, lights.lights[held.fileIndex].attenuation, intensity,
+        TorchedFileShading(lights.lights[held.fileIndex].color, lights.lights[held.fileIndex].attenuation, markedScale,
                            cfg.torchedFileReach, held.node->color, held.node->attenuation);
     }
     RememberClaims();
@@ -331,23 +327,6 @@ void ReleaseUnsafe(uintptr_t scene)
     else
         RetireAll(0);
 }
-}
-
-float ShellClientIntensity(float markedScale, bool shellSeat, bool dim)
-{
-    const float scale = std::isfinite(markedScale) && markedScale > 0.0f ? markedScale : 0.0f;
-    if (shellSeat && dim)
-        return scale * kShellClientDim;
-    return scale;
-}
-
-bool FileFogShellSeat(const MapLightHold& hold, uint32_t index)
-{
-    const uint32_t shellCount = hold.radiusCount < kProximityMapLights ? hold.radiusCount : kProximityMapLights;
-    for (uint32_t n = 0; n < shellCount; ++n)
-        if (hold.radiusIndex[n] == index)
-            return true;
-    return false;
 }
 
 void TorchedFileShading(const float sourceColor[3], const float sourceAttenuation[3], float intensity, float reach,

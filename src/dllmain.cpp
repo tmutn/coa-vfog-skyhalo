@@ -66,6 +66,7 @@ void Attach(HMODULE module)
     if (engineHooks && InstallWaterHooks())
         GlobalWaterData().Load(dir + "waterdata.bin");
     InstallFarClipHooks();
+    InstallCascadedShadowAimHook();
 }
 }
 

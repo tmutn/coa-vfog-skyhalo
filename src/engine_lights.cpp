@@ -475,4 +475,27 @@ bool CaptureLocalLightInputs(const float cameraPosition[3], bool withPointLights
     }
     return out.capture == LocalLightCapture::Captured;
 }
+
+namespace
+{
+bool InteriorWalkBlocksAim(LocalLightInputs& inputs)
+{
+    __try
+    {
+        if (!CaptureInteriorUnsafe(inputs))
+            return true;
+        return inputs.cameraInterior;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return true;
+    }
+}
+}
+
+bool CameraInteriorBlocksShadowAim()
+{
+    LocalLightInputs inputs = {};
+    return InteriorWalkBlocksAim(inputs);
+}
 }

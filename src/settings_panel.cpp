@@ -258,6 +258,9 @@ bool DrawLight(Config& c)
     if (!section)
         return false;
     bool changed = Multiplier("Sun scatter", c.sunScatter, "In-scattered sun or moon light: the halo around it");
+    changed |= Toggle("Exterior shadow aim", c.shadowAim,
+                      "Aims the exterior shadow maps with the sun inside the day window and the moon outside it, "
+                      "the same body the fog uses. Off keeps the client's aim, including the downward steepen");
     changed |= Multiplier("Ambient", c.ambient, "Ambient fog brightness");
     changed |= Multiplier("Exposure", c.exposure, "Brightness of the layers used where no Classic data exists");
     changed |= Multiplier("Classic exposure", c.classicExposure, "Brightness of the Classic layers, 1 = default");
@@ -294,10 +297,6 @@ bool DrawLight(Config& c)
     changed |= SliderInt("Radius seats", c.proximityLights, 0, 8,
                          "How many of the eight around-you seats are filled. 0 leaves that set empty. The twenty-four "
                          "view seats stay.");
-    changed |= Toggle("Dim around-you lamps", c.shellClientDim,
-                      "On turns the client colour of an around-you lamp down to a quarter. The floor wedge and anyone "
-                      "standing in it catch less of that lamp. A lamp that is only in the view seats stays full. The "
-                      "light grid is unchanged. Off leaves the current colour.");
     changed |= Slider("Ground tint", c.groundTint, 0.0f, 2.0f, "%.2f",
                       "Multiplies the scene by a light grid around you. 0 leaves surfaces as the client drew them. "
                       "Each cell sums nearby lamp colours, wide and nearly flat, and stops at the ceiling. Cobbles, "
