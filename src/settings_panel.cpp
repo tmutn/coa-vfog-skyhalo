@@ -263,7 +263,8 @@ bool DrawLight(Config& c)
     changed |= Toggle("Exterior shadow aim", c.shadowAim,
                       "Aims the exterior shadow maps with the sun inside the day window and the moon outside it, "
                       "the same body the fog uses. Under 10 degrees that compass stays and Z uses the client's "
-                      "steepen. Off keeps the client's aim, including the downward steepen");
+                      "steepen. A roof keeps that direction. Off keeps the client's aim, including the "
+                      "downward steepen");
     changed |= Multiplier("Ambient", c.ambient, "Ambient fog brightness");
     changed |= Multiplier("Exposure", c.exposure, "Brightness of the layers used where no Classic data exists");
     changed |= Multiplier("Classic exposure", c.classicExposure, "Brightness of the Classic layers, 1 = default");

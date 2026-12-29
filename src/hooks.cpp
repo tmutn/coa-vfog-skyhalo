@@ -1206,8 +1206,6 @@ void ReplaceShadowAim(float* direction)
 {
     if (direction == nullptr || !GlobalConfig().Get().shadowAim)
         return;
-    if (engine::CameraInteriorBlocksShadowAim())
-        return;
     engine::CelestialDirection body = {};
     if (GlobalConfig().Get().autoNight)
     {
