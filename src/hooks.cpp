@@ -1,5 +1,6 @@
 #include "hooks.h"
 
+#include "celestial_cycle.h"
 #include "client_lights.h"
 #include "client_ripple_sprites.h"
 #include "config.h"
@@ -23,6 +24,28 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+
+float& SessionNightMinuteSlot()
+{
+    static float minute = 0.0f;
+    return minute;
+}
+
+float SessionNightMinute()
+{
+    return SessionNightMinuteSlot();
+}
+
+void SetSessionNightMinute(float minute)
+{
+    if (!std::isfinite(minute))
+        return;
+    if (minute < 0.0f)
+        minute = 0.0f;
+    if (minute > 1440.0f)
+        minute = 1440.0f;
+    SessionNightMinuteSlot() = minute;
+}
 
 namespace
 {
@@ -321,24 +344,44 @@ void LeaveTransparentFogWorld()
 
 static bool g_nightBakeInstalled = false;
 
-static void NoteNightMode(bool on, bool forced)
+static void NoteNightMode(float weight, bool forced)
 {
     static bool shown = false;
+    if (!(weight <= 0.0f) && !(weight >= 1.0f))
+        return;
+    const bool on = weight >= 1.0f;
     if (on == shown)
         return;
     shown = on;
     VF_LOG_INFO("night mode %s%s", on ? "on" : "off", forced ? ", forced" : "");
 }
 
-static bool NightModeRequested()
+static float NightModeRequested()
 {
-    engine::BodyElevations elevations;
-    const bool known = engine::ReadBodyElevations(elevations);
-    const bool below = known && BodiesBelowGround(elevations.sunZ, elevations.moonZ);
-    const bool indoors = engine::CameraInteriorBlocksShadowAim();
-    const bool on = (below || GlobalConfig().Get().forceNightMode) && !indoors;
-    NoteNightMode(on, GlobalConfig().Get().forceNightMode && !below);
-    return on;
+    float natural = 0.0f;
+    if (GlobalConfig().Get().autoNight)
+    {
+        engine::BodyElevations elevations;
+        if (engine::ReadBodyElevations(elevations))
+            natural = NightWeight(elevations.sunZ, elevations.moonZ);
+    }
+    else
+    {
+        const celestial::CycleSample cycle = celestial::EvaluateCycle(SessionNightMinute() / 1440.0f);
+        natural = NightWeight(cycle.sunZ, cycle.moonZ);
+    }
+    if (engine::CameraInteriorBlocksShadowAim())
+    {
+        NoteNightMode(0.0f, false);
+        return 0.0f;
+    }
+    if (GlobalConfig().Get().forceNightMode)
+    {
+        NoteNightMode(1.0f, natural < 1.0f);
+        return 1.0f;
+    }
+    NoteNightMode(natural, false);
+    return natural;
 }
 
 void OnFrameBegin()
@@ -1170,9 +1213,20 @@ void ReplaceShadowAim(float* direction)
         return;
     if (engine::CameraInteriorBlocksShadowAim())
         return;
-    engine::CelestialDirection body;
-    if (!engine::ReadCelestialDirection(body) || !body.valid)
-        return;
+    engine::CelestialDirection body = {};
+    if (GlobalConfig().Get().autoNight)
+    {
+        if (!engine::ReadCelestialDirection(body) || !body.valid)
+            return;
+    }
+    else
+    {
+        const celestial::CycleSample cycle = celestial::EvaluateCycle(SessionNightMinute() / 1440.0f);
+        body.toLight[0] = cycle.toLight[0];
+        body.toLight[1] = cycle.toLight[1];
+        body.toLight[2] = cycle.toLight[2];
+        body.moon = cycle.moon;
+    }
     float stored[3];
     if (!ShadowAimDirection(direction, body.toLight, true, stored))
         return;

@@ -2,6 +2,9 @@
 
 #include <cstdint>
 
+float SessionNightMinute();
+void SetSessionNightMinute(float minute);
+
 struct FrameInputs;
 struct WaterInputs;
 struct M2BatchFogArgs;

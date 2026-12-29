@@ -862,6 +862,24 @@ bool ReadDayWindow(float& start, float& end)
     }
 }
 
+bool ReadDayFraction(float& out)
+{
+    out = 0.0f;
+    __try
+    {
+        const float day = Read<float>(kDayFraction);
+        if (!std::isfinite(day))
+            return false;
+        out = day;
+        return true;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        out = 0.0f;
+        return false;
+    }
+}
+
 bool ReadCelestialDirectionUnsafe(CelestialDirection& out)
 {
     const float dayFraction = Read<float>(kDayFraction);
@@ -946,21 +964,21 @@ void RememberClientAmbience(uint32_t liveAmbient, uint32_t liveDirect)
     g_night.originalDirect = liveDirect;
 }
 
-bool ApplyNightAmbienceUnsafe(bool enable)
+bool ApplyNightAmbienceUnsafe(float weight)
 {
     const uint32_t liveAmbient = Read<uint32_t>(kAmbientColor);
     const uint32_t liveDirect = Read<uint32_t>(kDirectColor);
     RememberClientAmbience(liveAmbient, liveDirect);
     const bool was = g_night.applied;
-    if (!enable)
+    if (!(weight > 0.0f))
     {
         if (g_night.applied)
             WriteAmbience(g_night.originalAmbient, g_night.originalDirect);
         g_night.applied = false;
         return was;
     }
-    const uint32_t ambient = ScaleNightColour(g_night.originalAmbient, kNightAmbientScale);
-    const uint32_t direct = ScaleNightColour(g_night.originalDirect, kNightDirectScale);
+    const uint32_t ambient = ScaleNightColour(g_night.originalAmbient, NightAmbientFactor(weight));
+    const uint32_t direct = ScaleNightColour(g_night.originalDirect, NightDirectFactor(weight));
     WriteAmbience(ambient, direct);
     g_night.writtenAmbient = ambient;
     g_night.writtenDirect = direct;
@@ -968,11 +986,11 @@ bool ApplyNightAmbienceUnsafe(bool enable)
     return !was;
 }
 
-bool ApplyNightAmbience(bool enable)
+bool ApplyNightAmbience(float weight)
 {
     __try
     {
-        return ApplyNightAmbienceUnsafe(enable);
+        return ApplyNightAmbienceUnsafe(weight);
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {

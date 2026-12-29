@@ -71,7 +71,15 @@ void CheckShadowAim()
           "a 30 degree sun stays the raw negated direction");
 
     float belowHorizon[3] = {0.9958844f, 0.0f, -0.0906326f};
-    Check(ShadowAimDirection(client, belowHorizon, true, stored) && CloseTo(stored[0], -0.9101983f) &&
-              CloseTo(stored[1], 0.0f) && CloseTo(stored[2], 0.4141727f),
-          "a body 5.2 degrees below the horizon keeps the compass and steepens the upward ray");
+    Check(ShadowAimDirection(client, belowHorizon, true, stored) && stored[0] == -1.0f && stored[1] == 0.0f &&
+              stored[2] == 0.0f,
+          "a body 5.2 degrees below the horizon stores a flat compass");
+
+    float straightDown[3] = {0.0f, 0.0f, -1.0f};
+    stored[0] = 9.0f;
+    stored[1] = 9.0f;
+    stored[2] = 9.0f;
+    Check(!ShadowAimDirection(client, straightDown, true, stored) && stored[0] == client[0] &&
+              stored[1] == client[1] && stored[2] == client[2],
+          "a straight-down body leaves the client aim");
 }

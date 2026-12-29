@@ -82,6 +82,7 @@ struct Config
     int debugView = 0;
     bool sunMarker = false;
     bool forceNightMode = false;
+    bool autoNight = true;
     int logLevel = 1;
     bool water = true;
     int waterQuality = 2;
