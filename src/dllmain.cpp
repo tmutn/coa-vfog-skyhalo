@@ -67,6 +67,7 @@ void Attach(HMODULE module)
         GlobalWaterData().Load(dir + "waterdata.bin");
     InstallFarClipHooks();
     InstallCascadedShadowAimHook();
+    InstallNightLightBakeHook();
 }
 }
 

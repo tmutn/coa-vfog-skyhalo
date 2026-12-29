@@ -84,6 +84,8 @@ constexpr uintptr_t kFarClipMapLoadSite = 0x00781444;
 
 constexpr uintptr_t kShadowAimStoreSite = 0x007BB628;
 constexpr uintptr_t kShadowAimStore = 0x00875C10;
+constexpr uintptr_t kNightLightBakeSite = 0x007F333B;
+constexpr uintptr_t kNightLightBake = 0x007EE750;
 
 constexpr int kGlowPassLists = 2;
 
@@ -156,6 +158,17 @@ struct CelestialDirection
 };
 
 bool ReadCelestialDirection(CelestialDirection& out);
+
+struct BodyElevations
+{
+    float sunZ = 0.0f;
+    float moonZ = 0.0f;
+    bool valid = false;
+};
+
+bool ReadBodyElevations(BodyElevations& out);
+bool ApplyNightAmbience(bool enable);
+void RestoreNightAmbience();
 bool BuildWaterInputs(WaterInputs& out);
 bool WaterClientLayoutMatches();
 bool TransparentFogClientLayoutMatches();

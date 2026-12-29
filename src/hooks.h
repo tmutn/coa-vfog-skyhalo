@@ -18,6 +18,7 @@ bool InstallTransparentFogHooks();
 
 void InstallFarClipHooks();
 void InstallCascadedShadowAimHook();
+void InstallNightLightBakeHook();
 
 struct FogFrameStatus
 {

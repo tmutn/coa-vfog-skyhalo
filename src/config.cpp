@@ -108,7 +108,7 @@ const BoolSetting kBoolSettings[] = {
     {"MapLights", &Config::mapLights},               {"TorchedFileLights", &Config::torchedFileLights},
     {"ShadowAim", &Config::shadowAim},               {"InteriorAware", &Config::interiorAware},
     {"Underwater", &Config::underwater},             {"LiquidDepth", &Config::liquidDepth},
-    {"SunMarker", &Config::sunMarker},
+    {"SunMarker", &Config::sunMarker},               {"ForceNightMode", &Config::forceNightMode},
     {"Water", &Config::water},                       {"Multisampling", &Config::multisampling},
     {"ClassicNoise", &Config::classicNoise},       {"TransparentFog", &Config::transparentFog},
     {"InteractiveGroundFog", &Config::interactiveGroundFog},

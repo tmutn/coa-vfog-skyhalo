@@ -782,6 +782,7 @@ describe every key. In the game, `Ctrl+F7` opens the same settings in a window (
 | `Multisampling` | 1 | Keep the game's Multisampling when its depth can be copied; 0 = multisampling off (see below) |
 | `DebugView` | 0 | 1 radiance, 2 transmittance, 3 linear depth |
 | `SunMarker` | 0 | Red dot where the light direction projects |
+| `ForceNightMode` | 0 | 1 darkens the outdoor ambient and direct light immediately. 0 waits until the sun and the moon are both under the ground. Fog, water, lamps, and the discs keep their colours |
 | `LogLevel` | 1 | 0 errors, 1 info (frame summary with the fog's GPU time, depth probe; see Log), 2 debug |
 | `Water` | 1 | Modern water, 0 = the client's own water |
 | `WaterQuality` | 2 | 1 128² waves, sky reflections only; 2 256², scene reflections; 3 256², finer reflections |

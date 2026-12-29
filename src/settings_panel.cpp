@@ -312,6 +312,8 @@ bool DrawLight(Config& c)
                       "0.3 matches that default.");
     changed |= Slider("God rays", c.godRays, 0.0f, 4.0f, "%.2f",
                       "Radial rays from the bright sky around the sun, 0 = off");
+    changed |= Toggle("Force night mode", c.forceNightMode,
+                      "Darken the outdoor fill now. Off waits until the sun and the moon are both under the ground.");
     changed |= Toggle("Glow compensation", c.glowCompensation,
                       "Pre-compensate the fog for the client's full-screen glow, which otherwise bleaches bright fog "
                       "around the sun to white");

@@ -81,6 +81,7 @@ struct Config
     bool multisampling = true;
     int debugView = 0;
     bool sunMarker = false;
+    bool forceNightMode = false;
     int logLevel = 1;
     bool water = true;
     int waterQuality = 2;
