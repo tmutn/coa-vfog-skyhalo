@@ -13,34 +13,31 @@
 #include <unordered_map>
 #include <vector>
 
+static bool g_floorLampPassArmed = false;
+
+void NoteFloorLampPassArmed(bool armed)
+{
+    g_floorLampPassArmed = armed;
+}
+
+bool FloorLampPassArmed()
+{
+    return g_floorLampPassArmed;
+}
+
 namespace
 {
 constexpr uintptr_t kTerrainSetVertexShader = 0x007D0050;
-constexpr uintptr_t kTerrainGetVertexShader = 0x0079E470;
-constexpr uintptr_t kTerrainShaderRsSet = 0x00685F50;
-constexpr uintptr_t kTerrainShadowValue = 0x00873FF0;
 constexpr uintptr_t kTerrainVertexConstants = 0x00D250A0;
 constexpr uintptr_t kTerrainPointSlots = kTerrainVertexConstants + 0x1C0;
 constexpr uintptr_t kGxDevice = 0x00C5DF88;
-constexpr uintptr_t kCameraPosition = 0x00CD8F5C;
-constexpr uintptr_t kCurrentMap = 0x00AB63BC;
-constexpr uintptr_t kTerrainSpecularByte = 0x00CE049D;
-constexpr uintptr_t kTerrainVertexFormat = 0x00D1D06C;
-constexpr int kTerrainVertexFormatColored = 2;
-constexpr int kGxRsVertexShader = 0x4D;
 constexpr int kTerrainConstantVectors = 0x25;
 constexpr int kShaderConstantsSet = 0x118 / static_cast<int>(sizeof(void*));
 constexpr unsigned char kCallRel32 = 0xE8;
-constexpr float kChunkRadiusFallback = 24.0f;
-constexpr float kChunkRadiusLimit = 200.0f;
 
 constexpr uintptr_t kTerrainShaderSites[] = {0x007D2167, 0x007D235C, 0x007D25E7, 0x007D2781, 0x007D2F61, 0x007D3305};
 
 using SetVertexShaderFn = void(__cdecl*)(void* renderChunk, int layerCount, int passArg);
-using GetVertexShaderFn = void*(__cdecl*)(int pointLights, int layers, int specular, int vertexColor, int passArg,
-                                          int shadow);
-using ShadowValueFn = int(__cdecl*)();
-using RsSetFn = void(__thiscall*)(void* device, int state, void* shader);
 using ShaderConstantsFn = void(__thiscall*)(void* device, int shaderType, int reg, const float* data, int count);
 
 bool Finite3(const float* v)
@@ -158,54 +155,21 @@ void UploadTerrainConstants(void* device)
     set(device, 0, 0, reinterpret_cast<const float*>(kTerrainVertexConstants), kTerrainConstantVectors);
 }
 
-void RebindPointLightShader(void* device, int layerCount, int passArg)
+void ClearTerrainPointLightsUnsafe()
 {
-    const int specular = *reinterpret_cast<const unsigned char*>(kTerrainSpecularByte);
-    const int vertexColor =
-        *reinterpret_cast<const int*>(kTerrainVertexFormat) == kTerrainVertexFormatColored ? 1 : 0;
-    const int shadow = reinterpret_cast<ShadowValueFn>(kTerrainShadowValue)();
-    void* shader = reinterpret_cast<GetVertexShaderFn>(kTerrainGetVertexShader)(1, layerCount - 1, specular,
-                                                                                 vertexColor, passArg, shadow);
-    if (shader == nullptr)
-        return;
-    reinterpret_cast<RsSetFn>(kTerrainShaderRsSet)(device, kGxRsVertexShader, shader);
-    UploadTerrainConstants(device);
-}
-
-void ApplyGroundTintUnsafe(void* chunk, int layerCount, int passArg, float tint, const MapLight* lights,
-                           uint32_t lightCount)
-{
-    float center[3];
-    float radius = 0.0f;
-    std::memcpy(center, static_cast<const unsigned char*>(chunk) + 0x24, sizeof(center));
-    std::memcpy(&radius, static_cast<const unsigned char*>(chunk) + 0x30, sizeof(radius));
-    if (!(radius > 1.0f) || !(radius < kChunkRadiusLimit) || !std::isfinite(radius))
-        radius = kChunkRadiusFallback;
-    float camera[3];
-    std::memcpy(camera, reinterpret_cast<const void*>(kCameraPosition), sizeof(camera));
-    const int mapId = *reinterpret_cast<const int*>(kCurrentMap);
     auto* slots = reinterpret_cast<TerrainPointSlot*>(kTerrainPointSlots);
-    const TerrainSlotFill fill = FillTerrainPointSlots(slots, center, radius, camera, mapId, tint, lights, lightCount);
-    if (!fill.wrote)
-        return;
+    std::memset(slots, 0, sizeof(TerrainPointSlot) * static_cast<size_t>(kTerrainPointLightSlots));
     void* device = *reinterpret_cast<void**>(kGxDevice);
     if (device == nullptr)
         return;
-    if (fill.needsPointLightShader)
-    {
-        if (layerCount < 1)
-            return;
-        RebindPointLightShader(device, layerCount, passArg);
-        return;
-    }
     UploadTerrainConstants(device);
 }
 
-void GuardGroundTint(void* chunk, int layerCount, int passArg, float tint, const MapLight* lights, uint32_t count)
+void GuardClearTerrainPointLights()
 {
     __try
     {
-        ApplyGroundTintUnsafe(chunk, layerCount, passArg, tint, lights, count);
+        ClearTerrainPointLightsUnsafe();
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {
@@ -213,15 +177,12 @@ void GuardGroundTint(void* chunk, int layerCount, int passArg, float tint, const
     }
 }
 
-void ApplyGroundTint(void* chunk, int layerCount, int passArg)
+void ApplyGroundTint(void* chunk, int, int)
 {
     const float tint = GlobalConfig().Get().groundTint;
-    if (!(tint > 0.0f) || chunk == nullptr)
+    if (!(tint > 0.0f) || chunk == nullptr || !FloorLampPassArmed())
         return;
-    const MapLightSet& mapLights = GlobalMapLights();
-    const MapLight* lights = mapLights.lights.empty() ? nullptr : mapLights.lights.data();
-    const auto count = static_cast<uint32_t>(mapLights.lights.size());
-    GuardGroundTint(chunk, layerCount, passArg, tint, lights, count);
+    GuardClearTerrainPointLights();
 }
 
 void __cdecl TerrainSetVertexShaderThunk(void* renderChunk, int layerCount, int passArg)
@@ -606,6 +567,160 @@ int CollectLightGridSamples(LightGridSample* out, int capacity, const float came
     const int kept = static_cast<int>(picks.size()) < capacity ? static_cast<int>(picks.size()) : capacity;
     for (int i = 0; i < kept; ++i)
         out[i] = picks[static_cast<size_t>(i)].sample;
+    return kept;
+}
+
+float FloorLampWeight(float distance, const float attenuation[3])
+{
+    if (!(distance >= 0.0f) || !std::isfinite(distance) || attenuation == nullptr)
+        return 0.0f;
+    const float constant = std::isfinite(attenuation[0]) ? attenuation[0] : 0.0f;
+    const float slope = std::isfinite(attenuation[1]) ? attenuation[1] : 0.0f;
+    const float curve = std::isfinite(attenuation[2]) ? attenuation[2] : 0.0f;
+    float denom = constant + slope * distance + curve * distance * distance;
+    if (!(denom > kFloorLampDenomFloor))
+        denom = kFloorLampDenomFloor;
+    float weight = 1.0f / denom;
+    if (weight > kFloorLampWeightCap)
+        weight = kFloorLampWeightCap;
+    return weight;
+}
+
+float FloorLampShadeReach(const GroundTintLamp* lamps, int count, const float camera[3])
+{
+    if (lamps == nullptr || count <= 0 || !Finite3(camera))
+        return 0.0f;
+    float reach = 0.0f;
+    for (int index = 0; index < count; ++index)
+    {
+        const GroundTintLamp& lamp = lamps[index];
+        if (!Finite3(lamp.position))
+            return 0.0f;
+        const float cutoff = engine::PointLightCutoff(lamp.color, lamp.attenuation);
+        if (!(cutoff > 0.0f) || !std::isfinite(cutoff) || cutoff >= kMaxLocalPointLightRadius)
+            return 0.0f;
+        const float dx = lamp.position[0] - camera[0];
+        const float dy = lamp.position[1] - camera[1];
+        const float dz = lamp.position[2] - camera[2];
+        const float edge = std::sqrt(dx * dx + dy * dy + dz * dz) + cutoff + 1.0f;
+        if (edge > reach)
+            reach = edge;
+    }
+    return reach;
+}
+
+bool HeldLamp(const float position[3], const LocalPointLight* live, uint32_t liveCount)
+{
+    if (live == nullptr || !Finite3(position))
+        return false;
+    const float match = kFileLiveYieldYards * kFileLiveYieldYards;
+    for (uint32_t index = 0; index < liveCount; ++index)
+    {
+        if (!live[index].enabled || !Finite3(live[index].position))
+            continue;
+        const float dx = position[0] - live[index].position[0];
+        const float dy = position[1] - live[index].position[1];
+        const float dz = position[2] - live[index].position[2];
+        if (dx * dx + dy * dy + dz * dz <= match)
+            return true;
+    }
+    return false;
+}
+
+int CollectFloorLamps(GroundTintLamp* out, int capacity, const float camera[3], int mapId,
+                      const MapLight* lights, uint32_t lightCount, const LocalPointLight* live,
+                      uint32_t liveCount, bool groundLive, float extent, float markedScale, float reach)
+{
+    if (out == nullptr || capacity <= 0 || !Finite3(camera))
+        return 0;
+    if (capacity > kFloorLampSlots)
+        capacity = kFloorLampSlots;
+    const float gather = extent > 0.0f && std::isfinite(extent) ? extent : 0.0f;
+    const float gatherSq = gather * gather;
+    struct FloorPick
+    {
+        float distanceSq = 0.0f;
+        uint32_t order = 0;
+        GroundTintLamp lamp;
+    };
+    std::vector<FloorPick> picks;
+    auto consider = [&](const float* position, const float* color, const float* attenuation, uint32_t order) {
+        if (!Finite3(position) || !ColourContributes(color) || attenuation == nullptr)
+            return;
+        if (!std::isfinite(attenuation[0]) || !std::isfinite(attenuation[1]) || !std::isfinite(attenuation[2]))
+            return;
+        const float dx = position[0] - camera[0];
+        const float dy = position[1] - camera[1];
+        const float dz = position[2] - camera[2];
+        const float distanceSq = dx * dx + dy * dy + dz * dz;
+        if (distanceSq > gatherSq)
+            return;
+        FloorPick pick;
+        pick.distanceSq = distanceSq;
+        pick.order = order;
+        std::memcpy(pick.lamp.position, position, sizeof(pick.lamp.position));
+        pick.lamp.radius = 0.0f;
+        std::memcpy(pick.lamp.color, color, sizeof(pick.lamp.color));
+        std::memcpy(pick.lamp.attenuation, attenuation, sizeof(pick.lamp.attenuation));
+        picks.push_back(pick);
+    };
+    if (groundLive && live != nullptr)
+    {
+        for (uint32_t index = 0; index < liveCount; ++index)
+        {
+            const LocalPointLight& light = live[index];
+            if (!light.enabled)
+                continue;
+            consider(light.position, light.color, light.attenuation, index);
+        }
+    }
+    if (lights != nullptr)
+    {
+        const PointLightUpload upload{false, 1.0f, 0.0f};
+        EnsureGroundTintIndex(lights, lightCount, upload.linear);
+        const float cell = kGroundTintIndexCell;
+        const int x0 = static_cast<int>(std::floor((camera[0] - gather) / cell));
+        const int x1 = static_cast<int>(std::floor((camera[0] + gather) / cell));
+        const int y0 = static_cast<int>(std::floor((camera[1] - gather) / cell));
+        const int y1 = static_cast<int>(std::floor((camera[1] + gather) / cell));
+        for (int bucketY = y0; bucketY <= y1; ++bucketY)
+        {
+            for (int bucketX = x0; bucketX <= x1; ++bucketX)
+            {
+                GroundTintBucketKey key;
+                key.map = mapId;
+                key.x = bucketX;
+                key.y = bucketY;
+                const auto found = g_groundTintIndex.buckets.find(key);
+                if (found == g_groundTintIndex.buckets.end())
+                    continue;
+                for (uint32_t index : found->second)
+                {
+                    const MapLight& light = lights[index];
+                    if (groundLive && HeldLamp(light.position, live, liveCount))
+                        continue;
+                    float colour[3];
+                    float attenuation[3];
+                    if (light.torch)
+                        TorchedFileShading(light.color, light.attenuation, markedScale, reach, colour, attenuation);
+                    else
+                    {
+                        std::memcpy(colour, light.color, sizeof(colour));
+                        std::memcpy(attenuation, light.attenuation, sizeof(attenuation));
+                    }
+                    consider(light.position, colour, attenuation, lightCount + index);
+                }
+            }
+        }
+    }
+    std::sort(picks.begin(), picks.end(), [](const FloorPick& a, const FloorPick& b) {
+        if (a.distanceSq != b.distanceSq)
+            return a.distanceSq < b.distanceSq;
+        return a.order < b.order;
+    });
+    const int kept = static_cast<int>(picks.size()) < capacity ? static_cast<int>(picks.size()) : capacity;
+    for (int i = 0; i < kept; ++i)
+        out[i] = picks[static_cast<size_t>(i)].lamp;
     return kept;
 }
 

@@ -7,8 +7,14 @@
 constexpr int kTerrainPointLightSlots = 3;
 constexpr int kGroundTintSurfaceLamps = 16;
 constexpr int kGroundTintLampTexels = kGroundTintSurfaceLamps * 3;
+constexpr int kFloorLampSlots = 32;
+constexpr int kFloorLampTexels = kFloorLampSlots * 3;
+constexpr float kFloorLampWeightCap = 8.0f;
+constexpr float kFloorLampDenomFloor = 1.0e-3f;
 constexpr float kGroundTintCeiling = 0.22f;
 constexpr float kGroundTintCameraMargin = 80.0f;
+static_assert(kFloorLampTexels <= static_cast<int>(kLocalLightTextureWidth),
+              "floor lamps fit the light texture");
 
 struct TerrainPointSlot
 {
@@ -39,6 +45,14 @@ TerrainSlotFill FillTerrainPointSlots(TerrainPointSlot slots[kTerrainPointLightS
 
 int SelectGroundTintLamps(GroundTintLamp* out, int capacity, const float camera[3], int mapId,
                           const MapLight* lights, uint32_t lightCount);
+
+float FloorLampWeight(float distance, const float attenuation[3]);
+float FloorLampShadeReach(const GroundTintLamp* lamps, int count, const float camera[3]);
+int CollectFloorLamps(GroundTintLamp* out, int capacity, const float camera[3], int mapId,
+                      const MapLight* lights, uint32_t lightCount, const LocalPointLight* live,
+                      uint32_t liveCount, bool groundLive, float extent, float markedScale, float reach);
+void NoteFloorLampPassArmed(bool armed);
+bool FloorLampPassArmed();
 
 bool InstallGroundTintHooks();
 

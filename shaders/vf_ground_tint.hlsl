@@ -2,9 +2,10 @@
 
 float4 cGroundTintControl : register(c20);
 float4 cGroundGridOrigin : register(c21);
+float4 cFloorShade : register(c22);
 sampler2D sDepth : register(s0);
 sampler2D sScene : register(s1);
-sampler3D sGroundGrid : register(s2);
+sampler2D sFloorLamps : register(s3);
 
 float3 WorldAt(float2 pixel, float raw)
 {
@@ -17,6 +18,43 @@ float SampleClampedDepth(float2 pixel)
 {
     float2 clamped = clamp(pixel, ViewportOrigin() + 0.5, ViewportLastPixelCentre());
     return SampleDepth(sDepth, clamped);
+}
+
+float4 FloorTexel(int index)
+{
+    float texel = (index + 0.5) / 128.0;
+    return tex2Dlod(sFloorLamps, float4(texel, texel, texel, -texel));
+}
+
+float3 FloorLampSum(float3 world, float count)
+{
+    float3 sum = 0;
+    [loop]
+    for (int i = 0; i < 32; ++i)
+    {
+        if (i >= count)
+            break;
+        float4 place = FloorTexel(i * 3);
+        float3 colour = FloorTexel(i * 3 + 1).rgb;
+        float3 falloff = FloorTexel(i * 3 + 2).xyz;
+        float3 delta = world - place.xyz;
+        float dist2 = max(dot(delta, delta), 0);
+        float dist = sqrt(dist2);
+        float denom = falloff.x + falloff.y * dist + falloff.z * dist2;
+        denom = max(denom, 0.001);
+        float weight = min(1.0 / denom, 8.0);
+        sum += colour * weight;
+    }
+    return max(sum, 0);
+}
+
+float UpFacing(float3 world)
+{
+    float3 dx = ddx(world);
+    float3 dy = ddy(world);
+    float3 n = cross(dx, dy);
+    float up = abs(n.z) * rsqrt(max(dot(n, n), 1e-6));
+    return saturate((up - 0.4) / 0.35);
 }
 
 float4 main(float2 copyPixel : VPOS) : COLOR0
@@ -39,21 +77,19 @@ float4 main(float2 copyPixel : VPOS) : COLOR0
     if (extent > 0 && reach > extent)
         return float4(scene, 1);
 
-    float cell = max(cGroundTintControl.z, 1e-3);
-    float cells = max(cGroundTintControl.w, 1);
-    float3 uv = (world - cGroundGridOrigin.xyz) / (cell * cells);
-    [branch]
-    if (uv.x < 0 || uv.y < 0 || uv.z < 0 || uv.x > 1 || uv.y > 1 || uv.z > 1)
-        return float4(scene, 1);
-
-    float3 grid = max(tex3Dlod(sGroundGrid, float4(uv, 0)).rgb, 0);
-    [branch]
-    if (grid.r + grid.g + grid.b <= 0)
+    float count = cFloorShade.w;
+    if (!(count > 0))
         return float4(scene, 1);
 
     float3 decoded = linearLight ? pow(max(scene, 0), 2.2) : max(scene, 0);
-    float3 lit = decoded * (1 + tint * grid);
+    float3 lamps = FloorLampSum(world, count);
+    float3 shade = max(cFloorShade.rgb, 0.03);
+    float sceneY = dot(decoded, float3(0.30, 0.59, 0.11));
+    float shadeY = max(dot(shade, float3(0.30, 0.59, 0.11)), 0.03);
+    float cover = min(sceneY / shadeY, 1.0);
+    float ground = UpFacing(world);
+    float3 lit = decoded + tint * lamps * cover * ground;
     if (linearLight)
         lit = pow(max(lit, 0), 1.0 / 2.2);
-    return float4(lit, 1);
+    return float4(max(lit, 0), 1);
 }

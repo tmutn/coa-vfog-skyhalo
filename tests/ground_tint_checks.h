@@ -449,6 +449,58 @@ void CheckGroundTint(const std::wstring& outDir, const std::wstring& shippedIni)
               capSamples[static_cast<size_t>(kLightGridSampleCap - 1)].position[0] ==
                   static_cast<float>(kLightGridSampleCap),
           "the gather keeps the nearest 544 lamps and drops the farther one");
+
+    const float falloff[3] = {kMapLightAttenuation0, kMapLightAttenuation1, kMapLightAttenuation2};
+    const float nearWeight = FloorLampWeight(8.0f, falloff);
+    const float acrossWeight = FloorLampWeight(12.0f, falloff);
+    Check(FloorLampWeight(0.0f, falloff) == kFloorLampWeightCap && nearWeight > acrossWeight &&
+              acrossWeight > nearWeight * 0.25f,
+          "four yards past a lit sample the lamp is still a fraction of that sample");
+    const float shadeCam[3] = {0.0f, 0.0f, 0.0f};
+    GroundTintLamp shadeLamp = {};
+    shadeLamp.position[0] = 10.0f;
+    shadeLamp.color[0] = 1.0f;
+    shadeLamp.color[1] = 1.0f;
+    shadeLamp.color[2] = 1.0f;
+    shadeLamp.attenuation[0] = falloff[0];
+    shadeLamp.attenuation[1] = falloff[1];
+    shadeLamp.attenuation[2] = falloff[2];
+    const float cutoff = engine::PointLightCutoff(shadeLamp.color, shadeLamp.attenuation);
+    Check(cutoff > 20.0f &&
+              CloseTo(FloorLampShadeReach(&shadeLamp, 1, shadeCam), 10.0f + cutoff + 1.0f),
+          "the floor reject sits a yard past the last visible part of the lamp");
+    shadeLamp.color[0] = shadeLamp.color[1] = shadeLamp.color[2] = 1000.0f;
+    Check(engine::PointLightCutoff(shadeLamp.color, shadeLamp.attenuation) == kMaxLocalPointLightRadius &&
+              FloorLampShadeReach(&shadeLamp, 1, shadeCam) == 0.0f,
+          "a lamp whose tail exceeds the cutoff cap is not sliced into a circle");
+    NotifyMapLightsReleased();
+    MapLight posts[3];
+    posts[0] = GroundLamp(0, 10.0f, 0.0f, 2.0f, 0.1f, 0.1f, 0.2f, 40.0f, false);
+    posts[0].torch = true;
+    posts[1] = GroundLamp(0, 30.0f, 0.0f, 2.0f, 1.0f, 0.0f, 0.0f, 40.0f, false);
+    posts[2] = GroundLamp(0, 50.0f, 0.0f, 2.0f, 0.2f, 0.0f, 0.0f, 40.0f, false);
+    posts[2].torch = true;
+    LocalPointLight held = {};
+    held.position[0] = 10.0f;
+    held.position[2] = 2.0f;
+    held.color[0] = 0.2f;
+    held.color[1] = 0.4f;
+    held.color[2] = 0.8f;
+    held.attenuation[0] = falloff[0];
+    held.attenuation[1] = falloff[1];
+    held.attenuation[2] = falloff[2];
+    held.enabled = 1;
+    GroundTintLamp floorLamps[4] = {};
+    const int floorCount =
+        CollectFloorLamps(floorLamps, 4, gatherAt, 0, posts, 3, &held, 1, true, 80.0f, 4.0f, 2.0f);
+    Check(floorCount == 3 && floorLamps[0].position[0] == 10.0f && floorLamps[0].color[0] == 0.2f &&
+              floorLamps[0].color[2] == 0.8f && floorLamps[1].color[0] == 1.0f &&
+              CloseTo(floorLamps[2].color[0], 0.8f) && CloseTo(floorLamps[2].attenuation[1], 0.35f),
+          "a held lamp keeps its client colour and a marked post uses the torched scale");
+    const int filesOnly =
+        CollectFloorLamps(floorLamps, 4, gatherAt, 0, posts, 3, &held, 1, false, 80.0f, 4.0f, 2.0f);
+    Check(filesOnly == 3 && floorLamps[0].position[0] == 10.0f && CloseTo(floorLamps[0].color[2], 0.8f),
+          "with live lights off the marked post at the same place keeps the torched scale");
     NotifyMapLightsReleased();
 }
 }

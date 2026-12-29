@@ -391,6 +391,7 @@ void Renderer::ReleaseDefaultPool()
     SafeRelease(m_groundGrid);
     m_groundGridCache.valid = m_groundGridCache.valid && m_groundGridStaging != nullptr;
     SafeRelease(m_localLightData);
+    SafeRelease(m_floorLampData);
     SafeRelease(m_densityNoise);
     SafeRelease(m_authoredNoise);
     DropPendingDepthProbe();
@@ -964,35 +965,32 @@ void Renderer::RememberGroundGrid(bool lit, int mapId, int count, const float or
 IDirect3DTexture9* Renderer::ApplyGroundTint(IDirect3DDevice9* dev, IDirect3DTexture9* depthTexture,
                                                const FrameInputs& in, const Config& cfg, bool linear)
 {
-    if (!(cfg.groundTint > 0.0f) || !m_groundTint || !m_sceneCopy || !depthTexture || m_groundTintTargetFailed ||
-        m_groundGridFailed)
+    if (!(cfg.groundTint > 0.0f) || !m_groundTint || !m_sceneCopy || !depthTexture || m_groundTintTargetFailed)
+    {
+        NoteFloorLampPassArmed(false);
         return nullptr;
+    }
     const MapLightSet& set = GlobalMapLights();
     const uint32_t liveCount = in.localLights.pointLightCount >= in.localLights.mapLightCount
                                    ? in.localLights.pointLightCount - in.localLights.mapLightCount
                                    : 0;
-    const float reach = GroundTintReach(cfg.groundExtent, cfg.groundCell);
-    LightGridSample samples[kLightGridSampleCap];
-    const int gathered = CollectLightGridSamples(
-        samples, kLightGridSampleCap, in.camPos, in.mapId,
-        set.lights.empty() ? nullptr : set.lights.data(), static_cast<uint32_t>(set.lights.size()),
-        in.localLights.pointLights, liveCount, cfg.groundLive, reach, MapLightUpload(cfg));
-    static std::vector<float> volume;
-    const size_t texelCount = static_cast<size_t>(kLightGridCells) * kLightGridCells * kLightGridCells * 4;
-    if (volume.size() != texelCount)
+    const float markedScale = cfg.torchedFileIntensity * cfg.fileLightEqualize;
+    GroundTintLamp lamps[kFloorLampSlots];
+    const int lampCount = CollectFloorLamps(
+        lamps, kFloorLampSlots, in.camPos, in.mapId, set.lights.empty() ? nullptr : set.lights.data(),
+        static_cast<uint32_t>(set.lights.size()), in.localLights.pointLights, liveCount, cfg.groundLive,
+        cfg.groundExtent, markedScale, cfg.torchedFileReach);
+    if (lampCount <= 0)
     {
-        volume.assign(texelCount, 0.0f);
-        m_groundGridCache.valid = false;
-    }
-    float origin[3] = {};
-    GroundTintOrigin(in.camPos, cfg.groundCell, origin);
-    const bool same = GroundGridMatches(in.mapId, gathered, origin, cfg.groundCell, cfg.groundPool, cfg.groundFlat,
-                                        cfg.groundCeiling, cfg.groundHeight, reach, samples);
-    if (same && !m_groundGridCache.lit)
+        NoteFloorLampPassArmed(false);
         return nullptr;
+    }
     D3DSURFACE_DESC desc = {};
     if (FAILED(m_sceneCopy->GetLevelDesc(0, &desc)) || desc.Width == 0 || desc.Height == 0)
+    {
+        NoteFloorLampPassArmed(false);
         return nullptr;
+    }
     if (!m_groundTintTarget || m_groundTintW != desc.Width || m_groundTintH != desc.Height)
     {
         SafeRelease(m_groundTintTarget);
@@ -1001,51 +999,56 @@ IDirect3DTexture9* Renderer::ApplyGroundTint(IDirect3DDevice9* dev, IDirect3DTex
             !CreateTarget(dev, desc.Width, desc.Height, D3DFMT_A8R8G8B8, &m_groundTintTarget))
         {
             m_groundTintTargetFailed = true;
+            NoteFloorLampPassArmed(false);
             VF_LOG_ERROR("ground tint target could not be created; the scene keeps the client's lighting");
             return nullptr;
         }
         m_groundTintW = desc.Width;
         m_groundTintH = desc.Height;
     }
-    auto draw = [&]() -> IDirect3DTexture9* {
-        const Float4 control = {cfg.groundTint, linear ? 1.0f : 0.0f, cfg.groundCell,
-                                static_cast<float>(kLightGridCells)};
-        const Float4 place = {origin[0], origin[1], origin[2], reach};
-        SetTarget(dev, m_groundTintTarget);
-        const D3DVIEWPORT9 tintVp = {0, 0, desc.Width, desc.Height, 0.0f, 1.0f};
-        dev->SetViewport(&tintVp);
-        dev->SetPixelShader(m_groundTint);
-        dev->SetPixelShaderConstantF(20, &control.x, 1);
-        dev->SetPixelShaderConstantF(21, &place.x, 1);
-        BindTexture(dev, 0, depthTexture, false);
-        BindTexture(dev, 1, m_sceneCopy, false);
-        BindTexture(dev, 2, m_groundGrid, true);
-        DrawFullscreenTriangle(dev);
-        BindTexture(dev, 1, nullptr, false);
-        BindTexture(dev, 2, nullptr, false);
-        return m_groundTintTarget;
-    };
-    if (same && m_groundGrid != nullptr)
-        return draw();
-    if (same)
+    if (!m_floorLampData)
+        dev->CreateTexture(kLocalLightTextureWidth, 1, 1, 0, D3DFMT_A32B32G32R32F, D3DPOOL_MANAGED,
+                           &m_floorLampData, nullptr);
+    Float4 texels[kLocalLightTextureWidth] = {};
+    for (int i = 0; i < lampCount; ++i)
     {
-        if (!UploadGroundGrid(dev, volume.data()))
-            return nullptr;
-        return draw();
+        const GroundTintLamp& lamp = lamps[i];
+        texels[i * 3] = {lamp.position[0], lamp.position[1], lamp.position[2], 0.0f};
+        texels[i * 3 + 1] = {lamp.color[0], lamp.color[1], lamp.color[2], 0.0f};
+        texels[i * 3 + 2] = {lamp.attenuation[0], lamp.attenuation[1], lamp.attenuation[2], 0.0f};
     }
-    m_groundGridCache.valid = false;
-    if (!FillLightGrid(volume.data(), in.camPos, cfg.groundCell, samples, gathered, cfg.groundPool, cfg.groundFlat,
-                       cfg.groundCeiling, cfg.groundHeight, origin))
+    D3DLOCKED_RECT locked = {};
+    if (!m_floorLampData || FAILED(m_floorLampData->LockRect(0, &locked, nullptr, 0)))
     {
-        RememberGroundGrid(false, in.mapId, gathered, origin, cfg.groundCell, cfg.groundPool, cfg.groundFlat,
-                           cfg.groundCeiling, cfg.groundHeight, reach, samples);
+        NoteFloorLampPassArmed(false);
         return nullptr;
     }
-    if (!UploadGroundGrid(dev, volume.data()))
-        return nullptr;
-    RememberGroundGrid(true, in.mapId, gathered, origin, cfg.groundCell, cfg.groundPool, cfg.groundFlat,
-                       cfg.groundCeiling, cfg.groundHeight, reach, samples);
-    return draw();
+    std::memcpy(locked.pBits, texels, sizeof(texels));
+    m_floorLampData->UnlockRect(0);
+    float ambient[3] = {};
+    UnpackColor(in.ambientColor, ambient);
+    const Float4 control = {cfg.groundTint, linear ? 1.0f : 0.0f, cfg.groundCell,
+                            static_cast<float>(kLightGridCells)};
+    const float shadeReach = FloorLampShadeReach(lamps, lampCount, in.camPos);
+    const Float4 place = {in.camPos[0], in.camPos[1], in.camPos[2], shadeReach};
+    const Float4 shade = {ambient[0], ambient[1], ambient[2], static_cast<float>(lampCount)};
+    SetTarget(dev, m_groundTintTarget);
+    const D3DVIEWPORT9 tintVp = {0, 0, desc.Width, desc.Height, 0.0f, 1.0f};
+    dev->SetViewport(&tintVp);
+    dev->SetPixelShader(m_groundTint);
+    dev->SetPixelShaderConstantF(20, &control.x, 1);
+    dev->SetPixelShaderConstantF(21, &place.x, 1);
+    dev->SetPixelShaderConstantF(22, &shade.x, 1);
+    BindTexture(dev, 0, depthTexture, false);
+    BindTexture(dev, 1, m_sceneCopy, false);
+    BindTexture(dev, 3, m_floorLampData, false);
+    DrawFullscreenTriangle(dev);
+    BindTexture(dev, 1, nullptr, false);
+    BindTexture(dev, 3, nullptr, false);
+    if (!FloorLampPassArmed())
+        VF_LOG_INFO("floor lamps: %d on the ground pass", lampCount);
+    NoteFloorLampPassArmed(true);
+    return m_groundTintTarget;
 }
 
 bool Renderer::EnsureGroundFloor(IDirect3DDevice9* dev)

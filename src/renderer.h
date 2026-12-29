@@ -177,6 +177,7 @@ private:
     };
     GroundGridCache m_groundGridCache;
     IDirect3DTexture9* m_localLightData = nullptr;
+    IDirect3DTexture9* m_floorLampData = nullptr;
     IDirect3DTexture9* m_groundMistTex = nullptr;
     IDirect3DTexture9* m_groundSheetTex = nullptr;
     bool m_groundMistDynamic = false;
