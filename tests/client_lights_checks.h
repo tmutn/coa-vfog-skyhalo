@@ -1,7 +1,7 @@
 #pragma once
 
 #include "client_lights.h"
-#include "ground_tint.h"
+#include "map_lights.h"
 
 #include <cstdint>
 #include <string>
@@ -385,40 +385,7 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     Check(DuskSeated(radius, 0) && DuskSeated(radius, 1) && radius.localLights.mapLightCount == 2 &&
               radiusHold.count == 0,
           "a linked lamp keeps a radius seat with the other lamp");
-
-    const MapLight file = DuskLamp(0, 4.0f, 0.0f, 0.0f, false);
-    LocalPointLight ours = {};
-    ours.position[0] = 6.0f;
-    ours.color[0] = 0.25f;
-    ours.cutoff = 18.0f;
-    ours.enabled = 1;
-    ours.nativeId = 0x20000;
-    LocalPointLight torch = {};
-    torch.position[0] = 8.0f;
-    torch.color[0] = 0.5f;
-    torch.cutoff = 18.0f;
-    torch.enabled = 1;
-    torch.nativeId = 7;
-    const LocalPointLight live[2] = {ours, torch};
-    const float gridCamera[3] = {};
-    LightGridSample gathered[4];
-    const uint8_t fileClaim[] = {1};
-    SetClientLightClaims(fileClaim, 1);
-    SetClientLightNodes(&ours.nativeId, 1);
-    const int kept = CollectLightGridSamples(gathered, 4, gridCamera, 0, &file, 1, live, 2, true, 80.0f, {});
-    bool sawFile = false;
-    bool sawOurs = false;
-    bool sawTorch = false;
-    for (int i = 0; i < kept; ++i)
-    {
-        sawFile = sawFile || gathered[i].position[0] == 4.0f;
-        sawOurs = sawOurs || gathered[i].position[0] == 6.0f;
-        sawTorch = sawTorch || (gathered[i].position[0] == 8.0f && gathered[i].color[0] == 0.5f);
-    }
     ClearDuskwoodClientState();
-    const int all = CollectLightGridSamples(gathered, 4, gridCamera, 0, &file, 1, live, 2, true, 80.0f, {});
-    Check(kept == 2 && sawFile && !sawOurs && sawTorch && all == 3,
-          "the grid keeps the file lamp and a real torch, and drops the linked client node");
 
     const MapLight authored = DuskLamp(0, 0.0f, 0.0f, 0.0f, false);
     float shadedColor[3] = {};
@@ -444,9 +411,9 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
 
     Check(!Config().mapLights && Config().torchedFileLights && Config().torchedFileIntensity == 1.0f &&
               Config().mapLightIntensity == 1.0f && Config().fileLightEqualize == 1.52f &&
-              Config().torchedFileReach == 1.0f && Config().shadowAim,
-          "map lights default off, torched file lights on, both intensities 1, equalize 1.52, reach 1, and the "
-          "exterior shadow aim on");
+              Config().torchedFileReach == 1.0f && Config().shadowAim && Config().proximityLights == 8,
+          "map lights default off, torched file lights on, both intensities 1, equalize 1.52, reach 1, the "
+          "exterior shadow aim on, and radius seats at 8");
     Config tuned;
     tuned.mapLights = true;
     Check(!SameFogSettings(Config(), tuned) && SettingChanges(Config(), tuned) == "MapLights 0 -> 1",
@@ -481,15 +448,16 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
               shipped.find("FileLightEqualize=1.52") != std::string::npos &&
               shipped.find("TorchedFileReach=1") != std::string::npos &&
               shipped.find("ShadowAim=1") != std::string::npos &&
+              shipped.find("ProximityLights=8") != std::string::npos &&
               shipped.find("ShellClientDim") == std::string::npos,
-          "the shipped ini documents the file light settings and the exterior shadow aim");
+          "the shipped ini documents the file light settings, radius seats, and the exterior shadow aim");
     ConfigStore store;
     store.Load(NarrowPath(duskIni));
     Check(!store.Get().mapLights && store.Get().torchedFileLights && store.Get().torchedFileIntensity == 1.0f &&
               store.Get().mapLightIntensity == 1.0f && store.Get().fileLightEqualize == 1.52f &&
-              store.Get().torchedFileReach == 1.0f && store.Get().shadowAim,
+              store.Get().torchedFileReach == 1.0f && store.Get().shadowAim && store.Get().proximityLights == 8,
           "MapLights=0 stays off, torched file lights stay on, both intensities are 1, equalize is 1.52, reach is 1, "
-          "and the exterior shadow aim stays on");
+          "the exterior shadow aim stays on, and radius seats stay at 8");
     WritePrivateProfileStringW(L"CoAVolFog", L"MapLights", nullptr, duskIni.c_str());
     store.Load(NarrowPath(duskIni));
     Check(!store.Get().mapLights, "an absent MapLights key stays off when FileLights is also absent");
@@ -531,6 +499,12 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     WritePrivateProfileStringW(L"CoAVolFog", L"ShadowAim", L"2", duskIni.c_str());
     store.Load(NarrowPath(duskIni));
     Check(store.Get().shadowAim, "ShadowAim=2 clamps on");
+    WritePrivateProfileStringW(L"CoAVolFog", L"ProximityLights", L"9", duskIni.c_str());
+    store.Load(NarrowPath(duskIni));
+    Check(store.Get().proximityLights == 8, "ProximityLights=9 clamps to 8");
+    WritePrivateProfileStringW(L"CoAVolFog", L"ProximityLights", nullptr, duskIni.c_str());
+    store.Load(NarrowPath(duskIni));
+    Check(store.Get().proximityLights == 8, "an absent ProximityLights key stays 8");
     ClearDuskwoodClientState();
     ResetFileSeatIndex();
 }

@@ -6,7 +6,6 @@
 #include "fog_model.h"
 #include "gpu_timing.h"
 #include "ground_mist.h"
-#include "ground_tint.h"
 #include "msaa_depth.h"
 #include "transparent_fog.h"
 
@@ -108,13 +107,6 @@ private:
     void UploadLayerNoise(IDirect3DDevice9* dev, const FogParams& fog, const float* camera, long long now);
     bool RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDirect3DSurface9* target,
                       const D3DSURFACE_DESC& depthDesc, const FrameInputs& in, const Config& cfg, FogPass pass);
-    IDirect3DTexture9* ApplyGroundTint(IDirect3DDevice9* dev, IDirect3DTexture9* depthTexture, const FrameInputs& in,
-                                       const Config& cfg, bool linear);
-    bool UploadGroundGrid(IDirect3DDevice9* dev, const float* texels);
-    bool GroundGridMatches(int mapId, int count, const float origin[3], float cell, float pool, float flat,
-                           float ceiling, float height, float reach, const LightGridSample* samples) const;
-    void RememberGroundGrid(bool lit, int mapId, int count, const float origin[3], float cell, float pool, float flat,
-                            float ceiling, float height, float reach, const LightGridSample* samples);
     void DrawGroundMist(IDirect3DDevice9* dev, IDirect3DTexture9* depthTexture, IDirect3DSurface9* target,
                         const D3DVIEWPORT9& vp, const FrameInputs& in, const Config& cfg, const FogParams& fog,
                         long long now, uint32_t lightCount);
@@ -145,7 +137,6 @@ private:
     IDirect3DPixelShader9* m_rayMask = nullptr;
     IDirect3DPixelShader9* m_rayBlur = nullptr;
     IDirect3DPixelShader9* m_rayComposite = nullptr;
-    IDirect3DPixelShader9* m_groundTint = nullptr;
     IDirect3DPixelShader9* m_groundMist = nullptr;
     IDirect3DPixelShader9* m_groundFloor = nullptr;
     IDirect3DPixelShader9* m_probe = nullptr;
@@ -157,27 +148,7 @@ private:
     IDirect3DTexture9* m_historyDepth = nullptr;
     IDirect3DTexture9* m_rays[2] = {};
     IDirect3DTexture9* m_sceneCopy = nullptr;
-    IDirect3DTexture9* m_groundTintTarget = nullptr;
-    IDirect3DVolumeTexture9* m_groundGrid = nullptr;
-    IDirect3DVolumeTexture9* m_groundGridStaging = nullptr;
-    struct GroundGridCache
-    {
-        bool valid = false;
-        bool lit = false;
-        int mapId = 0;
-        int count = 0;
-        float origin[3] = {};
-        float cell = 0.0f;
-        float pool = 0.0f;
-        float flat = 0.0f;
-        float ceiling = 0.0f;
-        float height = 0.0f;
-        float reach = 0.0f;
-        std::vector<LightGridSample> samples;
-    };
-    GroundGridCache m_groundGridCache;
     IDirect3DTexture9* m_localLightData = nullptr;
-    IDirect3DTexture9* m_floorLampData = nullptr;
     IDirect3DTexture9* m_groundMistTex = nullptr;
     IDirect3DTexture9* m_groundSheetTex = nullptr;
     bool m_groundMistDynamic = false;
@@ -207,11 +178,7 @@ private:
     UINT m_rayH = 0;
     UINT m_sceneCopyW = 0;
     UINT m_sceneCopyH = 0;
-    UINT m_groundTintW = 0;
-    UINT m_groundTintH = 0;
     bool m_sceneCopyFailed = false;
-    bool m_groundTintTargetFailed = false;
-    bool m_groundGridFailed = false;
     bool m_probeFailed = false;
 
     int m_historyIndex = 0;

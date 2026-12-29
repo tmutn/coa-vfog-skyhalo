@@ -290,34 +290,14 @@ bool DrawLight(Config& c)
                       "the median marked colour to the median authored colour. Unmarked fog skips it.");
     changed |= Slider("Map light intensity", c.mapLightIntensity, 0.0f, 4.0f, "%.2f",
                       "Fog brightness of every file lamp, marked and unmarked. The client's own lights skip it. "
-                      "It does not scale the projected lamp, reach, or the floor.");
+                      "It does not scale the projected lamp or reach.");
     changed |= Slider("Torched file reach", c.torchedFileReach, 0.25f, 2.0f, "%.2f",
                       "How far every file lamp's fog ball reaches. 1 is 20 yards. 2 is about twice that, on "
                       "characters and in the fog. A shorter reach can drop lamps from the around-you seats and the "
-                      "view, so the four lights on a character can change. Marked floor lamps use it in their "
-                      "falloff.");
+                      "view, so the four lights on a character can change.");
     changed |= SliderInt("Radius seats", c.proximityLights, 0, 8,
                          "How many of the eight around-you seats are filled. 0 leaves that set empty. The twenty-four "
                          "view seats stay.");
-    changed |= Slider("Ground tint", c.groundTint, 0.0f, 2.0f, "%.2f",
-                      "Scales lamp light added on up-facing ground. 0 leaves the client's terrain lights. "
-                      "1 restores the lamp. Cobbles and terrain pick it up. Characters and walls stay as drawn. "
-                      "Map light intensity does not scale this.");
-    changed |= Slider("Grid cell", c.groundCell, 4.0f, 16.0f, "%.0f yd",
-                      "Kept for older ini files. The floor pass does not use the cell.");
-    changed |= Slider("Grid pool", c.groundPool, 0.25f, 2.0f, "%.2f",
-                      "Kept for older ini files. The floor pass uses each lamp's own falloff.");
-    changed |= Slider("Grid flatness", c.groundFlat, 0.0f, 1.0f, "%.2f",
-                      "Kept for older ini files. The floor pass does not flatten a pool.");
-    changed |= Slider("Grid ceiling", c.groundCeiling, 0.0f, 1.5f, "%.2f",
-                      "Kept for older ini files. The floor pass does not clamp a cell.");
-    changed |= Slider("Grid extent", c.groundExtent, 40.0f, 240.0f, "%.0f yd",
-                      "Yards around you that lamps are gathered for the floor. A lamp inside this reach falls off "
-                      "by its own attenuation. A lamp outside it does not light the ground.");
-    changed |= Slider("Grid height", c.groundHeight, 4.0f, 40.0f, "%.0f yd",
-                      "Kept for older ini files. Distance to the lamp includes its height.");
-    changed |= Toggle("Grid live lights", c.groundLive,
-                      "Live point lights light the floor as well as file lamps. Off: file lamps only.");
     changed |= Slider("Local light intensity", c.localLightIntensity, 0.0f, 8.0f, "%.2f",
                       "Brightness of client and held point lights in the fog. Client light intensity multiplies "
                       "this for the client's own lights. File lamps use their own brightness.");

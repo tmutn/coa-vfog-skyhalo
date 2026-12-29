@@ -39,15 +39,10 @@ wave spectra and foam textures.
   `MapLightIntensity` (1, range 0..4) scales the fog of every file lamp. The client's own lights skip it.
   `TorchedFileReach` (1, range 0.25..2) sets every file fog ball: 1 is 20 yards and 2 is about twice
   that. A shorter reach can drop lamps from the around-you seats and the view, so the four lights on a
-  character can change. Map light intensity does not scale the floor light. The lamps are
-  unlinked on a map change before the client frees the list. A seated light is still a sphere: walls do
-  not block it. The file holds authored M2 point lights plus one light for each placed lamp, lantern, torch,
-  candle, brazier, floodlight, and plague barrel that uses a GLOW32 card. Building lights painted into
-  vertices, and every other glow mesh, stay out of the file. `GroundTint` (0 by default, range 0..2)
-  adds lamp light on up-facing ground. The pass evaluates each lamp at the pixel with that lamp's
-  attenuation, then the terrain vertex slots are cleared so a mesh edge is not where the light stops.
-  The nearest 32 lamps within Grid extent are used. A lamp outside that set does not light the ground.
-  Characters and walls stay on the client's lighting. `MapLightIntensity` does not scale it.
+  character can change. The lamps are unlinked on a map change before the client frees the list. A seated
+  light is still a sphere: walls do not block it. The file holds authored M2 point lights plus one light
+  for each placed lamp, lantern, torch, candle, brazier, floodlight, and plague barrel that uses a GLOW32
+  card. Building lights painted into vertices, and every other glow mesh, stay out of the file.
 - **Interior transitions**: the camera's native WMO blend reduces outdoor layers and sunlight while preserving
   the interior's native fog colour and range.
 - **Authored noise**: drifting fog banks where the Classic layers carry the modern client's noise, mostly in
@@ -768,19 +763,11 @@ describe every key. In the game, `Ctrl+F7` opens the same settings in a window (
 | `MapLights` | 0 | File lamps from maplights.bin. Up to eight seats take the nearest lamps around you, out to the fog ball plus 20 yards. Twenty-four follow the view, sixteen inside 80 yards and eight farther. A lamp is admitted shortly before its ball enters the view. Held torches use eight seats of their own. Off: no file fog and no client links. An absent key stays off. An old FileLights key is read only when this key is absent |
 | `TorchedFileLights` | 1 | Marked lamps that won a fog seat join the client list. Characters take the client's four nearest of those. Unmarked lamps stay off. File fog stays while Map lights is on. An absent key stays on |
 | `TorchedFileIntensity` | 1 | Brightness of the projected light from marked file lamps, 0..4. FileLightEqualize is applied first. The fog uses MapLightIntensity. An absent key is 1 |
-| `MapLightIntensity` | 1 | Fog brightness of every file lamp, marked and unmarked, 0..4. The client's own lights skip it. It does not scale the projected lamp or the floor. An absent key is 1 |
+| `MapLightIntensity` | 1 | Fog brightness of every file lamp, marked and unmarked, 0..4. The client's own lights skip it. It does not scale the projected lamp. An absent key is 1 |
 | `FileLightEqualize` | 1.52 | Colour scale on marked file lamps, on the projected light and on that lamp's fog, 0..8. 1.52 lifts the median stored glow colour to the median authored colour. Unmarked fog skips it. An absent key is 1.52 |
-| `TorchedFileReach` | 1 | Fog ball of every file lamp, 0.25..2. 1 is 20 yards. 2 is about twice that. A shorter reach can drop lamps from the around-you seats and the view, so the four lights on a character can change. Marked floor lamps use it in their falloff. An absent key is 1 |
+| `TorchedFileReach` | 1 | Fog ball of every file lamp, 0.25..2. 1 is 20 yards. 2 is about twice that. A shorter reach can drop lamps from the around-you seats and the view, so the four lights on a character can change. An absent key is 1 |
 | `ProximityLights` | 8 | How many of the eight around-you seats are filled, 0..8. 0 leaves that set empty. The twenty-four view seats stay. An absent key is 8 |
 | `ShadowAim` | 1 | Aims the exterior shadow maps with the sun inside the day window and the moon outside it, the same body the fog uses. Under 10 degrees that compass stays and Z uses the client's steepen. Off keeps the client's aim, including its downward steepen. An absent key stays on |
-| `GroundTint` | 0 | Scales lamp light on up-facing ground, 0..2. 0 leaves the client's terrain lights. Characters and walls stay as drawn |
-| `GroundCell` | 8 | Kept for older ini files, 4..16. The floor pass does not use the cell |
-| `GroundPool` | 1 | Kept for older ini files, 0.25..2. The floor pass uses each lamp's own falloff |
-| `GroundFlat` | 0.8 | Kept for older ini files, 0..1. The floor pass does not flatten a pool |
-| `GroundCeiling` | 0.5 | Kept for older ini files, 0..1.5. The floor pass does not clamp a cell |
-| `GroundExtent` | 80 | Yards around the camera that floor lamps are gathered from, 40..240. A lamp outside it does not light the ground |
-| `GroundHeight` | 16 | Kept for older ini files, 4..40. Distance to the lamp includes its height |
-| `GroundLive` | 1 | Live point lights also light the floor. 0 uses file lamps only |
 | `InteriorAware`, `InteriorDensity` | 1, 0.15 | Fade outdoor layers indoors, keeping this fraction of their density |
 | `InteriorFarFog` | 1.0 | Native distance-fog density retained indoors (0..1); lower values clear dungeon haze |
 | `GodRays` | 0 | Radial sky rays, 0 = off |

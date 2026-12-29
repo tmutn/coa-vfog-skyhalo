@@ -10,7 +10,6 @@
 #include "log.h"
 #include "map_lights.h"
 #include "ground_mist.h"
-#include "ground_tint.h"
 #include "client_lights.h"
 #include "shadow_aim.h"
 #include "world_clock.h"
@@ -1792,7 +1791,6 @@ void CheckSettingsWindowKeepsItsSize(Harness& h, const PanelRect& expected, cons
 #include "local_lights_checks.h"
 #include "map_lights_checks.h"
 #include "ground_mist_checks.h"
-#include "ground_tint_checks.h"
 #include "client_lights_checks.h"
 #include "world_clock_checks.h"
 #include "shadow_aim_checks.h"
@@ -1902,7 +1900,6 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     CheckLocalLightFog(FullPath(iniPath));
     CheckMapLights(outDir, FullPath(iniPath));
     CheckGroundMist(outDir, FullPath(iniPath));
-    CheckGroundTint(outDir, FullPath(iniPath));
     CheckWorldClock();
     CheckShadowAim();
     CheckDuskwoodClientLights(outDir, FullPath(iniPath));

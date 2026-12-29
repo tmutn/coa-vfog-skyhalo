@@ -3,11 +3,9 @@
 #include "fog_data.h"
 #include "fog_model.h"
 #include "fullscreen_triangle.h"
-#include "ground_tint.h"
 #include "noise_volume.h"
 #include "log.h"
 
-#include "ps_ground_tint.h"
 #include "ps_ground_mist.h"
 #include "ps_ground_floor.h"
 #include "ps_composite_low.h"
@@ -387,11 +385,7 @@ void Renderer::ReleaseDefaultPool()
     SafeRelease(m_rays[0]);
     SafeRelease(m_rays[1]);
     SafeRelease(m_sceneCopy);
-    SafeRelease(m_groundTintTarget);
-    SafeRelease(m_groundGrid);
-    m_groundGridCache.valid = m_groundGridCache.valid && m_groundGridStaging != nullptr;
     SafeRelease(m_localLightData);
-    SafeRelease(m_floorLampData);
     SafeRelease(m_densityNoise);
     SafeRelease(m_authoredNoise);
     DropPendingDepthProbe();
@@ -419,10 +413,7 @@ void Renderer::ReleaseDefaultPool()
     SafeRelease(m_state);
     m_lowW = m_lowH = m_rayW = m_rayH = 0;
     m_sceneCopyW = m_sceneCopyH = 0;
-    m_groundTintW = m_groundTintH = 0;
     m_sceneCopyFailed = false;
-    m_groundTintTargetFailed = false;
-    m_groundGridFailed = false;
     m_probeFailed = false;
     m_historyValid = false;
     m_adaptiveLightingHistory = false;
@@ -458,9 +449,6 @@ void Renderer::ReleaseAll()
     SafeRelease(m_rayMask);
     SafeRelease(m_rayBlur);
     SafeRelease(m_rayComposite);
-    SafeRelease(m_groundTint);
-    SafeRelease(m_groundGridStaging);
-    m_groundGridCache = {};
     SafeRelease(m_groundMist);
     SafeRelease(m_groundFloor);
     SafeRelease(m_groundMistTex);
@@ -612,7 +600,6 @@ bool Renderer::EnsureShaders(IDirect3DDevice9* dev)
         {"ps_ray_mask", g_ps_ray_mask, &m_rayMask},
         {"ps_ray_blur", g_ps_ray_blur, &m_rayBlur},
         {"ps_ray_composite", g_ps_ray_composite, &m_rayComposite},
-        {"ps_ground_tint", g_ps_ground_tint, &m_groundTint},
         {"ps_ground_mist", g_ps_ground_mist, &m_groundMist},
         {"ps_ground_floor", g_ps_ground_floor, &m_groundFloor},
     };
@@ -871,184 +858,6 @@ bool Renderer::EnsureSceneCopy(IDirect3DDevice9* dev, IDirect3DSurface9* target,
     m_sceneCopyW = w;
     m_sceneCopyH = h;
     return true;
-}
-
-bool Renderer::UploadGroundGrid(IDirect3DDevice9* dev, const float* texels)
-{
-    if (dev == nullptr || texels == nullptr)
-        return false;
-    if (m_groundGridStaging == nullptr &&
-        FAILED(dev->CreateVolumeTexture(kLightGridCells, kLightGridCells, kLightGridCells, 1, 0,
-                                        D3DFMT_A32B32G32R32F, D3DPOOL_SYSTEMMEM, &m_groundGridStaging, nullptr)))
-    {
-        m_groundGridFailed = true;
-        VF_LOG_ERROR("light grid staging could not be created; the scene keeps the client's lighting");
-        return false;
-    }
-    if (m_groundGrid == nullptr &&
-        FAILED(dev->CreateVolumeTexture(kLightGridCells, kLightGridCells, kLightGridCells, 1, 0,
-                                        D3DFMT_A32B32G32R32F, D3DPOOL_DEFAULT, &m_groundGrid, nullptr)))
-    {
-        m_groundGridFailed = true;
-        VF_LOG_ERROR("light grid could not be created; the scene keeps the client's lighting");
-        return false;
-    }
-    D3DLOCKED_BOX locked = {};
-    if (FAILED(m_groundGridStaging->LockBox(0, &locked, nullptr, 0)))
-        return false;
-    const int rowBytes = kLightGridCells * static_cast<int>(sizeof(float) * 4);
-    if (locked.pBits == nullptr || locked.RowPitch < rowBytes ||
-        locked.SlicePitch < locked.RowPitch * kLightGridCells)
-    {
-        m_groundGridStaging->UnlockBox(0);
-        return false;
-    }
-    for (int z = 0; z < kLightGridCells; ++z)
-    {
-        for (int y = 0; y < kLightGridCells; ++y)
-        {
-            unsigned char* row = static_cast<unsigned char*>(locked.pBits) +
-                                 static_cast<size_t>(z) * locked.SlicePitch +
-                                 static_cast<size_t>(y) * locked.RowPitch;
-            const float* src = texels + (static_cast<size_t>(z) * kLightGridCells + y) * kLightGridCells * 4;
-            std::memcpy(row, src, static_cast<size_t>(rowBytes));
-        }
-    }
-    if (FAILED(m_groundGridStaging->UnlockBox(0)))
-        return false;
-    if (SUCCEEDED(dev->UpdateTexture(m_groundGridStaging, m_groundGrid)))
-        return true;
-    SafeRelease(m_groundGrid);
-    return false;
-}
-
-bool Renderer::GroundGridMatches(int mapId, int count, const float origin[3], float cell, float pool, float flat,
-                                 float ceiling, float height, float reach, const LightGridSample* samples) const
-{
-    const GroundGridCache& cache = m_groundGridCache;
-    if (!cache.valid || cache.mapId != mapId || cache.count != count || cache.cell != cell || cache.pool != pool ||
-        cache.flat != flat || cache.ceiling != ceiling || cache.height != height || cache.reach != reach)
-        return false;
-    if (origin == nullptr || cache.origin[0] != origin[0] || cache.origin[1] != origin[1] ||
-        cache.origin[2] != origin[2])
-        return false;
-    if (count <= 0)
-        return cache.samples.empty();
-    if (samples == nullptr || static_cast<int>(cache.samples.size()) != count)
-        return false;
-    return std::memcmp(cache.samples.data(), samples, sizeof(LightGridSample) * static_cast<size_t>(count)) == 0;
-}
-
-void Renderer::RememberGroundGrid(bool lit, int mapId, int count, const float origin[3], float cell, float pool,
-                                  float flat, float ceiling, float height, float reach, const LightGridSample* samples)
-{
-    GroundGridCache& cache = m_groundGridCache;
-    cache.valid = true;
-    cache.lit = lit;
-    cache.mapId = mapId;
-    cache.count = count;
-    cache.origin[0] = origin != nullptr ? origin[0] : 0.0f;
-    cache.origin[1] = origin != nullptr ? origin[1] : 0.0f;
-    cache.origin[2] = origin != nullptr ? origin[2] : 0.0f;
-    cache.cell = cell;
-    cache.pool = pool;
-    cache.flat = flat;
-    cache.ceiling = ceiling;
-    cache.height = height;
-    cache.reach = reach;
-    if (count > 0 && samples != nullptr)
-        cache.samples.assign(samples, samples + count);
-    else
-        cache.samples.clear();
-}
-
-IDirect3DTexture9* Renderer::ApplyGroundTint(IDirect3DDevice9* dev, IDirect3DTexture9* depthTexture,
-                                               const FrameInputs& in, const Config& cfg, bool linear)
-{
-    if (!(cfg.groundTint > 0.0f) || !m_groundTint || !m_sceneCopy || !depthTexture || m_groundTintTargetFailed)
-    {
-        NoteFloorLampPassArmed(false);
-        return nullptr;
-    }
-    const MapLightSet& set = GlobalMapLights();
-    const uint32_t liveCount = in.localLights.pointLightCount >= in.localLights.mapLightCount
-                                   ? in.localLights.pointLightCount - in.localLights.mapLightCount
-                                   : 0;
-    const float markedScale = cfg.torchedFileIntensity * cfg.fileLightEqualize;
-    GroundTintLamp lamps[kFloorLampSlots];
-    const int lampCount = CollectFloorLamps(
-        lamps, kFloorLampSlots, in.camPos, in.mapId, set.lights.empty() ? nullptr : set.lights.data(),
-        static_cast<uint32_t>(set.lights.size()), in.localLights.pointLights, liveCount, cfg.groundLive,
-        cfg.groundExtent, markedScale, cfg.torchedFileReach);
-    if (lampCount <= 0)
-    {
-        NoteFloorLampPassArmed(false);
-        return nullptr;
-    }
-    D3DSURFACE_DESC desc = {};
-    if (FAILED(m_sceneCopy->GetLevelDesc(0, &desc)) || desc.Width == 0 || desc.Height == 0)
-    {
-        NoteFloorLampPassArmed(false);
-        return nullptr;
-    }
-    if (!m_groundTintTarget || m_groundTintW != desc.Width || m_groundTintH != desc.Height)
-    {
-        SafeRelease(m_groundTintTarget);
-        m_groundTintW = m_groundTintH = 0;
-        if (!CreateTarget(dev, desc.Width, desc.Height, desc.Format, &m_groundTintTarget) &&
-            !CreateTarget(dev, desc.Width, desc.Height, D3DFMT_A8R8G8B8, &m_groundTintTarget))
-        {
-            m_groundTintTargetFailed = true;
-            NoteFloorLampPassArmed(false);
-            VF_LOG_ERROR("ground tint target could not be created; the scene keeps the client's lighting");
-            return nullptr;
-        }
-        m_groundTintW = desc.Width;
-        m_groundTintH = desc.Height;
-    }
-    if (!m_floorLampData)
-        dev->CreateTexture(kLocalLightTextureWidth, 1, 1, 0, D3DFMT_A32B32G32R32F, D3DPOOL_MANAGED,
-                           &m_floorLampData, nullptr);
-    Float4 texels[kLocalLightTextureWidth] = {};
-    for (int i = 0; i < lampCount; ++i)
-    {
-        const GroundTintLamp& lamp = lamps[i];
-        texels[i * 3] = {lamp.position[0], lamp.position[1], lamp.position[2], 0.0f};
-        texels[i * 3 + 1] = {lamp.color[0], lamp.color[1], lamp.color[2], 0.0f};
-        texels[i * 3 + 2] = {lamp.attenuation[0], lamp.attenuation[1], lamp.attenuation[2], 0.0f};
-    }
-    D3DLOCKED_RECT locked = {};
-    if (!m_floorLampData || FAILED(m_floorLampData->LockRect(0, &locked, nullptr, 0)))
-    {
-        NoteFloorLampPassArmed(false);
-        return nullptr;
-    }
-    std::memcpy(locked.pBits, texels, sizeof(texels));
-    m_floorLampData->UnlockRect(0);
-    float ambient[3] = {};
-    UnpackColor(in.ambientColor, ambient);
-    const Float4 control = {cfg.groundTint, linear ? 1.0f : 0.0f, cfg.groundCell,
-                            static_cast<float>(kLightGridCells)};
-    const float shadeReach = FloorLampShadeReach(lamps, lampCount, in.camPos);
-    const Float4 place = {in.camPos[0], in.camPos[1], in.camPos[2], shadeReach};
-    const Float4 shade = {ambient[0], ambient[1], ambient[2], static_cast<float>(lampCount)};
-    SetTarget(dev, m_groundTintTarget);
-    const D3DVIEWPORT9 tintVp = {0, 0, desc.Width, desc.Height, 0.0f, 1.0f};
-    dev->SetViewport(&tintVp);
-    dev->SetPixelShader(m_groundTint);
-    dev->SetPixelShaderConstantF(20, &control.x, 1);
-    dev->SetPixelShaderConstantF(21, &place.x, 1);
-    dev->SetPixelShaderConstantF(22, &shade.x, 1);
-    BindTexture(dev, 0, depthTexture, false);
-    BindTexture(dev, 1, m_sceneCopy, false);
-    BindTexture(dev, 3, m_floorLampData, false);
-    DrawFullscreenTriangle(dev);
-    BindTexture(dev, 1, nullptr, false);
-    BindTexture(dev, 3, nullptr, false);
-    if (!FloorLampPassArmed())
-        VF_LOG_INFO("floor lamps: %d on the ground pass", lampCount);
-    NoteFloorLampPassArmed(true);
-    return m_groundTintTarget;
 }
 
 bool Renderer::EnsureGroundFloor(IDirect3DDevice9* dev)
@@ -1940,16 +1749,10 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
     FogBlend blend = FogBlend::GammaFixedFunction;
     if (fog.linear)
         blend = CopyWorldViewport(dev, target, vp) ? FogBlend::LinearOverSceneCopy : FogBlend::LinearFixedFunction;
-    else if ((raysNow || cfg.groundTint > 0.0f) && CopyWorldViewport(dev, target, vp))
+    else if (raysNow && CopyWorldViewport(dev, target, vp))
         blend = FogBlend::GammaOverSceneCopy;
     const bool sceneBlend = blend == FogBlend::LinearOverSceneCopy || blend == FogBlend::GammaOverSceneCopy;
     IDirect3DTexture9* sceneForComposite = m_sceneCopy;
-    if (sceneBlend && cfg.groundTint > 0.0f)
-    {
-        IDirect3DTexture9* tinted = ApplyGroundTint(dev, depthTexture, in, cfg, fog.linear);
-        if (tinted)
-            sceneForComposite = tinted;
-    }
     const float blendMode = static_cast<float>(blend);
     if (blendMode != m_loggedBlendMode)
     {
