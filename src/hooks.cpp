@@ -370,11 +370,6 @@ static float NightModeRequested()
         const celestial::CycleSample cycle = celestial::EvaluateCycle(SessionNightMinute() / 1440.0f);
         natural = NightWeight(cycle.sunZ, cycle.moonZ);
     }
-    if (engine::CameraInteriorBlocksShadowAim())
-    {
-        NoteNightMode(0.0f, false);
-        return 0.0f;
-    }
     if (GlobalConfig().Get().forceNightMode)
     {
         NoteNightMode(1.0f, natural < 1.0f);

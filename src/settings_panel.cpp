@@ -329,7 +329,8 @@ bool DrawLight(Config& c)
     if (c.autoNight)
         ImGui::BeginDisabled();
     const bool hourMoved = Slider("Hour", shown, 0.0f, 1440.0f, clockText,
-                                  "Outdoor fill and exterior shadow aim. Auto-night follows the live sun and moon.");
+                                  "Ambient, direct, and the exterior shadow aim. Auto-night follows the live "
+                                  "sun and moon.");
     if (c.autoNight)
         ImGui::EndDisabled();
     else if (hourMoved)
@@ -345,7 +346,7 @@ bool DrawLight(Config& c)
             SetSessionNightMinute(celestial::FoldDay(day) * 1440.0f);
     }
     changed |= Toggle("Force night mode", c.forceNightMode,
-                      "Darken the outdoor fill now. Off waits until the sun and the moon are both under the ground.");
+                      "Darken ambient and direct now, under a roof as well. Off follows the last ten degrees.");
     changed |= Toggle("Glow compensation", c.glowCompensation,
                       "Pre-compensate the fog for the client's full-screen glow, which otherwise bleaches bright fog "
                       "around the sun to white");
