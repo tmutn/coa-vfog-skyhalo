@@ -5,6 +5,14 @@
 #include <cmath>
 #include <limits>
 
+namespace
+{
+bool CloseTo(float actual, float expected)
+{
+    return std::fabs(actual - expected) <= 0.0001f;
+}
+}
+
 void CheckShadowAim()
 {
     float client[3] = {0.25f, -0.5f, 0.75f};
