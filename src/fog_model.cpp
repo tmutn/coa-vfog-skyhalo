@@ -392,11 +392,6 @@ PointLightUpload LocalLightUpload(const Config& cfg)
             cfg.clientLightPhase + 2.0f};
 }
 
-PointLightUpload MapLightUpload(const Config& cfg)
-{
-    return {ScattersInLinearLight(cfg), 1.0f};
-}
-
 bool AnyLayerNoise(const FogParams& fog)
 {
     for (const LayerNoise& noise : fog.noise)

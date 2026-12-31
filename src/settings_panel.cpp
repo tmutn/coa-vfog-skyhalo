@@ -272,44 +272,34 @@ bool DrawLight(Config& c)
     changed |= Toggle("Linear light", c.colorSpace,
                       "Scatter and blend in linear light like the modern client, with a soft highlight roll-off. "
                       "Off: gamma");
-    changed |= Toggle("Local lights", c.localLights, "Scatter nearby point lights from the world into the fog");
+    changed |= Toggle("Local lights", c.localLights,
+                      "Scatter the eight strongest client point lights into the fog. A light behind the camera stays "
+                      "eligible when its contribution wins.");
     changed |= Toggle("Map lights", c.mapLights,
-                      "File lamps take fog seats. Up to eight seats take the nearest lamps around you, out to the fog "
-                      "ball plus 20 yards. Twenty-four follow the view, sixteen inside 80 yards and eight farther. A "
-                      "lamp is admitted shortly before its ball enters the view. A held torch or a spell uses eight "
-                      "seats of its own. Off: no file fog and no client links.");
+                      "On registers file lamps whose ball reaches you, while Torched file lights is also on. The fog "
+                      "keeps the eight client lights. Off retires every linked lamp.");
     changed |= Toggle("Torched file lights", c.torchedFileLights,
-                      "Marked lamps that won a fog seat join the client's point-light list. Characters and creatures "
-                      "take the client's four nearest of those. Unmarked lamps stay off. File fog stays while Map "
-                      "lights is on. Off: no links.");
+                      "On registers marked and unmarked file lamps inside the reach ball. Characters and creatures "
+                      "take the client's four nearest. Off retires every linked lamp. Map lights must also be on.");
     changed |= Slider("Torched file intensity", c.torchedFileIntensity, 0.0f, 4.0f, "%.2f",
-                      "Brightness of the projected light from marked file lamps. Equalize is applied first. "
-                      "Characters and creatures use that light. The fog uses Map light intensity.");
+                      "Brightness of a marked file lamp on the client list. Equalize is applied first. An unmarked "
+                      "lamp keeps its authored colour.");
     changed |= Slider("File light equalize", c.fileLightEqualize, 0.0f, 8.0f, "%.2f",
-                      "Colour scale on marked file lamps, on the projected light and on that lamp's fog. 1.52 lifts "
-                      "the median marked colour to the median authored colour. Unmarked fog skips it.");
-    changed |= Slider("Map light intensity", c.mapLightIntensity, 0.0f, 4.0f, "%.2f",
-                      "Fog brightness of every file lamp, marked and unmarked. The client's own lights skip it. "
-                      "It does not scale the projected lamp or reach.");
+                      "Colour scale on marked file lamps. 1.52 lifts the median marked colour to the median authored "
+                      "colour. Unmarked lamps skip it.");
     changed |= Slider("Torched file reach", c.torchedFileReach, 0.25f, 2.0f, "%.2f",
-                      "How far every file lamp's fog ball reaches. 1 is 20 yards. 2 is about twice that, on "
-                      "characters and in the fog. A shorter reach can drop lamps from the around-you seats and the "
-                      "view, so the four lights on a character can change.");
-    changed |= SliderInt("Radius seats", c.proximityLights, 0, 8,
-                         "How many of the eight around-you seats are filled. 0 leaves that set empty. The twenty-four "
-                         "view seats stay.");
+                      "How far a file lamp reaches. 1 is 20 yards. 2 is 40 yards. A lamp inside that ball is "
+                      "registered, including one behind you. Past the ball it stays off the client list.");
     changed |= Slider("Local light intensity", c.localLightIntensity, 0.0f, 8.0f, "%.2f",
-                      "Brightness of client and held point lights in the fog. Client light intensity multiplies "
-                      "this for the client's own lights. File lamps use their own brightness.");
+                      "Brightness of the eight client point lights in the fog. Client light intensity multiplies "
+                      "this.");
     changed |= Slider("Local light phase", c.localLightPhase, -0.9f, 0.9f, "%.2f",
-                      "Scatter phase of file lamps: 0 evenly in all directions; toward 0.9 mostly in the fog "
-                      "between you and the light; below 0 the fog behind the light. 0.3 is a calibration");
+                      "Phase for a fog light that stores none of its own. The eight client lights use Client light "
+                      "phase. 0 is even; toward 0.9 the fog between you and the light; below 0 the fog behind it.");
     changed |= Slider("Client light intensity", c.clientLightIntensity, 0.0f, 8.0f, "%.2f",
-                      "Extra brightness for point lights the client is already running. 1 leaves Local light "
-                      "intensity in charge. File lamps skip it.");
+                      "Extra brightness for the eight client point lights. 1 leaves Local light intensity in charge.");
     changed |= Slider("Client light phase", c.clientLightPhase, -0.9f, 0.9f, "%.2f",
-                      "Scatter phase of the client's own point lights. File lamps keep Local light phase. "
-                      "0.3 matches that default.");
+                      "Scatter phase of the eight client lights in the fog. 0.3 matches the default.");
     changed |= Slider("God rays", c.godRays, 0.0f, 4.0f, "%.2f",
                       "Radial rays from the bright sky around the sun, 0 = off");
     changed |= Toggle("Force night mode", c.forceNightMode,

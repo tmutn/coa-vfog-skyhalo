@@ -2,21 +2,11 @@
 
 #include <cstdint>
 
-constexpr uint32_t kMaxLivePointLights = 16;
-constexpr uint32_t kClientFogLights = 8;
-constexpr uint32_t kViewMapLights = 24;
-constexpr uint32_t kProximityMapLights = 8;
-constexpr uint32_t kMaxLocalPointLights = kClientFogLights + kViewMapLights + kProximityMapLights;
+constexpr uint32_t kMaxLocalPointLights = 8;
 constexpr uint32_t kLocalLightTextureWidth = 128;
-constexpr float kFarFogLodYards = 80.0f;
-constexpr float kFileLiveYieldYards = 2.0f;
-constexpr uint32_t kFileViewNearSeats = 16;
-constexpr uint32_t kFileViewFarSeats = 8;
 constexpr uint32_t kNotedWmoGroups = 4;
 static_assert(kMaxLocalPointLights * 3 <= kLocalLightTextureWidth,
               "each selected point light occupies three texels");
-static_assert(kFileViewNearSeats + kFileViewFarSeats == kViewMapLights, "view seats split near and far");
-static_assert(kProximityMapLights + kViewMapLights == 32u, "file fog seats stay within the march");
 constexpr float kLocalPointLightContributionCutoff = 1.0f / 256.0f;
 constexpr float kMaxLocalPointLightRadius = 200.0f;
 constexpr float kLocalLightGamma = 2.2f;
@@ -75,7 +65,6 @@ double LightPriority(const LocalPointLight& light, const float cameraPosition[3]
 bool Precedes(const LocalPointLight& a, const LocalPointLight& b, const float cameraPosition[3]);
 bool SelectLocalPointLight(LocalLightInputs& out, const LocalPointLight& light, const float cameraPosition[3],
                            const PointLightUpload& upload);
-bool OfferClientFogNode(const LocalPointLight& light, const float cameraPosition[3], const PointLightUpload& upload);
 const char* LocalLightCaptureName(LocalLightCapture capture);
 LocalLightCapture CapturePointLightTable(uintptr_t sceneSlot, const float cameraPosition[3],
                                          const PointLightUpload& upload, LocalLightInputs& out);

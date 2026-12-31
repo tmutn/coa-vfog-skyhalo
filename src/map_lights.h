@@ -2,6 +2,7 @@
 
 #include "engine.h"
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -12,10 +13,6 @@ constexpr float kMapLightRadiusCap = 40.0f;
 constexpr float kMapLightAttenuation0 = 0.0f;
 constexpr float kMapLightAttenuation1 = 0.7f;
 constexpr float kMapLightAttenuation2 = 0.03f;
-constexpr float kMapLightIncumbentScale = 1.25f;
-constexpr float kFileShellPadYards = 20.0f;
-constexpr float kFileViewAdmitDegrees = 8.0f;
-constexpr float kFileViewStayDegrees = 12.0f;
 constexpr float kTorchedFogChord = 20.0f;
 constexpr uint32_t kMapLightTorchFlag = 2u;
 
@@ -46,13 +43,13 @@ struct MapLightSet
 struct MapLightHold
 {
     int mapId = -1;
-    uint32_t count = 0;
-    uint32_t index[kMaxLocalPointLights] = {};
-    uint32_t radiusCount = 0;
-    uint32_t radiusIndex[kProximityMapLights] = {};
-    uint32_t liveCount = 0;
-    uintptr_t liveId[kMaxLivePointLights] = {};
 };
+
+inline float FileLampBall(float reach)
+{
+    const float span = std::isfinite(reach) && reach > 0.0f ? reach : 1.0f;
+    return kTorchedFogChord * span;
+}
 
 bool LoadMapLights(const std::string& path, MapLightSet& out);
 MapLightSet& GlobalMapLights();
@@ -60,6 +57,8 @@ void ResetFileSeatIndex();
 
 float MapLightRuntimeRadius(const MapLight& light, const PointLightUpload& upload);
 
+uint32_t GatherFileLinksInBall(const MapLightSet& lights, int mapId, const float camera[3], float radius,
+                               uint32_t* chosen, uint32_t capacity, uint32_t* waiting);
+
 void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLights, const MapLightSet& lights,
-                             const PointLightUpload& upload, MapLightHold& hold, int proximityLights,
-                             float fileEqualize = 1.0f, float torchedReach = 1.0f, float mapIntensity = 1.0f);
+                             MapLightHold& hold);

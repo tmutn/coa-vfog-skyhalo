@@ -17,6 +17,7 @@ namespace
 {
 constexpr uintptr_t kWorldM2Scene = 0x00CD754C;
 constexpr uintptr_t kCameraPosition = 0x00CD8F5C;
+constexpr uintptr_t kCurrentMap = 0x00AB63BC;
 constexpr uintptr_t kSceneFrameStamp = 0x14;
 constexpr uint32_t kPointLightType = 1;
 
@@ -53,18 +54,12 @@ struct HeldClientLight
 
 std::vector<uint8_t> g_claims;
 std::vector<uintptr_t> g_nodes;
-std::vector<LocalPointLight> g_fogCandidates;
 std::vector<HeldClientLight> g_held;
-MapLightHold g_publishedFileHold;
 uintptr_t g_scene = 0;
 bool g_publishReady = false;
 bool g_stopped = false;
 uint32_t g_loggedLinked = 0;
-
-const MapLightHold& PublishedFileFogHold()
-{
-    return g_publishedFileHold;
-}
+uint32_t g_loggedWaiting = 0;
 
 using LightFn = void(__thiscall*)(NativePointLight* light);
 
@@ -139,6 +134,7 @@ void FreeHeldNodes()
     g_claims.clear();
     g_nodes.clear();
     g_loggedLinked = 0;
+    g_loggedWaiting = 0;
 }
 
 void RetireAll(uintptr_t scene)
@@ -179,7 +175,7 @@ void StopAfterFault()
     {
     }
     FreeHeldNodes();
-    VF_LOG_ERROR("torched file lights stopped after an exception; those lamps stay on the file seats");
+    VF_LOG_ERROR("torched file lights stopped after an exception; those lamps stay unlinked");
 }
 
 bool ClientLightCodeMatchesUnsafe()
@@ -220,12 +216,19 @@ void PublishUnsafe()
     if (!Finite3(camera))
         return;
     const MapLightSet& lights = GlobalMapLights();
-    uint32_t chosen[kTorchedLinkCap];
-    bool fresh[kTorchedLinkCap];
-    const MapLightHold& seated = PublishedFileFogHold();
-    const uint32_t chosenCount = GatherTorchedFileLinks(lights, seated, camera, chosen, kTorchedLinkCap);
+    const int32_t mapId = ReadValue<int32_t>(kCurrentMap);
+    uint32_t chosen[kFileLinkCap];
+    bool fresh[kFileLinkCap];
+    uint32_t waiting = 0;
+    const uint32_t chosenCount = GatherFileLinksInBall(lights, mapId, camera, FileLampBall(cfg.torchedFileReach),
+                                                       chosen, kFileLinkCap, &waiting);
     for (uint32_t i = 0; i < chosenCount; ++i)
         fresh[i] = true;
+    if (waiting != g_loggedWaiting)
+    {
+        g_loggedWaiting = waiting;
+        VF_LOG_INFO("torched file lights: %u past the link cap", static_cast<unsigned>(waiting));
+    }
 
     std::vector<char> drop(g_held.size(), 1);
     for (uint32_t i = 0; i < g_held.size(); ++i)
@@ -266,7 +269,6 @@ void PublishUnsafe()
     g_scene = scene;
 
     const uint32_t stamp = ReadValue<uint32_t>(scene + kSceneFrameStamp);
-    const float markedScale = cfg.torchedFileIntensity * cfg.fileLightEqualize;
     for (uint32_t n = 0; n < chosenCount; ++n)
     {
         if (!fresh[n])
@@ -277,7 +279,9 @@ void PublishUnsafe()
         auto* node = static_cast<NativePointLight*>(std::calloc(1, sizeof(NativePointLight)));
         if (node == nullptr)
             break;
-        FillNode(node, lights.lights[index], scene, stamp, markedScale, cfg.torchedFileReach);
+        const float scale = FileLampLinkScale(lights.lights[index].torch, cfg.torchedFileIntensity,
+                                              cfg.fileLightEqualize);
+        FillNode(node, lights.lights[index], scene, stamp, scale, cfg.torchedFileReach);
         HeldClientLight held;
         held.fileIndex = index;
         held.node = node;
@@ -292,8 +296,10 @@ void PublishUnsafe()
     {
         if (held.node == nullptr || held.fileIndex >= lights.lights.size())
             continue;
-        TorchedFileShading(lights.lights[held.fileIndex].color, lights.lights[held.fileIndex].attenuation, markedScale,
-                           cfg.torchedFileReach, held.node->color, held.node->attenuation);
+        const MapLight& source = lights.lights[held.fileIndex];
+        const float scale = FileLampLinkScale(source.torch, cfg.torchedFileIntensity, cfg.fileLightEqualize);
+        TorchedFileShading(source.color, source.attenuation, scale, cfg.torchedFileReach, held.node->color,
+                           held.node->attenuation);
     }
     RememberClaims();
 }
@@ -351,55 +357,23 @@ void TorchedFileShading(const float sourceColor[3], const float sourceAttenuatio
 
 bool DuskwoodClientLamp(const MapLight& light, int mapId, const float camera[3])
 {
-    return light.torch && light.mapId >= 0 && mapId >= 0 && light.mapId == mapId && Finite3(light.position) &&
-           Finite3(camera);
+    if (light.mapId < 0 || mapId < 0 || light.mapId != mapId || !Finite3(light.position) || !Finite3(camera))
+        return false;
+    const float radius = FileLampBall(GlobalConfig().Get().torchedFileReach);
+    const float dx = light.position[0] - camera[0];
+    const float dy = light.position[1] - camera[1];
+    const float dz = light.position[2] - camera[2];
+    const float distanceSq = dx * dx + dy * dy + dz * dz;
+    return std::isfinite(distanceSq) && distanceSq <= radius * radius;
 }
 
-void NoteFileFogHold(const MapLightHold& hold)
+float FileLampLinkScale(bool torch, float intensity, float equalize)
 {
-    g_publishedFileHold = hold;
-}
-
-uint32_t AppendFileLink(const MapLightSet& lights, int mapId, const float camera[3], uint32_t index, uint32_t* chosen,
-                        uint32_t count, uint32_t limit)
-{
-    if (count >= limit || index >= lights.lights.size())
-        return count;
-    for (uint32_t n = 0; n < count; ++n)
-        if (chosen[n] == index)
-            return count;
-    if (!DuskwoodClientLamp(lights.lights[index], mapId, camera))
-        return count;
-    chosen[count] = index;
-    return count + 1;
-}
-
-uint32_t GatherTorchedFileLinks(const MapLightSet& lights, const MapLightHold& hold, const float camera[3],
-                                uint32_t* chosen, uint32_t capacity)
-{
-    if (chosen == nullptr || capacity == 0 || !Finite3(camera))
-        return 0;
-    const Config& cfg = GlobalConfig().Get();
-    if (!cfg.mapLights || !cfg.torchedFileLights)
-        return 0;
-    const uint32_t limit = capacity < kTorchedLinkCap ? capacity : kTorchedLinkCap;
-    uint32_t count = 0;
-    const uint32_t shellCount = hold.radiusCount < kProximityMapLights ? hold.radiusCount : kProximityMapLights;
-    for (uint32_t n = 0; n < shellCount && count < limit; ++n)
-        count = AppendFileLink(lights, hold.mapId, camera, hold.radiusIndex[n], chosen, count, limit);
-    const uint32_t viewCount = hold.count < kViewMapLights ? hold.count : kViewMapLights;
-    for (uint32_t n = 0; n < viewCount && count < limit; ++n)
-        count = AppendFileLink(lights, hold.mapId, camera, hold.index[n], chosen, count, limit);
-    return count;
-}
-
-float ClientNodeFogCutoff()
-{
-    const Config& cfg = GlobalConfig().Get();
-    if (!cfg.mapLights)
-        return 0.0f;
-    const float span = std::isfinite(cfg.torchedFileReach) && cfg.torchedFileReach > 0.0f ? cfg.torchedFileReach : 1.0f;
-    return kTorchedFogChord * span;
+    if (!torch)
+        return 1.0f;
+    const float bright = std::isfinite(intensity) ? intensity : 0.0f;
+    const float lift = std::isfinite(equalize) ? equalize : 0.0f;
+    return bright * lift;
 }
 
 void SetClientLightClaims(const uint8_t* claimed, uint32_t count)
@@ -435,28 +409,6 @@ bool ClientLightNode(uintptr_t nativeId)
         if (id == nativeId)
             return true;
     return false;
-}
-
-void ClearClientFogCandidates()
-{
-    g_fogCandidates.clear();
-}
-
-bool NoteClientFogCandidate(const LocalPointLight& light)
-{
-    if (g_fogCandidates.size() >= kTorchedLinkCap)
-        return false;
-    g_fogCandidates.push_back(light);
-    return true;
-}
-
-uint32_t TakeClientFogCandidates(LocalPointLight* out, uint32_t capacity)
-{
-    const uint32_t count = std::min(capacity, static_cast<uint32_t>(g_fogCandidates.size()));
-    for (uint32_t i = 0; i < count; ++i)
-        out[i] = g_fogCandidates[i];
-    g_fogCandidates.clear();
-    return count;
 }
 
 bool ClientLightPublishReady()

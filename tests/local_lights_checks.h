@@ -55,25 +55,25 @@ void CheckLocalLightInputs()
         engine::SelectLocalPointLight(forwards, PointLightFixture(static_cast<float>(i)), camera, {});
         engine::SelectLocalPointLight(backwards, PointLightFixture(static_cast<float>(31 - i)), camera, {});
     }
-    bool strongest = forwards.pointLightCount == kMaxLivePointLights &&
-                     backwards.pointLightCount == kMaxLivePointLights;
-    for (uint32_t i = 0; i < kMaxLivePointLights; ++i)
+    bool strongest = forwards.pointLightCount == kMaxLocalPointLights &&
+                     backwards.pointLightCount == kMaxLocalPointLights;
+    for (uint32_t i = 0; i < kMaxLocalPointLights; ++i)
         strongest = strongest && forwards.pointLights[i].position[0] == static_cast<float>(i) &&
                     backwards.pointLights[i].position[0] == static_cast<float>(i);
-    Check(strongest, "sixteen strongest nearby point lights are selected independently of native list order");
+    Check(strongest, "eight strongest nearby point lights are selected independently of native list order");
     light = PointLightFixture(40.0f);
     light.color[0] = 64.0f;
     const bool brighterSelected = engine::SelectLocalPointLight(forwards, light, camera, {});
     bool present = false;
     for (uint32_t i = 0; i < forwards.pointLightCount; ++i)
         present = present || forwards.pointLights[i].position[0] == 40.0f;
-    Check(brighterSelected && present && forwards.pointLightCount == kMaxLivePointLights,
+    Check(brighterSelected && present && forwards.pointLightCount == kMaxLocalPointLights,
           "point-light selection accounts for brightness as well as distance");
     light = PointLightFixture(1000.0f);
     const bool farSelected = engine::SelectLocalPointLight(forwards, light, camera, {});
     light.position[0] = InvalidLocalLightFloat();
     const bool invalidSelected = engine::SelectLocalPointLight(forwards, light, camera, {});
-    Check(!farSelected && !invalidSelected && forwards.pointLightCount == kMaxLivePointLights,
+    Check(!farSelected && !invalidSelected && forwards.pointLightCount == kMaxLocalPointLights,
           "point-light selection rejects invalid positions and centres outside the capture neighbourhood");
 
     bool clearedBoth = true;

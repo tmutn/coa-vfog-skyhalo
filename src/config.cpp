@@ -42,7 +42,6 @@ const IntSetting kIntSettings[] = {
     {"DataMode", &Config::dataMode, 0, 1},   {"ColorSpace", &Config::colorSpace, 0, 1},
     {"DebugView", &Config::debugView, 0, 3}, {"LogLevel", &Config::logLevel, 0, 2},
     {"ClassicPhase", &Config::classicPhase, 0, 1},
-    {"ProximityLights", &Config::proximityLights, 0, 8},
 };
 
 const IntSetting kLookIntSettings[] = {
@@ -72,7 +71,6 @@ const FloatSetting kFloatSettings[] = {
     {"ClientLightIntensity", &Config::clientLightIntensity, 0.0f, 8.0f},
     {"ClientLightPhase", &Config::clientLightPhase, -0.9f, 0.9f},
     {"TorchedFileIntensity", &Config::torchedFileIntensity, 0.0f, 4.0f},
-    {"MapLightIntensity", &Config::mapLightIntensity, 0.0f, 4.0f},
     {"FileLightEqualize", &Config::fileLightEqualize, 0.0f, 8.0f},
     {"TorchedFileReach", &Config::torchedFileReach, 0.25f, 2.0f},
     {"InteriorDensity", &Config::interiorDensity, 0.0f, 1.0f},
@@ -535,8 +533,6 @@ Config ConfigStore::ReadFile() const
         c.mapLights = ReadInt(p, "FileLights", 0, 0, 1) != 0;
     if (!ProfileKeyPresent(p, "TorchedFileIntensity") && ProfileKeyPresent(p, "FileLightIntensity"))
         c.torchedFileIntensity = ReadFloat(p, "FileLightIntensity", c.torchedFileIntensity, 0.0f, 4.0f);
-    if (!ProfileKeyPresent(p, "MapLightIntensity") && ProfileKeyPresent(p, "FileLightIntensity"))
-        c.mapLightIntensity = ReadFloat(p, "FileLightIntensity", c.mapLightIntensity, 0.0f, 4.0f);
     ClampLiveSettings(c);
     return c;
 }

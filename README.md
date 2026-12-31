@@ -18,31 +18,23 @@ wave spectra and foam textures.
   With Classic layers it returns only across the edge of Classic coverage and where the Classic layers are
   too thin to hide the far clip.
 - **Forward scattering** around the visible sun or moon sprite (Henyey–Greenstein phase).
-- **Local lights**: native point lights scatter into the medium with the client's constant, linear and quadratic
-  attenuation. Light/ray intersections preserve small light volumes between march samples. Every light scatters
-  with `LocalLightPhase` on file lamps and `ClientLightPhase` on the client's own lights, and one brighter than 1 keeps its intensity. Fog uploads at most
-  eight of those lights, chosen after a wider capture so an off-screen spell does not evict a torch that is in
-  view. `MapLights` (off by default) adds file lamps from `maplights.bin`. Up to eight seats take the nearest
-  lamps around you, out to the fog ball plus 20 yards. Twenty-four follow the view, sixteen inside 80 yards
-  and eight farther. A lamp is admitted shortly before its ball enters the view, and one already seated stays
-  a little wider until it leaves the view. Spare view seats fill the nearer side first. A lamp past about
-  80 yards uses one of the eight far seats.
-  See-through fog marches that lamp with one midpoint sample and phase 0 on every other step, unless that
-  step is the only one its ball covers. The main fog march keeps both samples. `TorchedFileLights` (on by
-  default, and only while Map lights is on) links the marked lamps that won a fog seat onto the client's
-  point-light list. Characters and creatures then take the client's four nearest of those. A linked lamp
-  still fogs from its file seat, not from a second copy of that node.
-  Unmarked rows stay off the client list. An unmarked row also yields its fog seat when an uploaded live
-  light sits within 2 yards, so a loaded campfire is not fogged twice. `TorchedFileIntensity` (1, range 0..4)
-  scales the projected light of marked lamps. `FileLightEqualize` (1.52, range 0..8) scales that marked colour
-  first, on the projection and on that lamp's fog, lifting the median stored glow to the median authored colour.
-  `MapLightIntensity` (1, range 0..4) scales the fog of every file lamp. The client's own lights skip it.
-  `TorchedFileReach` (1, range 0.25..2) sets every file fog ball: 1 is 20 yards and 2 is about twice
-  that. A shorter reach can drop lamps from the around-you seats and the view, so the four lights on a
-  character can change. The lamps are unlinked on a map change before the client frees the list. A seated
-  light is still a sphere: walls do not block it. The file holds authored M2 point lights plus one light
-  for each placed lamp, lantern, torch, candle, brazier, floodlight, and plague barrel that uses a GLOW32
-  card. Building lights painted into vertices, and every other glow mesh, stay out of the file.
+- **Local lights**: the eight strongest client point lights scatter into the fog, with the client's
+  constant, linear and quadratic attenuation. Rank is the peak colour divided by that attenuation at the
+  camera. A light dimmer than 1/256, or farther than its cutoff plus 200 yards, takes no slot. A light
+  behind the camera stays eligible when its contribution wins. Each of those eight uses `ClientLightPhase`.
+  `LocalLightPhase` remains the phase for a fog light that stores none of its own. `MapLights` (off by
+  default) does not add file lamps to the fog. While it is on, and `TorchedFileLights` is on, a file lamp
+  whose ball reaches the player is registered on the client's point-light list. The ball is
+  `TorchedFileReach` times 20 yards. Facing does not matter. Marked and unmarked lamps both qualify. The
+  list keeps the nearest 128, and the client then keeps four of those on a character and three on a terrain
+  chunk. A node this DLL registered is left out of the eight. `TorchedFileIntensity` (1, range 0..4) and
+  `FileLightEqualize` (1.52, range 0..8) scale a marked lamp's colour. An unmarked lamp keeps its authored
+  colour and the same reach-stretched falloff. `TorchedFileReach` (1, range 0.25..2) is that ball and that
+  stretch: 1 is 20 yards and 2 is 40. The lamps are unlinked on a map change before the client frees the
+  list. A registered light is still a sphere: walls do not block it. The file holds authored M2 point
+  lights plus one light for each placed lamp, lantern, torch, candle, brazier, floodlight, and plague
+  barrel that uses a GLOW32 card. Building lights painted into vertices, and every other glow mesh, stay
+  out of the file.
 - **Interior transitions**: the camera's native WMO blend reduces outdoor layers and sunlight while preserving
   the interior's native fog colour and range.
 - **Authored noise**: drifting fog banks where the Classic layers carry the modern client's noise, mostly in
@@ -497,7 +489,7 @@ Engine notes behind the code:
   are already transformed to world space before the setter (`0x828AF4`). The diffuse already includes the
   animated intensity and model scale (`0x8305B9`–`0x8305FE`) and is uploaded unchanged (`0x835527`,
   `0x6A462F`). The attenuation is uploaded as `D3DLIGHT9::Attenuation0/1/2` (`0x835539`, `0x6A46AC`) with the
-  fixed range 10000 (`[0xA2F95C]`), so the fog's 200-yd bound and sixteen-light selection are its own policy. No
+  fixed range 10000 (`[0xA2F95C]`), so the fog's 200-yd bound and eight-light selection are its own policy. No
   native spotlight cone has been established.
   Registration skips a disabled light (`0x834C79`, `83 7E 60 00`) and the enable setter `0x8356F0` re-registers or
   unlinks it (`0x835716`, `0x835720`–`0x835740`), so the table holds only enabled lights.
@@ -756,17 +748,15 @@ describe every key. In the game, `Ctrl+F7` opens the same settings in a window (
 | `SunScatter`, `Ambient`, `Exposure` | 1, 1, 1 | Light in the fog |
 | `ClassicExposure` | 1 | Brightness of the Classic layers (1 = as authored) |
 | `ClassicPhase` | 0 | Classic sun and moon scattering: 0 phase peaks at 1 toward the light, 1 energy-normalised |
-| `LocalLights`, `LocalLightIntensity` | 1, 1 | Scatter up to eight nearby world point lights into the fog, chosen from a capture of sixteen; intensity 0..8 |
-| `LocalLightPhase` | 0.3 | Henyey–Greenstein g of file lamps, −0.9..0.9 (a calibration). See-through fog uses g = 0 for a view lamp past about 80 yards |
-| `ClientLightIntensity` | 1 | Extra brightness of the client's own point lights, 0..8. Multiplies LocalLightIntensity for those lights. File lamps skip it. An absent key is 1 |
-| `ClientLightPhase` | 0.3 | Henyey–Greenstein g of the client's own point lights, −0.9..0.9. File lamps keep LocalLightPhase. An absent key is 0.3 |
-| `MapLights` | 0 | File lamps from maplights.bin. Up to eight seats take the nearest lamps around you, out to the fog ball plus 20 yards. Twenty-four follow the view, sixteen inside 80 yards and eight farther. A lamp is admitted shortly before its ball enters the view. Held torches use eight seats of their own. Off: no file fog and no client links. An absent key stays off. An old FileLights key is read only when this key is absent |
-| `TorchedFileLights` | 1 | Marked lamps that won a fog seat join the client list. Characters take the client's four nearest of those. Unmarked lamps stay off. File fog stays while Map lights is on. An absent key stays on |
-| `TorchedFileIntensity` | 1 | Brightness of the projected light from marked file lamps, 0..4. FileLightEqualize is applied first. The fog uses MapLightIntensity. An absent key is 1 |
-| `MapLightIntensity` | 1 | Fog brightness of every file lamp, marked and unmarked, 0..4. The client's own lights skip it. It does not scale the projected lamp. An absent key is 1 |
-| `FileLightEqualize` | 1.52 | Colour scale on marked file lamps, on the projected light and on that lamp's fog, 0..8. 1.52 lifts the median stored glow colour to the median authored colour. Unmarked fog skips it. An absent key is 1.52 |
-| `TorchedFileReach` | 1 | Fog ball of every file lamp, 0.25..2. 1 is 20 yards. 2 is about twice that. A shorter reach can drop lamps from the around-you seats and the view, so the four lights on a character can change. An absent key is 1 |
-| `ProximityLights` | 8 | How many of the eight around-you seats are filled, 0..8. 0 leaves that set empty. The twenty-four view seats stay. An absent key is 8 |
+| `LocalLights`, `LocalLightIntensity` | 1, 1 | Scatter the eight strongest client point lights into the fog. A light behind the camera stays eligible. Intensity 0..8 |
+| `LocalLightPhase` | 0.3 | Phase for a fog light that stores none of its own, −0.9..0.9. The eight client lights use ClientLightPhase. An absent key is 0.3 |
+| `ClientLightIntensity` | 1 | Extra brightness of the eight client point lights, 0..8. Multiplies LocalLightIntensity. An absent key is 1 |
+| `ClientLightPhase` | 0.3 | Henyey–Greenstein g of the eight client point lights, −0.9..0.9. An absent key is 0.3 |
+| `MapLights` | 0 | Registers file lamps whose ball reaches you, while Torched file lights is also on. The fog stays on the eight client lights. Off retires every linked lamp. An absent key stays off. An old FileLights key is read only when this key is absent |
+| `TorchedFileLights` | 1 | Registers marked and unmarked file lamps inside the reach ball. Characters take the client's four nearest. Off links nothing. Map lights must also be on. An absent key stays on |
+| `TorchedFileIntensity` | 1 | Brightness of a marked file lamp on the client list, 0..4. FileLightEqualize is applied first. An unmarked lamp keeps its authored colour. An absent key is 1 |
+| `FileLightEqualize` | 1.52 | Colour scale on marked file lamps, 0..8. 1.52 lifts the median marked colour to the median authored colour. Unmarked lamps skip it. An absent key is 1.52 |
+| `TorchedFileReach` | 1 | Ball of every file lamp, 0.25..2. 1 is 20 yards. 2 is 40 yards. A lamp inside that ball is registered, including one behind you. An absent key is 1 |
 | `ShadowAim` | 1 | Aims the exterior shadow maps with the sun inside the day window and the moon outside it, the same body the fog uses. Under 10 degrees that compass stays and Z uses the client's steepen. Off keeps the client's aim, including its downward steepen. An absent key stays on |
 | `InteriorAware`, `InteriorDensity` | 1, 0.15 | Fade outdoor layers indoors, keeping this fraction of their density |
 | `InteriorFarFog` | 1.0 | Native distance-fog density retained indoors (0..1); lower values clear dungeon haze |

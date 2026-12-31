@@ -4,8 +4,7 @@
 
 #include <cstdint>
 
-constexpr uint32_t kTorchedLinkCap = 48;
-static_assert(kProximityMapLights + kViewMapLights <= kTorchedLinkCap, "marked fog seats fit in the link list");
+constexpr uint32_t kFileLinkCap = 128;
 
 constexpr uintptr_t kClientLightRegister = 0x00834C70;
 constexpr uintptr_t kClientLightRemove = 0x00834AB0;
@@ -19,10 +18,7 @@ constexpr uint32_t kClientLightGatherSiteCount =
     sizeof(kClientLightGatherSites) / sizeof(kClientLightGatherSites[0]);
 
 bool DuskwoodClientLamp(const MapLight& light, int mapId, const float camera[3]);
-uint32_t GatherTorchedFileLinks(const MapLightSet& lights, const MapLightHold& hold, const float camera[3],
-                                uint32_t* chosen, uint32_t capacity);
-void NoteFileFogHold(const MapLightHold& hold);
-float ClientNodeFogCutoff();
+float FileLampLinkScale(bool torch, float intensity, float equalize);
 
 void TorchedFileShading(const float sourceColor[3], const float sourceAttenuation[3], float intensity, float reach,
                         float color[3], float attenuation[3]);
@@ -32,10 +28,6 @@ bool ClientLightClaimed(uint32_t index);
 
 void SetClientLightNodes(const uintptr_t* nodes, uint32_t count);
 bool ClientLightNode(uintptr_t nativeId);
-
-void ClearClientFogCandidates();
-bool NoteClientFogCandidate(const LocalPointLight& light);
-uint32_t TakeClientFogCandidates(LocalPointLight* out, uint32_t capacity);
 
 bool ClientLightPublishReady();
 void NoteClientLightPublishReady(bool ready);

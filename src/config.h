@@ -46,14 +46,12 @@ struct Config
     bool torchedFileLights = true;
     bool shadowAim = true;
     float torchedFileIntensity = 1.0f;
-    float mapLightIntensity = 1.0f;
     float fileLightEqualize = 1.52f;
     float torchedFileReach = 1.0f;
     float localLightIntensity = 1.0f;
     float localLightPhase = 0.3f;
     float clientLightIntensity = 1.0f;
     float clientLightPhase = 0.3f;
-    int proximityLights = 8;
     bool interiorAware = true;
     float interiorDensity = 0.15f;
     float interiorFarFog = 1.0f;

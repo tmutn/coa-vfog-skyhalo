@@ -593,9 +593,7 @@ WorldFogInputs ReadWorldFogInputs(const Config& cfg)
     if (world.valid)
         NoteFrameClock(world.in);
     if (world.valid)
-        SelectSharedPointLights(world.in, cfg.localLights, cfg.mapLights, GlobalMapLights(), MapLightUpload(cfg),
-                                g_mapLightHold, cfg.proximityLights, cfg.fileLightEqualize, cfg.torchedFileReach,
-                                cfg.mapLightIntensity);
+        SelectSharedPointLights(world.in, cfg.localLights, cfg.mapLights, GlobalMapLights(), g_mapLightHold);
     if (g_stockFogPushed)
         UseClientFogRangeInsteadOfPushed(world.in);
     UseDeliveredGlow(world.in);
@@ -1676,7 +1674,7 @@ bool InstallDuskwoodClientLightHooks()
 {
     if (!ClientLightCodeMatches())
     {
-        VF_LOG_ERROR("torched file lights left on the file seats: the register or remove code differs from the "
+        VF_LOG_ERROR("torched file lights stayed off: the register or remove code differs from the "
                      "12340 client");
         return false;
     }
@@ -1688,7 +1686,7 @@ bool InstallDuskwoodClientLightHooks()
     {
         if (!SiteMatches(site.site, site.originalTarget))
         {
-            VF_LOG_ERROR("torched file lights left on the file seats: call site 0x%08X differs from the 12340 "
+            VF_LOG_ERROR("torched file lights stayed off: call site 0x%08X differs from the 12340 "
                          "client",
                          static_cast<unsigned>(site.site));
             return false;

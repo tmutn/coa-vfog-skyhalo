@@ -178,8 +178,6 @@ bool PrepareLocalPointLight(LocalPointLight& candidate, const LocalPointLight& l
     engine::UploadedPointLightColor(candidate.color, upload, candidate.uploadedColor);
     candidate.cutoff = engine::PointLightCutoff(candidate.uploadedColor, candidate.attenuation);
     const float pad = kMaxLocalPointLightRadius;
-    if (ClientLightNode(candidate.nativeId))
-        candidate.cutoff = ClientNodeFogCutoff();
     const double limit = static_cast<double>(candidate.cutoff) + static_cast<double>(pad);
     return candidate.cutoff > 0.0f && !(SquaredDistance(candidate.position, camera) > limit * limit);
 }
@@ -187,19 +185,6 @@ bool PrepareLocalPointLight(LocalPointLight& candidate, const LocalPointLight& l
 LocalLightCapture CapturePointLightsUnsafe(uintptr_t sceneSlot, const float cameraPosition[3],
                                            const PointLightUpload& upload, LocalLightInputs& out)
 {
-    struct CandidateScope
-    {
-        bool commit = false;
-        CandidateScope()
-        {
-            ClearClientFogCandidates();
-        }
-        ~CandidateScope()
-        {
-            if (!commit)
-                ClearClientFogCandidates();
-        }
-    } scope;
     const uintptr_t scene = Read<uintptr_t>(sceneSlot);
     if (!scene)
         return LocalLightCapture::Captured;
@@ -231,9 +216,7 @@ LocalLightCapture CapturePointLightsUnsafe(uintptr_t sceneSlot, const float came
             std::memcpy(light.attenuation, native.attenuation, sizeof(light.attenuation));
             light.enabled = native.enabled;
             light.nativeId = address;
-            if (ClientLightNode(address))
-                engine::OfferClientFogNode(light, cameraPosition, upload);
-            else
+            if (!ClientLightNode(address))
                 engine::SelectLocalPointLight(out, light, cameraPosition, upload);
             previousLink = address + offsetof(NativePointLight, next);
             address = native.next;
@@ -243,7 +226,6 @@ LocalLightCapture CapturePointLightsUnsafe(uintptr_t sceneSlot, const float came
         Read<uintptr_t>(sceneSlot) == scene && Read<uintptr_t>(scene + kScenePointLightBuckets) == buckets;
     if (!unchanged)
         return LocalLightCapture::TableChanged;
-    scope.commit = true;
     return LocalLightCapture::Captured;
 }
 
@@ -389,7 +371,7 @@ float PointLightCutoff(const float color[3], const float attenuation[3])
 bool SelectLocalPointLight(LocalLightInputs& out, const LocalPointLight& light, const float cameraPosition[3],
                            const PointLightUpload& upload)
 {
-    if (out.pointLightCount > kMaxLivePointLights)
+    if (out.pointLightCount > kMaxLocalPointLights || ClientLightNode(light.nativeId))
         return false;
     LocalPointLight candidate;
     if (!PrepareLocalPointLight(candidate, light, cameraPosition, upload))
@@ -397,24 +379,14 @@ bool SelectLocalPointLight(LocalLightInputs& out, const LocalPointLight& light, 
     uint32_t index = 0;
     while (index < out.pointLightCount && !Precedes(candidate, out.pointLights[index], cameraPosition))
         ++index;
-    if (index == kMaxLivePointLights)
+    if (index == kMaxLocalPointLights)
         return false;
-    const uint32_t count = std::min(out.pointLightCount + 1, kMaxLivePointLights);
+    const uint32_t count = std::min(out.pointLightCount + 1, kMaxLocalPointLights);
     for (uint32_t i = count - 1; i > index; --i)
         out.pointLights[i] = out.pointLights[i - 1];
     out.pointLights[index] = candidate;
     out.pointLightCount = count;
     return true;
-}
-
-bool OfferClientFogNode(const LocalPointLight& light, const float cameraPosition[3], const PointLightUpload& upload)
-{
-    if (!ClientLightNode(light.nativeId))
-        return false;
-    LocalPointLight candidate;
-    if (!PrepareLocalPointLight(candidate, light, cameraPosition, upload))
-        return false;
-    return NoteClientFogCandidate(candidate);
 }
 
 const char* LocalLightCaptureName(LocalLightCapture capture)
@@ -457,7 +429,6 @@ bool CaptureLocalLightInputs(const float cameraPosition[3], bool withPointLights
                              LocalLightInputs& out)
 {
     out = {};
-    ClearClientFogCandidates();
     static const bool supported = SupportedLayout();
     if (!supported)
         out.capture = LocalLightCapture::UnsupportedClient;
@@ -469,8 +440,6 @@ bool CaptureLocalLightInputs(const float cameraPosition[3], bool withPointLights
         const LocalLightCapture result = CaptureInputsGuarded(cameraPosition, withPointLights, upload, captured);
         if (result == LocalLightCapture::Captured)
             out = captured;
-        else
-            ClearClientFogCandidates();
         out.capture = result;
     }
     return out.capture == LocalLightCapture::Captured;
