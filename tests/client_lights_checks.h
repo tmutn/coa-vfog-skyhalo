@@ -2,6 +2,7 @@
 
 #include "client_lights.h"
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 
@@ -31,6 +32,51 @@ bool ChosenIndex(const uint32_t* chosen, uint32_t count, uint32_t index)
         if (chosen[i] == index)
             return true;
     return false;
+}
+
+bool RankClose(float actual, float expected, float span)
+{
+    return std::fabs(actual - expected) <= span;
+}
+
+int BatchSlot(const RankProbeBatch& batch, uint32_t index)
+{
+    for (uint32_t slot = 0; slot < batch.count && slot < 4u; ++slot)
+        if (batch.index[slot] == index)
+            return static_cast<int>(slot);
+    return -1;
+}
+
+bool StoredSlotsResolve(const RankProbeBatch& batch)
+{
+    if (batch.count > 3)
+        return false;
+    for (uint32_t slot = 0; slot < batch.count; ++slot)
+        if (batch.index[slot] == UINT32_MAX)
+            return false;
+    for (uint32_t slot = batch.count; slot < 4u; ++slot)
+        if (batch.index[slot] != UINT32_MAX)
+            return false;
+    return true;
+}
+
+RankProbeLamp RankLamp(float x, float y, float z, float red, float green, float blue, uint32_t linked, uint32_t owned,
+                       uint32_t offered)
+{
+    RankProbeLamp lamp;
+    lamp.position[0] = x;
+    lamp.position[1] = y;
+    lamp.position[2] = z;
+    lamp.color[0] = red;
+    lamp.color[1] = green;
+    lamp.color[2] = blue;
+    lamp.attenuation[0] = 0.0f;
+    lamp.attenuation[1] = 0.35f;
+    lamp.attenuation[2] = 0.0075f;
+    lamp.linked = linked;
+    lamp.owned = owned;
+    lamp.offered = offered;
+    return lamp;
 }
 }
 
@@ -250,6 +296,103 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     WritePrivateProfileStringW(L"CoAVolFog", L"ShadowAim", L"2", duskIni.c_str());
     store.Load(NarrowPath(duskIni));
     Check(store.Get().shadowAim, "ShadowAim=2 clamps on");
+
+    const float chunkHalf = kFileLoadChunkYards * 0.5f;
+    const float center[3] = {2800.0f - chunkHalf, -300.0f - chunkHalf, 130.0f};
+    const float radii[2] = {chunkHalf * 1.41421356f, chunkHalf};
+    const char* radiusNames[2] = {
+        "a circumscribed chunk radius keeps the warm lamp about 7.6 yards outside the square",
+        "an inscribed chunk radius keeps the warm lamp about 7.6 yards outside the square",
+    };
+    for (int shape = 0; shape < 2; ++shape)
+    {
+        RankProbeLamp lamps[3];
+        lamps[0] = RankLamp(2767.7f, -318.7f, 130.0f, 0.0f, 7.44f, 7.44f, 1, 1, 0);
+        lamps[1] = RankLamp(2807.6f, -326.2f, 110.7f, 6.64f, 5.28f, 3.04f, 1, 1, 0);
+        lamps[2] = RankLamp(2830.0f, center[1], 130.0f, 6.64f, 5.28f, 3.04f, 1, 1, 0);
+        RankProbeBatch batch;
+        ProbeTerrainRank(lamps, 3, center, radii[shape], &batch);
+        const int warmSlot = BatchSlot(batch, 1);
+        const float dx = lamps[1].position[0] - center[0];
+        const float dy = lamps[1].position[1] - center[1];
+        const float dz = lamps[1].position[2] - center[2];
+        const float centerSq = dx * dx + dy * dy + dz * dz;
+        Check(batch.count == 3 && batch.index[0] == 0 && warmSlot == 1 && StoredSlotsResolve(batch) &&
+                  RankClose(batch.contact[static_cast<uint32_t>(warmSlot)], 7.6f, 0.05f) &&
+                  RankClose(batch.centerDistanceSq[static_cast<uint32_t>(warmSlot)], centerSq, 0.05f) &&
+                  RankClose(batch.radius, radii[shape], 0.0f) && batch.fog == 12.5f,
+              radiusNames[shape]);
+    }
+
+    RankProbeLamp distant[2];
+    distant[0] = RankLamp(center[0], center[1], center[2], 7.44f, 0.0f, 0.0f, 1, 1, 0);
+    distant[1] = RankLamp(center[0] + chunkHalf + 250.0f, center[1], center[2], 6.64f, 0.0f, 0.0f, 1, 1, 0);
+    RankProbeBatch distantBatch;
+    ProbeTerrainRank(distant, 2, center, chunkHalf, &distantBatch);
+    Check(distantBatch.count == 1 && distantBatch.index[0] == 0 && BatchSlot(distantBatch, 1) < 0 &&
+              StoredSlotsResolve(distantBatch),
+          "a lamp 250 yards outside the square is past its cutoff and stays out");
+
+    RankProbeLamp unlinked[2];
+    unlinked[0] = RankLamp(center[0], center[1], center[2], 1.0f, 0.0f, 0.0f, 1, 1, 0);
+    unlinked[1] = RankLamp(center[0], center[1], center[2], 20.0f, 0.0f, 0.0f, 0, 1, 0);
+    RankProbeBatch unlinkedBatch;
+    ProbeTerrainRank(unlinked, 2, center, chunkHalf, &unlinkedBatch);
+    Check(unlinkedBatch.count == 1 && unlinkedBatch.index[0] == 0 && BatchSlot(unlinkedBatch, 1) < 0 &&
+              StoredSlotsResolve(unlinkedBatch),
+          "an unlinked node stays out of the terrain batch");
+
+    RankProbeLamp tied[2];
+    tied[0] = RankLamp(center[0] + 2.0f, center[1], center[2], 4.0f, 4.0f, 4.0f, 1, 1, 0);
+    tied[1] = RankLamp(center[0] + 2.0f, center[1], center[2], 4.0f, 4.0f, 4.0f, 1, 1, 0);
+    RankProbeBatch tieFirst;
+    RankProbeBatch tieSecond;
+    ProbeTerrainRank(tied, 2, center, chunkHalf, &tieFirst);
+    ProbeTerrainRank(tied, 2, center, chunkHalf, &tieSecond);
+    Check(tieFirst.count == 2 && tieFirst.index[0] == 0 && tieFirst.index[1] == 1 && tieSecond.count == 2 &&
+              tieSecond.index[0] == 0 && tieSecond.index[1] == 1 && StoredSlotsResolve(tieFirst) &&
+              StoredSlotsResolve(tieSecond),
+          "equal scores keep the lower address first on both calls");
+
+    RankProbeLamp capped[4];
+    capped[0] = RankLamp(center[0], center[1], center[2], 20.0f, 0.0f, 0.0f, 1, 1, 0);
+    capped[1] = RankLamp(center[0] + 1.0f, center[1], center[2], 20.0f, 0.0f, 0.0f, 1, 1, 0);
+    capped[2] = RankLamp(center[0], center[1] + 1.0f, center[2], 20.0f, 0.0f, 0.0f, 1, 1, 0);
+    capped[3] = RankLamp(2807.6f, -326.2f, 110.7f, 6.64f, 5.28f, 3.04f, 1, 1, 0);
+    RankProbeBatch cappedBatch;
+    ProbeTerrainRank(capped, 4, center, chunkHalf, &cappedBatch);
+    Check(cappedBatch.count == 3 && BatchSlot(cappedBatch, 3) < 0 && cappedBatch.index[3] == UINT32_MAX &&
+              StoredSlotsResolve(cappedBatch),
+          "three brighter lamps inside the square keep the border lamp out of the three slots");
+
+    RankProbeLamp offered[2];
+    offered[0] = RankLamp(center[0], center[1], center[2], 1.0f, 0.0f, 0.0f, 1, 1, 0);
+    offered[1] = RankLamp(center[0] + 1.0f, center[1], center[2], 20.0f, 0.0f, 0.0f, 1, 0, 1);
+    RankProbeBatch offeredBatch;
+    ProbeTerrainRank(offered, 2, center, chunkHalf, &offeredBatch);
+    Check(offeredBatch.count == 2 && offeredBatch.index[0] == 1 && offeredBatch.index[1] == 0 &&
+              StoredSlotsResolve(offeredBatch) && RankClose(offeredBatch.radius, chunkHalf, 0.0f) &&
+              offeredBatch.fog == 12.5f,
+          "a client lamp already offered stays in the contest and can outrank a held lamp");
+
+    RankProbeLamp clientOnly[2];
+    clientOnly[0] = RankLamp(center[0], center[1], center[2], 1.0f, 0.0f, 0.0f, 1, 0, 1);
+    clientOnly[1] = RankLamp(center[0] + 1.0f, center[1], center[2], 20.0f, 0.0f, 0.0f, 1, 0, 1);
+    RankProbeBatch clientBatch;
+    ProbeTerrainRank(clientOnly, 2, center, chunkHalf, &clientBatch);
+    Check(clientBatch.count == 2 && clientBatch.index[0] == 0 && clientBatch.index[1] == 1 &&
+              StoredSlotsResolve(clientBatch) && RankClose(clientBatch.radius, chunkHalf, 0.0f) &&
+              clientBatch.fog == 12.5f,
+          "a batch with no held file lamp keeps the offer order, the radius, and the fog word");
+
+    RankProbeLamp outer[1];
+    outer[0] = RankLamp(center[0] + chunkHalf + 250.0f, center[1], center[2], 6.64f, 0.0f, 0.0f, 1, 1, 0);
+    RankProbeBatch outerBatch;
+    ProbeTerrainRank(outer, 1, center, chunkHalf, &outerBatch);
+    Check(outerBatch.count == 0 && outerBatch.index[0] == UINT32_MAX && StoredSlotsResolve(outerBatch) &&
+              RankClose(outerBatch.radius, chunkHalf, 0.0f) && outerBatch.fog == 12.5f,
+          "a lamp past the cutoff that the offer did not list leaves the count at zero");
+
     SetClientLightNodes(nullptr, 0);
     NoteLiveFarClip(0.0f);
     ResetFileSeatIndex();

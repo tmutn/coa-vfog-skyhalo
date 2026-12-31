@@ -1,6 +1,7 @@
 #include "client_lights.h"
 
 #include "config.h"
+#include "engine_lights.h"
 #include "log.h"
 
 #include <windows.h>
@@ -186,11 +187,13 @@ bool ClientLightCodeMatchesUnsafe()
         0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x0C, 0x56, 0x8B, 0xF1, 0x83, 0x7E, 0x60, 0x00};
     const unsigned char removeBytes[] = {0x8B, 0x41, 0x64, 0x33, 0xD2};
     const unsigned char gatherBytes[] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x20};
+    const unsigned char applyBytes[] = {0x55, 0x8B, 0xEC, 0x81, 0xEC, 0xB0, 0x00, 0x00, 0x00};
     const unsigned char releaseBytes[] = {0x56, 0x8B, 0xF1, 0x83, 0x06, 0xFF};
     return std::memcmp(reinterpret_cast<const void*>(kClientLightRegister), registerBytes, sizeof(registerBytes)) ==
                0 &&
            std::memcmp(reinterpret_cast<const void*>(kClientLightRemove), removeBytes, sizeof(removeBytes)) == 0 &&
            std::memcmp(reinterpret_cast<const void*>(kClientLightGather), gatherBytes, sizeof(gatherBytes)) == 0 &&
+           std::memcmp(reinterpret_cast<const void*>(kTerrainLightApply), applyBytes, sizeof(applyBytes)) == 0 &&
            std::memcmp(reinterpret_cast<const void*>(kClientSceneRelease), releaseBytes, sizeof(releaseBytes)) == 0;
 }
 
@@ -353,6 +356,205 @@ void ReleaseUnsafe(uintptr_t scene)
     else
         RetireAll(0);
 }
+
+constexpr uint32_t kQueryBytes = 0xD4;
+constexpr uint32_t kQueryCenter = 0x04;
+constexpr uint32_t kQueryRadius = 0x10;
+constexpr uint32_t kQueryPointers = 0x84;
+constexpr uint32_t kQueryDistance = 0x94;
+constexpr uint32_t kQueryCount = 0xA4;
+constexpr uint32_t kQueryFog = 0xA8;
+constexpr uint32_t kOfferSlots = 4;
+constexpr uint32_t kProbeLamps = 8;
+constexpr float kContactDistanceFloor = 1.0e-3f;
+constexpr float kBoxMatchTolerance = 0.02f;
+constexpr float kSqrt2 = 1.41421356f;
+constexpr float kInvSqrt2 = 0.707106781f;
+
+struct RankPick
+{
+    NativePointLight* node = nullptr;
+    float score = 0.0f;
+    float centerSq = 0.0f;
+    float contact = 0.0f;
+    bool owned = false;
+};
+
+float BatchHalfExtent(float radius)
+{
+    if (!(radius > 0.0f) || !std::isfinite(radius))
+        return 0.0f;
+    const float chunkHalf = kFileLoadChunkYards * 0.5f;
+    const float diagonal = chunkHalf * kSqrt2;
+    if (std::fabs(radius - diagonal) <= chunkHalf * kBoxMatchTolerance)
+        return radius * kInvSqrt2;
+    return radius;
+}
+
+float AxisGap(float value, float middle, float half)
+{
+    const float lo = middle - half;
+    const float hi = middle + half;
+    if (value < lo)
+        return lo - value;
+    if (value > hi)
+        return value - hi;
+    return 0.0f;
+}
+
+float ContactSpan(const float position[3], const float center[3], float half)
+{
+    const float dx = AxisGap(position[0], center[0], half);
+    const float dy = AxisGap(position[1], center[1], half);
+    return std::sqrt(dx * dx + dy * dy);
+}
+
+bool Ahead(const RankPick& item, const RankPick& other)
+{
+    if (item.score != other.score)
+        return item.score > other.score;
+    return reinterpret_cast<uintptr_t>(item.node) < reinterpret_cast<uintptr_t>(other.node);
+}
+
+bool AlreadyPicked(const RankPick* picks, uint32_t count, const NativePointLight* node)
+{
+    for (uint32_t i = 0; i < count; ++i)
+        if (picks[i].node == node)
+            return true;
+    return false;
+}
+
+void InsertPick(RankPick* picks, uint32_t& count, const RankPick& item)
+{
+    if (AlreadyPicked(picks, count, item.node))
+        return;
+    if (count == kTerrainShadeSlots && !Ahead(item, picks[kTerrainShadeSlots - 1]))
+        return;
+    uint32_t slot = count < kTerrainShadeSlots ? count : kTerrainShadeSlots - 1;
+    if (count < kTerrainShadeSlots)
+        ++count;
+    while (slot > 0 && Ahead(item, picks[slot - 1]))
+    {
+        picks[slot] = picks[slot - 1];
+        --slot;
+    }
+    picks[slot] = item;
+}
+
+bool ScoreNode(NativePointLight* node, const float center[3], float half, RankPick& item)
+{
+    if (node == nullptr || node->type != kPointLightType || node->enabled == 0 || node->previousLink == 0)
+        return false;
+    if (!Finite3(node->position) || !Finite3(node->color) || !Finite3(node->attenuation))
+        return false;
+    const float contact = ContactSpan(node->position, center, half);
+    const float cutoff = engine::PointLightCutoff(node->color, node->attenuation);
+    if (!(cutoff > 0.0f) || contact > cutoff)
+        return false;
+    const double span = std::max(static_cast<double>(contact), static_cast<double>(kContactDistanceFloor));
+    const double denom =
+        node->attenuation[0] + node->attenuation[1] * span + node->attenuation[2] * span * span;
+    const float peak = std::max(node->color[0], std::max(node->color[1], node->color[2]));
+    if (!(denom > 0.0) || !std::isfinite(denom) || !(peak > 0.0f))
+        return false;
+    const float dx = node->position[0] - center[0];
+    const float dy = node->position[1] - center[1];
+    const float dz = node->position[2] - center[2];
+    const float centerSq = dx * dx + dy * dy + dz * dz;
+    if (!std::isfinite(centerSq))
+        return false;
+    item.node = node;
+    item.score = static_cast<float>(static_cast<double>(peak) / denom);
+    item.centerSq = centerSq;
+    item.contact = contact;
+    return true;
+}
+
+void ConsiderNode(RankPick* picks, uint32_t& count, NativePointLight* node, const float center[3], float half,
+                  bool owned)
+{
+    RankPick item;
+    if (!ScoreNode(node, center, half, item))
+        return;
+    item.owned = owned;
+    InsertPick(picks, count, item);
+}
+
+bool ReadBatch(const unsigned char* query, float center[3], float& radius)
+{
+    std::memcpy(center, query + kQueryCenter, sizeof(float) * 3);
+    std::memcpy(&radius, query + kQueryRadius, sizeof(radius));
+    return Finite3(center) && std::isfinite(radius);
+}
+
+uint32_t ReadStoredCount(const unsigned char* query)
+{
+    uint32_t stored = 0;
+    std::memcpy(&stored, query + kQueryCount, sizeof(stored));
+    return stored > kOfferSlots ? kOfferSlots : stored;
+}
+
+void AddOffered(unsigned char* query, RankPick* picks, uint32_t& count, const float center[3], float half)
+{
+    const uint32_t stored = ReadStoredCount(query);
+    uintptr_t seen[kOfferSlots] = {};
+    uint32_t seenCount = 0;
+    for (uint32_t i = 0; i < stored; ++i)
+    {
+        uintptr_t bits = 0;
+        std::memcpy(&bits, query + kQueryPointers + i * sizeof(bits), sizeof(bits));
+        if (!UsablePointer(bits))
+            continue;
+        bool repeat = false;
+        for (uint32_t n = 0; n < seenCount; ++n)
+            repeat = repeat || seen[n] == bits;
+        if (repeat)
+            continue;
+        seen[seenCount++] = bits;
+        ConsiderNode(picks, count, reinterpret_cast<NativePointLight*>(bits), center, half, false);
+    }
+}
+
+void PublishPicks(unsigned char* query, const RankPick* picks, uint32_t count, float* contactOut)
+{
+    bool owned = false;
+    for (uint32_t i = 0; i < count; ++i)
+        owned = owned || picks[i].owned;
+    if (!owned || count == 0 || count > kTerrainShadeSlots)
+        return;
+    const uint32_t none = 0;
+    std::memcpy(query + kQueryCount, &none, sizeof(none));
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        const uintptr_t bits = reinterpret_cast<uintptr_t>(picks[i].node);
+        std::memcpy(query + kQueryPointers + i * sizeof(bits), &bits, sizeof(bits));
+        std::memcpy(query + kQueryDistance + i * sizeof(float), &picks[i].centerSq, sizeof(float));
+        if (contactOut != nullptr)
+            contactOut[i] = picks[i].contact;
+    }
+    std::memcpy(query + kQueryCount, &count, sizeof(count));
+}
+
+void RankHeldOnQuery(unsigned char* query, float* contactOut)
+{
+    float center[3];
+    float radius = 0.0f;
+    if (!ReadBatch(query, center, radius))
+        return;
+    const float half = BatchHalfExtent(radius);
+    if (!(half > 0.0f))
+        return;
+    RankPick picks[kTerrainShadeSlots] = {};
+    uint32_t count = 0;
+    for (const HeldClientLight& held : g_held)
+    {
+        if (held.node == nullptr || held.node->previousLink == 0)
+            continue;
+        ConsiderNode(picks, count, held.node, center, half, true);
+    }
+    AddOffered(query, picks, count, center, half);
+    PublishPicks(query, picks, count, contactOut);
+}
 }
 
 void TorchedFileShading(const float sourceColor[3], const float sourceAttenuation[3], float intensity, float reach,
@@ -497,5 +699,88 @@ void ReleaseDuskwoodClientLights(void* scene)
     __except (EXCEPTION_EXECUTE_HANDLER)
     {
         StopAfterFault();
+    }
+}
+
+void RankTerrainBatch(void* query)
+{
+    if (!g_publishReady || g_stopped || query == nullptr || g_scene == 0)
+        return;
+    __try
+    {
+        if (ReadValue<uintptr_t>(kWorldM2Scene) != g_scene)
+            return;
+        RankHeldOnQuery(static_cast<unsigned char*>(query), nullptr);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        StopAfterFault();
+    }
+}
+
+void ProbeTerrainRank(const RankProbeLamp* lamps, uint32_t lampCount, const float center[3], float radius,
+                      RankProbeBatch* out)
+{
+    if (out == nullptr)
+        return;
+    *out = {};
+    if (lamps == nullptr || center == nullptr || lampCount == 0 || lampCount > kProbeLamps || !(radius > 0.0f))
+        return;
+    NativePointLight nodes[kProbeLamps];
+    std::memset(nodes, 0, sizeof(nodes));
+    unsigned char query[kQueryBytes];
+    std::memset(query, 0, sizeof(query));
+    std::memcpy(query + kQueryCenter, center, sizeof(float) * 3);
+    std::memcpy(query + kQueryRadius, &radius, sizeof(radius));
+    const float marker = 12.5f;
+    std::memcpy(query + kQueryFog, &marker, sizeof(marker));
+    uint32_t offered = 0;
+    for (uint32_t i = 0; i < lampCount; ++i)
+    {
+        nodes[i].type = kPointLightType;
+        nodes[i].enabled = 1;
+        nodes[i].previousLink = lamps[i].linked != 0 ? static_cast<uintptr_t>(0x10000) : 0;
+        std::memcpy(nodes[i].position, lamps[i].position, sizeof(nodes[i].position));
+        std::memcpy(nodes[i].color, lamps[i].color, sizeof(nodes[i].color));
+        std::memcpy(nodes[i].attenuation, lamps[i].attenuation, sizeof(nodes[i].attenuation));
+        if (lamps[i].offered == 0 || offered >= kOfferSlots)
+            continue;
+        const uintptr_t bits = reinterpret_cast<uintptr_t>(&nodes[i]);
+        std::memcpy(query + kQueryPointers + offered * sizeof(bits), &bits, sizeof(bits));
+        ++offered;
+    }
+    std::memcpy(query + kQueryCount, &offered, sizeof(offered));
+    float batchCenter[3] = {};
+    float batchRadius = 0.0f;
+    const bool readable = ReadBatch(query, batchCenter, batchRadius);
+    const float half = readable ? BatchHalfExtent(batchRadius) : 0.0f;
+    RankPick picks[kTerrainShadeSlots] = {};
+    uint32_t count = 0;
+    if (half > 0.0f)
+    {
+        for (uint32_t i = 0; i < lampCount; ++i)
+        {
+            if (lamps[i].owned == 0)
+                continue;
+            ConsiderNode(picks, count, &nodes[i], batchCenter, half, true);
+        }
+        AddOffered(query, picks, count, batchCenter, half);
+        PublishPicks(query, picks, count, out->contact);
+    }
+    std::memcpy(&out->count, query + kQueryCount, sizeof(out->count));
+    std::memcpy(&out->radius, query + kQueryRadius, sizeof(out->radius));
+    std::memcpy(&out->fog, query + kQueryFog, sizeof(out->fog));
+    const uint32_t reported = out->count > kOfferSlots ? kOfferSlots : out->count;
+    for (uint32_t slot = 0; slot < reported; ++slot)
+    {
+        uintptr_t bits = 0;
+        std::memcpy(&bits, query + kQueryPointers + slot * sizeof(bits), sizeof(bits));
+        std::memcpy(&out->centerDistanceSq[slot], query + kQueryDistance + slot * sizeof(float), sizeof(float));
+        out->index[slot] = UINT32_MAX;
+        for (uint32_t i = 0; i < lampCount; ++i)
+        {
+            if (reinterpret_cast<uintptr_t>(&nodes[i]) == bits)
+                out->index[slot] = i;
+        }
     }
 }
