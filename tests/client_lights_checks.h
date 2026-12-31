@@ -76,13 +76,13 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     MapLight rear = DuskLamp(0, 0.0f, 0.0f, -8.0f, false);
     rear.torch = true;
     MapLight front = DuskLamp(0, 0.0f, 0.0f, 6.0f, false);
-    MapLight far = DuskLamp(0, 0.0f, 0.0f, 30.0f, false);
-    far.torch = true;
+    MapLight distant = DuskLamp(0, 0.0f, 0.0f, 30.0f, false);
+    distant.torch = true;
     MapLight otherMap = DuskLamp(1, 0.0f, 0.0f, 0.0f, false);
     otherMap.torch = true;
     ball.lights.push_back(rear);
     ball.lights.push_back(front);
-    ball.lights.push_back(far);
+    ball.lights.push_back(distant);
     ball.lights.push_back(otherMap);
     uint32_t chosen[8] = {};
     uint32_t waiting = 99;
