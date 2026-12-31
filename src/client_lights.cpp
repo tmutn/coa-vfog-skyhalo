@@ -409,12 +409,13 @@ float ContactSpan(const float position[3], const float center[3], float half)
     return std::sqrt(dx * dx + dy * dy);
 }
 
-bool Ahead(const RankPick& item, const RankPick& other)
+constexpr uint32_t kGridSamples = 9;
+
+struct GridSample
 {
-    if (item.score != other.score)
-        return item.score > other.score;
-    return reinterpret_cast<uintptr_t>(item.node) < reinterpret_cast<uintptr_t>(other.node);
-}
+    float position[3];
+    float level;
+};
 
 bool AlreadyPicked(const RankPick* picks, uint32_t count, const NativePointLight* node)
 {
@@ -424,60 +425,86 @@ bool AlreadyPicked(const RankPick* picks, uint32_t count, const NativePointLight
     return false;
 }
 
-void InsertPick(RankPick* picks, uint32_t& count, const RankPick& item)
+bool LinkedPoint(const NativePointLight* node)
 {
-    if (AlreadyPicked(picks, count, item.node))
-        return;
-    if (count == kTerrainShadeSlots && !Ahead(item, picks[kTerrainShadeSlots - 1]))
-        return;
-    uint32_t slot = count < kTerrainShadeSlots ? count : kTerrainShadeSlots - 1;
-    if (count < kTerrainShadeSlots)
-        ++count;
-    while (slot > 0 && Ahead(item, picks[slot - 1]))
-    {
-        picks[slot] = picks[slot - 1];
-        --slot;
-    }
-    picks[slot] = item;
+    return node != nullptr && node->type == kPointLightType && node->enabled != 0 && node->previousLink != 0 &&
+           Finite3(node->position) && Finite3(node->color) && Finite3(node->attenuation);
 }
 
-bool ScoreNode(NativePointLight* node, const float center[3], float half, RankPick& item)
+float CenterSpanSq(const float position[3], const float center[3])
 {
-    if (node == nullptr || node->type != kPointLightType || node->enabled == 0 || node->previousLink == 0)
-        return false;
-    if (!Finite3(node->position) || !Finite3(node->color) || !Finite3(node->attenuation))
-        return false;
-    const float contact = ContactSpan(node->position, center, half);
+    const float dx = position[0] - center[0];
+    const float dy = position[1] - center[1];
+    const float dz = position[2] - center[2];
+    return dx * dx + dy * dy + dz * dz;
+}
+
+void BuildGrid(const float center[3], float half, GridSample grid[kGridSamples])
+{
+    uint32_t index = 0;
+    for (int row = -1; row <= 1; ++row)
+    {
+        for (int column = -1; column <= 1; ++column)
+        {
+            grid[index].position[0] = center[0] + static_cast<float>(column) * half;
+            grid[index].position[1] = center[1] + static_cast<float>(row) * half;
+            grid[index].position[2] = center[2];
+            grid[index].level = 0.0f;
+            ++index;
+        }
+    }
+}
+
+uint32_t DarkestGrid(const GridSample grid[kGridSamples])
+{
+    uint32_t darkest = 0;
+    for (uint32_t index = 1; index < kGridSamples; ++index)
+    {
+        if (grid[index].level < grid[darkest].level)
+            darkest = index;
+    }
+    return darkest;
+}
+
+float AddedShade(const NativePointLight* node, const float at[3])
+{
+    const float dx = node->position[0] - at[0];
+    const float dy = node->position[1] - at[1];
+    const float dz = node->position[2] - at[2];
+    const double meters = std::sqrt(static_cast<double>(dx) * dx + static_cast<double>(dy) * dy +
+                                     static_cast<double>(dz) * dz);
+    if (!std::isfinite(meters))
+        return 0.0f;
     const float cutoff = engine::PointLightCutoff(node->color, node->attenuation);
-    if (!(cutoff > 0.0f) || contact > cutoff)
-        return false;
-    const double span = std::max(static_cast<double>(contact), static_cast<double>(kContactDistanceFloor));
+    if (!(cutoff > 0.0f) || meters > static_cast<double>(cutoff))
+        return 0.0f;
+    const double span = std::max(meters, static_cast<double>(kContactDistanceFloor));
     const double denom =
         node->attenuation[0] + node->attenuation[1] * span + node->attenuation[2] * span * span;
     const float peak = std::max(node->color[0], std::max(node->color[1], node->color[2]));
     if (!(denom > 0.0) || !std::isfinite(denom) || !(peak > 0.0f))
-        return false;
-    const float dx = node->position[0] - center[0];
-    const float dy = node->position[1] - center[1];
-    const float dz = node->position[2] - center[2];
-    const float centerSq = dx * dx + dy * dy + dz * dz;
-    if (!std::isfinite(centerSq))
-        return false;
-    item.node = node;
-    item.score = static_cast<float>(static_cast<double>(peak) / denom);
-    item.centerSq = centerSq;
-    item.contact = contact;
-    return true;
+        return 0.0f;
+    const double added = static_cast<double>(peak) / denom;
+    if (!std::isfinite(added) || !(added > 0.0))
+        return 0.0f;
+    return static_cast<float>(added);
 }
 
-void ConsiderNode(RankPick* picks, uint32_t& count, NativePointLight* node, const float center[3], float half,
-                  bool owned)
+bool PreferShade(float added, uintptr_t address, const RankPick& best, bool found)
 {
-    RankPick item;
-    if (!ScoreNode(node, center, half, item))
-        return;
-    item.owned = owned;
-    InsertPick(picks, count, item);
+    if (!found || added > best.score)
+        return true;
+    return added == best.score && address < reinterpret_cast<uintptr_t>(best.node);
+}
+
+void RaiseGrid(GridSample grid[kGridSamples], const NativePointLight* node)
+{
+    for (uint32_t index = 0; index < kGridSamples; ++index)
+    {
+        const float next = grid[index].level + AddedShade(node, grid[index].position);
+        if (std::isfinite(next))
+            grid[index].level = next;
+    }
 }
 
 bool ReadBatch(const unsigned char* query, float center[3], float& radius)
@@ -494,7 +521,8 @@ uint32_t ReadStoredCount(const unsigned char* query)
     return stored > kOfferSlots ? kOfferSlots : stored;
 }
 
-void AddOffered(unsigned char* query, RankPick* picks, uint32_t& count, const float center[3], float half)
+template <typename Visit>
+void VisitOffered(unsigned char* query, Visit&& visit)
 {
     const uint32_t stored = ReadStoredCount(query);
     uintptr_t seen[kOfferSlots] = {};
@@ -511,7 +539,7 @@ void AddOffered(unsigned char* query, RankPick* picks, uint32_t& count, const fl
         if (repeat)
             continue;
         seen[seenCount++] = bits;
-        ConsiderNode(picks, count, reinterpret_cast<NativePointLight*>(bits), center, half, false);
+        visit(reinterpret_cast<NativePointLight*>(bits), false);
     }
 }
 
@@ -535,7 +563,8 @@ void PublishPicks(unsigned char* query, const RankPick* picks, uint32_t count, f
     std::memcpy(query + kQueryCount, &count, sizeof(count));
 }
 
-void RankHeldOnQuery(unsigned char* query, float* contactOut)
+template <typename ForEach>
+void RankSquare(unsigned char* query, float* contactOut, ForEach&& forEach)
 {
     float center[3];
     float radius = 0.0f;
@@ -544,16 +573,53 @@ void RankHeldOnQuery(unsigned char* query, float* contactOut)
     const float half = BatchHalfExtent(radius);
     if (!(half > 0.0f))
         return;
+    GridSample grid[kGridSamples];
+    BuildGrid(center, half, grid);
     RankPick picks[kTerrainShadeSlots] = {};
     uint32_t count = 0;
-    for (const HeldClientLight& held : g_held)
+    while (count < kTerrainShadeSlots)
     {
-        if (held.node == nullptr || held.node->previousLink == 0)
-            continue;
-        ConsiderNode(picks, count, held.node, center, half, true);
+        const float* at = grid[DarkestGrid(grid)].position;
+        RankPick best;
+        bool found = false;
+        forEach([&](NativePointLight* node, bool owned) {
+            if (!LinkedPoint(node) || AlreadyPicked(picks, count, node))
+                return;
+            const float added = AddedShade(node, at);
+            if (!(added > 0.0f))
+                return;
+            const uintptr_t address = reinterpret_cast<uintptr_t>(node);
+            if (!PreferShade(added, address, best, found))
+                return;
+            const float centerSq = CenterSpanSq(node->position, center);
+            if (!std::isfinite(centerSq))
+                return;
+            best.node = node;
+            best.score = added;
+            best.centerSq = centerSq;
+            best.contact = ContactSpan(node->position, center, half);
+            best.owned = owned;
+            found = true;
+        });
+        if (!found)
+            break;
+        picks[count++] = best;
+        RaiseGrid(grid, best.node);
     }
-    AddOffered(query, picks, count, center, half);
     PublishPicks(query, picks, count, contactOut);
+}
+
+void RankHeldOnQuery(unsigned char* query, float* contactOut)
+{
+    RankSquare(query, contactOut, [&](auto&& take) {
+        for (const HeldClientLight& held : g_held)
+        {
+            if (held.node == nullptr || held.node->previousLink == 0)
+                continue;
+            take(held.node, true);
+        }
+        VisitOffered(query, take);
+    });
 }
 }
 
@@ -750,23 +816,15 @@ void ProbeTerrainRank(const RankProbeLamp* lamps, uint32_t lampCount, const floa
         ++offered;
     }
     std::memcpy(query + kQueryCount, &offered, sizeof(offered));
-    float batchCenter[3] = {};
-    float batchRadius = 0.0f;
-    const bool readable = ReadBatch(query, batchCenter, batchRadius);
-    const float half = readable ? BatchHalfExtent(batchRadius) : 0.0f;
-    RankPick picks[kTerrainShadeSlots] = {};
-    uint32_t count = 0;
-    if (half > 0.0f)
-    {
+    RankSquare(query, out->contact, [&](auto&& take) {
         for (uint32_t i = 0; i < lampCount; ++i)
         {
             if (lamps[i].owned == 0)
                 continue;
-            ConsiderNode(picks, count, &nodes[i], batchCenter, half, true);
+            take(&nodes[i], true);
         }
-        AddOffered(query, picks, count, batchCenter, half);
-        PublishPicks(query, picks, count, out->contact);
-    }
+        VisitOffered(query, take);
+    });
     std::memcpy(&out->count, query + kQueryCount, sizeof(out->count));
     std::memcpy(&out->radius, query + kQueryRadius, sizeof(out->radius));
     std::memcpy(&out->fog, query + kQueryFog, sizeof(out->fog));

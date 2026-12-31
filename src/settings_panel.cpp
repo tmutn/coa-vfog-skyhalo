@@ -281,8 +281,10 @@ bool DrawLight(Config& c)
     changed |= Toggle("Torched file lights", c.torchedFileLights,
                       "On registers marked and unmarked file lamps out to the live far clip. Characters and creatures "
                       "take the client's four nearest. On a terrain chunk the offer still keeps the four nearest "
-                      "the center, and the terrain upload keeps the three brightest at that chunk's square. Off "
-                      "retires every linked lamp. Map lights must also be on.");
+                      "the center, and the terrain upload keeps three lamps that raise the darkest part of that "
+                      "square. A lamp just across the shared edge can win on both sides. Three lamps that already "
+                      "lift the darkest sample can still leave another lamp out. Off retires every linked lamp. "
+                      "Map lights must also be on.");
     changed |= Slider("Torched file intensity", c.torchedFileIntensity, 0.0f, 4.0f, "%.2f",
                       "Brightness of a marked file lamp on the client list. Equalize is applied first. An unmarked "
                       "lamp keeps its authored colour.");

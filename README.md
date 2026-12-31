@@ -27,8 +27,9 @@ wave spectra and foam textures.
   lamp inside the live far clip is registered on the client's point-light list. A lamp already linked stays
   for one terrain chunk, about 33 yards, past that clip. Facing does not matter. Marked and unmarked lamps
   both qualify. The client's offer keeps the four nearest a character. On a terrain chunk the offer still
-  keeps the four nearest the center, and the terrain upload keeps the three brightest at that chunk's
-  square. A node this
+  keeps the four nearest the center, and the terrain upload keeps three lamps that raise the darkest part
+  of that square. A lamp just across the shared edge can win on both sides. Three lamps that already lift
+  the darkest sample can still leave another lamp out. A node this
   DLL registered is left out of the eight. `TorchedFileIntensity` (1, range 0..4) and `FileLightEqualize`
   (1.52, range 0..8) scale a marked lamp's colour. An unmarked lamp keeps its authored colour and the same
   reach-stretched falloff. `TorchedFileReach` (1, range 0.25..2) is only that stretch: 1 keeps the authored
@@ -755,7 +756,7 @@ describe every key. In the game, `Ctrl+F7` opens the same settings in a window (
 | `ClientLightIntensity` | 1 | Extra brightness of the eight client point lights, 0..8. Multiplies LocalLightIntensity. An absent key is 1 |
 | `ClientLightPhase` | 0.3 | Henyey–Greenstein g of the eight client point lights, −0.9..0.9. An absent key is 0.3 |
 | `MapLights` | 0 | Registers file lamps out to the live far clip, while Torched file lights is also on. The fog stays on the eight client lights. Off retires every linked lamp. An absent key stays off. An old FileLights key is read only when this key is absent |
-| `TorchedFileLights` | 1 | Registers marked and unmarked file lamps out to the live far clip. Characters take the client's four nearest. On a terrain chunk the offer still keeps the four nearest the center, and the terrain upload keeps the three brightest at that chunk's square. Off links nothing. Map lights must also be on. An absent key stays on |
+| `TorchedFileLights` | 1 | Registers marked and unmarked file lamps out to the live far clip. Characters take the client's four nearest. On a terrain chunk the offer still keeps the four nearest the center, and the terrain upload keeps three lamps that raise the darkest part of that square. A lamp just across the shared edge can win on both sides. Three lamps that already lift the darkest sample can still leave another lamp out. Off links nothing. Map lights must also be on. An absent key stays on |
 | `TorchedFileIntensity` | 1 | Brightness of a marked file lamp on the client list, 0..4. FileLightEqualize is applied first. An unmarked lamp keeps its authored colour. An absent key is 1 |
 | `FileLightEqualize` | 1.52 | Colour scale on marked file lamps, 0..8. 1.52 lifts the median marked colour to the median authored colour. Unmarked lamps skip it. An absent key is 1.52 |
 | `TorchedFileReach` | 1 | Falloff stretch of a file lamp, 0.25..2. 1 keeps the authored falloff. 2 stretches it. Registration follows the live far clip. An absent key is 1 |

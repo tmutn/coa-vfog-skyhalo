@@ -363,7 +363,59 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     ProbeTerrainRank(capped, 4, center, chunkHalf, &cappedBatch);
     Check(cappedBatch.count == 3 && BatchSlot(cappedBatch, 3) < 0 && cappedBatch.index[3] == UINT32_MAX &&
               StoredSlotsResolve(cappedBatch),
-          "three brighter lamps inside the square keep the border lamp out of the three slots");
+          "three center lamps that already lift the darkest sample keep a lamp across the edge out");
+
+    RankProbeLamp cornered[4];
+    cornered[0] = RankLamp(center[0] + chunkHalf - 0.4f, center[1] + chunkHalf - 0.4f, center[2], 20.0f, 0.0f, 0.0f,
+                           1, 1, 0);
+    cornered[1] = RankLamp(center[0] + chunkHalf - 0.6f, center[1] + chunkHalf - 0.5f, center[2], 20.0f, 0.0f, 0.0f,
+                           1, 1, 0);
+    cornered[2] = RankLamp(center[0] + chunkHalf - 0.5f, center[1] + chunkHalf - 0.7f, center[2], 20.0f, 0.0f, 0.0f,
+                           1, 1, 0);
+    cornered[3] = RankLamp(center[0] - chunkHalf - 2.0f, center[1] - chunkHalf, center[2], 6.64f, 5.28f, 3.04f, 1, 1,
+                           0);
+    for (int lamp = 0; lamp < 3; ++lamp)
+    {
+        cornered[lamp].attenuation[0] = 0.0f;
+        cornered[lamp].attenuation[1] = 1024.0f;
+        cornered[lamp].attenuation[2] = 0.0f;
+    }
+    RankProbeBatch cornerBatch;
+    ProbeTerrainRank(cornered, 4, center, chunkHalf, &cornerBatch);
+    Check(cornerBatch.count == 3 && cornerBatch.index[0] == 3 && StoredSlotsResolve(cornerBatch) &&
+              RankClose(cornerBatch.radius, chunkHalf, 0.0f) && cornerBatch.fog == 12.5f,
+          "a lamp across the dark edge takes the first slot when the lamps inside do not reach that edge");
+
+    const float otherCenter[3] = {2800.0f + chunkHalf, center[1], center[2]};
+    RankProbeLamp sharedLeft[4];
+    RankProbeLamp sharedRight[4];
+    sharedLeft[0] = RankLamp(center[0] - chunkHalf + 0.4f, center[1], center[2], 20.0f, 0.0f, 0.0f, 1, 1, 0);
+    sharedLeft[1] = RankLamp(center[0] - chunkHalf + 0.6f, center[1] + 0.3f, center[2], 20.0f, 0.0f, 0.0f, 1, 1, 0);
+    sharedLeft[2] = RankLamp(center[0] - chunkHalf + 0.5f, center[1] - 0.3f, center[2], 20.0f, 0.0f, 0.0f, 1, 1, 0);
+    sharedLeft[3] = RankLamp(2800.0f + 1.0f, center[1], center[2], 6.64f, 5.28f, 3.04f, 1, 1, 0);
+    sharedRight[0] =
+        RankLamp(otherCenter[0] + chunkHalf - 0.4f, otherCenter[1], otherCenter[2], 20.0f, 0.0f, 0.0f, 1, 1, 0);
+    sharedRight[1] = RankLamp(otherCenter[0] + chunkHalf - 0.6f, otherCenter[1] + 0.3f, otherCenter[2], 20.0f, 0.0f,
+                               0.0f, 1, 1, 0);
+    sharedRight[2] = RankLamp(otherCenter[0] + chunkHalf - 0.5f, otherCenter[1] - 0.3f, otherCenter[2], 20.0f, 0.0f,
+                               0.0f, 1, 1, 0);
+    sharedRight[3] = RankLamp(2800.0f + 1.0f, otherCenter[1], otherCenter[2], 6.64f, 5.28f, 3.04f, 1, 1, 0);
+    for (int lamp = 0; lamp < 3; ++lamp)
+    {
+        sharedLeft[lamp].attenuation[0] = 0.0f;
+        sharedLeft[lamp].attenuation[1] = 1024.0f;
+        sharedLeft[lamp].attenuation[2] = 0.0f;
+        sharedRight[lamp].attenuation[0] = 0.0f;
+        sharedRight[lamp].attenuation[1] = 1024.0f;
+        sharedRight[lamp].attenuation[2] = 0.0f;
+    }
+    RankProbeBatch leftBatch;
+    RankProbeBatch rightBatch;
+    ProbeTerrainRank(sharedLeft, 4, center, chunkHalf, &leftBatch);
+    ProbeTerrainRank(sharedRight, 4, otherCenter, chunkHalf, &rightBatch);
+    Check(leftBatch.count == 1 && leftBatch.index[0] == 3 && rightBatch.count == 1 && rightBatch.index[0] == 3 &&
+              StoredSlotsResolve(leftBatch) && StoredSlotsResolve(rightBatch),
+          "both squares that share an edge upload the lamp that reaches that edge");
 
     RankProbeLamp offered[2];
     offered[0] = RankLamp(center[0], center[1], center[2], 1.0f, 0.0f, 0.0f, 1, 1, 0);
