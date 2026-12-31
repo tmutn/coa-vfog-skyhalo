@@ -52,6 +52,7 @@ constexpr uintptr_t kCameraInLiquid = 0x00CD8794;
 constexpr uintptr_t kCurrentMap = 0x00AB63BC;
 constexpr uintptr_t kWorldFrame = 0x00B7436C;
 constexpr uintptr_t kWorldFrameFarClip = 0xB14;
+constexpr uintptr_t kClampedFarClip = 0x00CD7748;
 
 constexpr uintptr_t kFogGroupStart[kDayNightFogGroupCount] = {0x00D38B90, 0x00D38BA4};
 constexpr uintptr_t kFogGroupEnd[kDayNightFogGroupCount] = {0x00D38B94, 0x00D38BA8};
@@ -1090,6 +1091,9 @@ bool BuildFrameInputs(FrameInputs& out, bool withPointLights, const PointLightUp
 
 float ReadLiveFarClip()
 {
+    const float clamped = Read<float>(kClampedFarClip);
+    if (std::isfinite(clamped) && clamped > 10.0f && clamped < 100000.0f)
+        return clamped;
     const uintptr_t worldFrame = Read<uintptr_t>(kWorldFrame);
     if (worldFrame == 0)
         return 0.0f;
