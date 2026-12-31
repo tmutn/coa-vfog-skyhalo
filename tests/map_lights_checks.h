@@ -384,7 +384,7 @@ void CheckMapLights(const std::wstring& outDir, const std::wstring& shippedIni)
     behind.nativeId = 3;
     LocalPointLight ahead = {};
     ahead.position[2] = 2.0f;
-    ahead.color[0] = ahead.color[1] = ahead.color[2] = 0.05f;
+    ahead.color[0] = ahead.color[1] = ahead.color[2] = 0.2f;
     ahead.attenuation[0] = 1.0f;
     ahead.enabled = 1;
     ahead.nativeId = 4;
