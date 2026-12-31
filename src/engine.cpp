@@ -433,17 +433,6 @@ bool BuildFrameInputsUnsafe(FrameInputs& out, bool withPointLights, const PointL
            std::isfinite(out.fogStart);
 }
 
-float ReadLiveFarClip()
-{
-    const uintptr_t worldFrame = Read<uintptr_t>(kWorldFrame);
-    if (worldFrame == 0)
-        return 0.0f;
-    const float farClip = Read<float>(worldFrame + kWorldFrameFarClip);
-    if (!(std::isfinite(farClip) && farClip > 10.0f && farClip < 100000.0f))
-        return 0.0f;
-    return farClip;
-}
-
 bool CodeBytesMatch(const CodeBytes& code)
 {
     __try
@@ -1097,6 +1086,17 @@ bool BuildFrameInputs(FrameInputs& out, bool withPointLights, const PointLightUp
     {
         return false;
     }
+}
+
+float ReadLiveFarClip()
+{
+    const uintptr_t worldFrame = Read<uintptr_t>(kWorldFrame);
+    if (worldFrame == 0)
+        return 0.0f;
+    const float farClip = Read<float>(worldFrame + kWorldFrameFarClip);
+    if (!(std::isfinite(farClip) && farClip > 10.0f && farClip < 100000.0f))
+        return 0.0f;
+    return farClip;
 }
 
 bool BuildWaterInputs(WaterInputs& out)
