@@ -1,7 +1,5 @@
 #include "settings_panel.h"
 
-#include "celestial_cycle.h"
-#include "engine.h"
 #include "imgui.h"
 
 #include <algorithm>
@@ -263,8 +261,7 @@ bool DrawLight(Config& c)
     changed |= Toggle("Exterior shadow aim", c.shadowAim,
                       "Aims the exterior shadow maps with the sun inside the day window and the moon outside it, "
                       "the same body the fog uses. Under 10 degrees that compass stays and Z uses the client's "
-                      "steepen. A roof keeps that direction. Off keeps the client's aim, including the "
-                      "downward steepen");
+                      "steepen. Off keeps the client's aim, including the downward steepen");
     changed |= Multiplier("Ambient", c.ambient, "Ambient fog brightness");
     changed |= Multiplier("Exposure", c.exposure, "Brightness of the layers used where no Classic data exists");
     changed |= Multiplier("Classic exposure", c.classicExposure, "Brightness of the Classic layers, 1 = default");
@@ -315,39 +312,8 @@ bool DrawLight(Config& c)
                       "0.3 matches that default.");
     changed |= Slider("God rays", c.godRays, 0.0f, 4.0f, "%.2f",
                       "Radial rays from the bright sky around the sun, 0 = off");
-    float shown = 0.0f;
-    if (c.autoNight)
-    {
-        float day = 0.0f;
-        if (engine::ReadDayFraction(day))
-            shown = celestial::FoldDay(day) * 1440.0f;
-    }
-    else
-        shown = SessionNightMinute();
-    const int wholeMinute = static_cast<int>(shown);
-    char clockText[8] = {};
-    std::snprintf(clockText, sizeof(clockText), "%02d:%02d", wholeMinute / 60, wholeMinute % 60);
-    if (c.autoNight)
-        ImGui::BeginDisabled();
-    const bool hourMoved = Slider("Hour", shown, 0.0f, 1440.0f, clockText,
-                                  "Ambient, direct, and the exterior shadow aim. Auto-night follows the live "
-                                  "sun and moon.");
-    if (c.autoNight)
-        ImGui::EndDisabled();
-    else if (hourMoved)
-        SetSessionNightMinute(shown);
-    const bool wasAutoNight = c.autoNight;
-    changed |= Toggle("Auto-night", c.autoNight,
-                      "On locks this hour to the live day. Off keeps the hour so the fill and the shadow map can be "
-                      "scrubbed. The sun disc, fog, and water stay on the client's time.");
-    if (wasAutoNight && !c.autoNight)
-    {
-        float day = 0.0f;
-        if (engine::ReadDayFraction(day))
-            SetSessionNightMinute(celestial::FoldDay(day) * 1440.0f);
-    }
     changed |= Toggle("Force night mode", c.forceNightMode,
-                      "Darken ambient and direct now, under a roof as well. Off follows the last ten degrees.");
+                      "Darken the outdoor fill now. Off waits until the sun and the moon are both under the ground.");
     changed |= Toggle("Glow compensation", c.glowCompensation,
                       "Pre-compensate the fog for the client's full-screen glow, which otherwise bleaches bright fog "
                       "around the sun to white");

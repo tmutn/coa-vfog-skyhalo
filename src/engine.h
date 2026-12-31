@@ -148,7 +148,6 @@ void ClearOpaqueState();
 
 bool BuildFrameInputs(FrameInputs& out, bool withPointLights, const PointLightUpload& upload);
 bool ReadDayWindow(float& start, float& end);
-bool ReadDayFraction(float& out);
 bool ReadSkyColours(uint32_t* out, int count);
 
 struct CelestialDirection
@@ -168,7 +167,7 @@ struct BodyElevations
 };
 
 bool ReadBodyElevations(BodyElevations& out);
-bool ApplyNightAmbience(float weight);
+bool ApplyNightAmbience(bool enable);
 void RestoreNightAmbience();
 bool BuildWaterInputs(WaterInputs& out);
 bool WaterClientLayoutMatches();

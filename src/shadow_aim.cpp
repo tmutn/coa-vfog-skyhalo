@@ -40,26 +40,6 @@ bool ShadowAimDirection(const float client[3], const float toLight[3], bool enab
         }
         return false;
     }
-    if (toLight[2] < 0.0f)
-    {
-        const float horizontal = std::sqrt(toLight[0] * toLight[0] + toLight[1] * toLight[1]);
-        if (!(horizontal > 0.0f))
-        {
-            if (client != nullptr)
-                std::memcpy(out, client, sizeof(float) * 3);
-            else
-            {
-                out[0] = 0.0f;
-                out[1] = 0.0f;
-                out[2] = 0.0f;
-            }
-            return false;
-        }
-        out[0] = -toLight[0] / horizontal;
-        out[1] = -toLight[1] / horizontal;
-        out[2] = 0.0f;
-        return true;
-    }
     if (toLight[2] < kShadowAimLowBandSin * length)
     {
         float ray[3] = {-toLight[0] / length, -toLight[1] / length, -toLight[2] / length};
