@@ -324,13 +324,13 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
               radiusNames[shape]);
     }
 
-    RankProbeLamp distant[2];
-    distant[0] = RankLamp(center[0], center[1], center[2], 7.44f, 0.0f, 0.0f, 1, 1, 0);
-    distant[1] = RankLamp(center[0] + chunkHalf + 250.0f, center[1], center[2], 6.64f, 0.0f, 0.0f, 1, 1, 0);
-    RankProbeBatch distantBatch;
-    ProbeTerrainRank(distant, 2, center, chunkHalf, &distantBatch);
-    Check(distantBatch.count == 1 && distantBatch.index[0] == 0 && BatchSlot(distantBatch, 1) < 0 &&
-              StoredSlotsResolve(distantBatch),
+    RankProbeLamp outsidePair[2];
+    outsidePair[0] = RankLamp(center[0], center[1], center[2], 7.44f, 0.0f, 0.0f, 1, 1, 0);
+    outsidePair[1] = RankLamp(center[0] + chunkHalf + 250.0f, center[1], center[2], 6.64f, 0.0f, 0.0f, 1, 1, 0);
+    RankProbeBatch outsideBatch;
+    ProbeTerrainRank(outsidePair, 2, center, chunkHalf, &outsideBatch);
+    Check(outsideBatch.count == 1 && outsideBatch.index[0] == 0 && BatchSlot(outsideBatch, 1) < 0 &&
+              StoredSlotsResolve(outsideBatch),
           "a lamp 250 yards outside the square is past its cutoff and stays out");
 
     RankProbeLamp unlinked[2];
