@@ -276,11 +276,12 @@ bool DrawLight(Config& c)
                       "Scatter the eight strongest client point lights into the fog. A light behind the camera stays "
                       "eligible when its contribution wins.");
     changed |= Toggle("Map lights", c.mapLights,
-                      "On registers file lamps whose ball reaches you, while Torched file lights is also on. The fog "
-                      "keeps the eight client lights. Off retires every linked lamp.");
+                      "On registers file lamps out to the live far clip, while Torched file lights is also on. The "
+                      "fog keeps the eight client lights. Off retires every linked lamp.");
     changed |= Toggle("Torched file lights", c.torchedFileLights,
-                      "On registers marked and unmarked file lamps inside the reach ball. Characters and creatures "
-                      "take the client's four nearest. Off retires every linked lamp. Map lights must also be on.");
+                      "On registers marked and unmarked file lamps out to the live far clip. Characters and creatures "
+                      "take the client's four nearest, and a terrain chunk keeps three. Off retires every linked "
+                      "lamp. Map lights must also be on.");
     changed |= Slider("Torched file intensity", c.torchedFileIntensity, 0.0f, 4.0f, "%.2f",
                       "Brightness of a marked file lamp on the client list. Equalize is applied first. An unmarked "
                       "lamp keeps its authored colour.");
@@ -288,8 +289,8 @@ bool DrawLight(Config& c)
                       "Colour scale on marked file lamps. 1.52 lifts the median marked colour to the median authored "
                       "colour. Unmarked lamps skip it.");
     changed |= Slider("Torched file reach", c.torchedFileReach, 0.25f, 2.0f, "%.2f",
-                      "How far a file lamp reaches. 1 is 20 yards. 2 is 40 yards. A lamp inside that ball is "
-                      "registered, including one behind you. Past the ball it stays off the client list.");
+                      "How far a file lamp's falloff stretches. 1 keeps the authored falloff. 2 stretches it. "
+                      "Registration follows the live far clip, including a lamp behind you.");
     changed |= Slider("Local light intensity", c.localLightIntensity, 0.0f, 8.0f, "%.2f",
                       "Brightness of the eight client point lights in the fog. Client light intensity multiplies "
                       "this.");

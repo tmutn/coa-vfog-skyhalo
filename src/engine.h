@@ -147,6 +147,7 @@ bool OpaqueViewport(D3DVIEWPORT9& out);
 void ClearOpaqueState();
 
 bool BuildFrameInputs(FrameInputs& out, bool withPointLights, const PointLightUpload& upload);
+float ReadLiveFarClip();
 bool ReadDayWindow(float& start, float& end);
 bool ReadSkyColours(uint32_t* out, int count);
 

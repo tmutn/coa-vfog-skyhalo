@@ -38,6 +38,7 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
 {
     SetClientLightClaims(nullptr, 0);
     SetClientLightNodes(nullptr, 0);
+    NoteLiveFarClip(20.0f);
     const float origin[3] = {};
     MapLight marked = DuskLamp(0, 0.0f, 0.0f, 0.0f, false);
     marked.torch = true;
@@ -50,10 +51,10 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     MapLight indoor = DuskLamp(0, 0.0f, 0.0f, 0.0f, true);
     Check(DuskwoodClientLamp(marked, 0, origin) && DuskwoodClientLamp(unmarked, 0, origin) &&
               DuskwoodClientLamp(behind, 0, origin) && DuskwoodClientLamp(indoor, 0, origin),
-          "a marked lamp and an unmarked lamp inside the ball are both chosen, including behind the camera");
+          "a marked lamp and an unmarked lamp inside the live far clip are both chosen, including behind the camera");
     Check(!DuskwoodClientLamp(past, 0, origin) && !DuskwoodClientLamp(other, 0, origin) &&
               !DuskwoodClientLamp(marked, 1, origin),
-          "a lamp past the ball, and a lamp on another map, stay off the client list");
+          "a lamp past the live far clip, and a lamp on another map, stay off the client list");
 
     const Config saved = GlobalConfig().Get();
     Config linked = saved;
@@ -61,14 +62,21 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     linked.torchedFileLights = true;
     linked.torchedFileReach = 1.0f;
     GlobalConfig().Override(linked);
+    NoteLiveFarClip(1167.0f);
     MapLight thirty = DuskLamp(0, 30.0f, 0.0f, 0.0f, false);
     thirty.torch = true;
-    Check(!DuskwoodClientLamp(thirty, 0, origin), "reach 1 leaves a lamp at 30 yards outside the ball");
+    MapLight mile = DuskLamp(0, 1000.0f, 0.0f, 0.0f, false);
+    MapLight beyond = DuskLamp(0, 1300.0f, 0.0f, 0.0f, false);
+    MapLight held = DuskLamp(0, 1180.0f, 0.0f, 0.0f, false);
+    Check(DuskwoodClientLamp(thirty, 0, origin) && DuskwoodClientLamp(mile, 0, origin) &&
+              !DuskwoodClientLamp(beyond, 0, origin),
+          "reach 1 registers a lamp out to the live far clip");
     linked.torchedFileReach = 2.0f;
     GlobalConfig().Override(linked);
-    MapLight fortyOne = DuskLamp(0, 41.0f, 0.0f, 0.0f, false);
-    Check(DuskwoodClientLamp(thirty, 0, origin) && !DuskwoodClientLamp(fortyOne, 0, origin),
-          "reach 2 keeps a lamp at 30 yards and leaves a lamp at 41 yards");
+    Check(DuskwoodClientLamp(thirty, 0, origin) && DuskwoodClientLamp(mile, 0, origin) &&
+              !DuskwoodClientLamp(beyond, 0, origin) && !DuskwoodClientLamp(held, 0, origin) &&
+              FileLampStayRadius(1167.0f) > 1180.0f,
+          "reach stretches the disk, and a lamp already linked can stay one chunk past the clip");
     linked.torchedFileReach = 1.0f;
     GlobalConfig().Override(linked);
 
@@ -107,14 +115,22 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     MapLightSet crowd;
     for (int i = 0; i < 129; ++i)
         crowd.lights.push_back(DuskLamp(0, static_cast<float>(128 - i), 0.0f, 0.0f, false));
-    uint32_t kept[kFileLinkCap] = {};
+    constexpr uint32_t kTrim = 128;
+    uint32_t kept[kTrim] = {};
     uint32_t extra = 0;
-    const uint32_t keptCount =
-        GatherFileLinksInBall(crowd, 0, origin, 200.0f, kept, kFileLinkCap, &extra);
-    bool nearestFirst = keptCount == kFileLinkCap && extra == 1 && kept[0] == 128 && kept[127] == 1;
+    const uint32_t keptCount = GatherFileLinksInBall(crowd, 0, origin, 200.0f, kept, kTrim, &extra);
+    bool nearestFirst = keptCount == kTrim && extra == 1 && kept[0] == 128 && kept[127] == 1;
     for (uint32_t i = 0; i < keptCount; ++i)
         nearestFirst = nearestFirst && kept[i] != 0;
-    Check(nearestFirst, "129 lamps inside the ball keep the nearest 128");
+    Check(nearestFirst, "129 lamps inside the radius keep the nearest 128");
+    MapLightSet view;
+    for (int i = 0; i < 200; ++i)
+        view.lights.push_back(DuskLamp(0, static_cast<float>(i), 0.0f, 0.0f, false));
+    std::vector<uint32_t> viewKept(kFileLinkCap);
+    uint32_t viewWaiting = 99;
+    const uint32_t viewCount =
+        GatherFileLinksInBall(view, 0, origin, 1167.0f, viewKept.data(), kFileLinkCap, &viewWaiting);
+    Check(viewCount == 200 && viewWaiting == 0, "the live far clip keeps every lamp inside it");
 
     MapLight glow = DuskLamp(0, 0.0f, 0.0f, 0.0f, false);
     glow.torch = true;
@@ -235,5 +251,6 @@ void CheckDuskwoodClientLights(const std::wstring& outDir, const std::wstring& s
     store.Load(NarrowPath(duskIni));
     Check(store.Get().shadowAim, "ShadowAim=2 clamps on");
     SetClientLightNodes(nullptr, 0);
+    NoteLiveFarClip(0.0f);
     ResetFileSeatIndex();
 }

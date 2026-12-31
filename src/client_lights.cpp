@@ -60,6 +60,7 @@ bool g_publishReady = false;
 bool g_stopped = false;
 uint32_t g_loggedLinked = 0;
 uint32_t g_loggedWaiting = 0;
+float g_liveFarClip = 0.0f;
 
 using LightFn = void(__thiscall*)(NativePointLight* light);
 
@@ -192,6 +193,17 @@ bool ClientLightCodeMatchesUnsafe()
            std::memcmp(reinterpret_cast<const void*>(kClientSceneRelease), releaseBytes, sizeof(releaseBytes)) == 0;
 }
 
+bool InsideRadius(const float position[3], const float camera[3], float radius)
+{
+    if (!(radius > 0.0f) || !Finite3(position) || !Finite3(camera))
+        return false;
+    const float dx = position[0] - camera[0];
+    const float dy = position[1] - camera[1];
+    const float dz = position[2] - camera[2];
+    const float distanceSq = dx * dx + dy * dy + dz * dz;
+    return std::isfinite(distanceSq) && distanceSq <= radius * radius;
+}
+
 void PublishUnsafe()
 {
     const uintptr_t scene = ReadValue<uintptr_t>(kWorldM2Scene);
@@ -217,11 +229,16 @@ void PublishUnsafe()
         return;
     const MapLightSet& lights = GlobalMapLights();
     const int32_t mapId = ReadValue<int32_t>(kCurrentMap);
-    uint32_t chosen[kFileLinkCap];
-    bool fresh[kFileLinkCap];
+    const float live = engine::ReadLiveFarClip();
+    if (live > 0.0f)
+        g_liveFarClip = live;
+    const float loadRadius = g_liveFarClip;
+    const float stayRadius = FileLampStayRadius(loadRadius);
+    std::vector<uint32_t> chosen(kFileLinkCap);
+    std::vector<char> fresh(kFileLinkCap, 1);
     uint32_t waiting = 0;
-    const uint32_t chosenCount = GatherFileLinksInBall(lights, mapId, camera, FileLampBall(cfg.torchedFileReach),
-                                                       chosen, kFileLinkCap, &waiting);
+    const uint32_t chosenCount = GatherFileLinksInBall(lights, mapId, camera, stayRadius, chosen.data(), kFileLinkCap,
+                                                       &waiting);
     for (uint32_t i = 0; i < chosenCount; ++i)
         fresh[i] = true;
     if (waiting != g_loggedWaiting)
@@ -275,6 +292,8 @@ void PublishUnsafe()
             continue;
         const uint32_t index = chosen[n];
         if (index >= lights.lights.size())
+            continue;
+        if (!InsideRadius(lights.lights[index].position, camera, loadRadius))
             continue;
         auto* node = static_cast<NativePointLight*>(std::calloc(1, sizeof(NativePointLight)));
         if (node == nullptr)
@@ -355,16 +374,16 @@ void TorchedFileShading(const float sourceColor[3], const float sourceAttenuatio
     }
 }
 
+void NoteLiveFarClip(float farClip)
+{
+    g_liveFarClip = std::isfinite(farClip) && farClip > 0.0f ? farClip : 0.0f;
+}
+
 bool DuskwoodClientLamp(const MapLight& light, int mapId, const float camera[3])
 {
-    if (light.mapId < 0 || mapId < 0 || light.mapId != mapId || !Finite3(light.position) || !Finite3(camera))
+    if (light.mapId < 0 || mapId < 0 || light.mapId != mapId)
         return false;
-    const float radius = FileLampBall(GlobalConfig().Get().torchedFileReach);
-    const float dx = light.position[0] - camera[0];
-    const float dy = light.position[1] - camera[1];
-    const float dz = light.position[2] - camera[2];
-    const float distanceSq = dx * dx + dy * dy + dz * dz;
-    return std::isfinite(distanceSq) && distanceSq <= radius * radius;
+    return InsideRadius(light.position, camera, g_liveFarClip);
 }
 
 float FileLampLinkScale(bool torch, float intensity, float equalize)

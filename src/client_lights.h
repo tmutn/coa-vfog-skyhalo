@@ -4,7 +4,15 @@
 
 #include <cstdint>
 
-constexpr uint32_t kFileLinkCap = 128;
+constexpr uint32_t kFileLinkCap = 8192;
+constexpr float kFileLoadChunkYards = 100.0f / 3.0f;
+
+inline float FileLampStayRadius(float farClip)
+{
+    if (!std::isfinite(farClip) || !(farClip > 0.0f))
+        return 0.0f;
+    return farClip + kFileLoadChunkYards;
+}
 
 constexpr uintptr_t kClientLightRegister = 0x00834C70;
 constexpr uintptr_t kClientLightRemove = 0x00834AB0;
@@ -17,6 +25,7 @@ constexpr uintptr_t kClientLightGatherSites[] = {
 constexpr uint32_t kClientLightGatherSiteCount =
     sizeof(kClientLightGatherSites) / sizeof(kClientLightGatherSites[0]);
 
+void NoteLiveFarClip(float farClip);
 bool DuskwoodClientLamp(const MapLight& light, int mapId, const float camera[3]);
 float FileLampLinkScale(bool torch, float intensity, float equalize);
 
