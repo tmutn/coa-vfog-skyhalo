@@ -26,6 +26,7 @@ constexpr uint32_t kClientLightGatherSiteCount =
     sizeof(kClientLightGatherSites) / sizeof(kClientLightGatherSites[0]);
 
 void NoteLiveFarClip(float farClip);
+void BindLiveFarClipRead(float (*reader)());
 bool DuskwoodClientLamp(const MapLight& light, int mapId, const float camera[3]);
 float FileLampLinkScale(bool torch, float intensity, float equalize);
 

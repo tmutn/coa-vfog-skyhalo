@@ -61,6 +61,7 @@ bool g_stopped = false;
 uint32_t g_loggedLinked = 0;
 uint32_t g_loggedWaiting = 0;
 float g_liveFarClip = 0.0f;
+float (*g_readLiveFarClip)() = nullptr;
 
 using LightFn = void(__thiscall*)(NativePointLight* light);
 
@@ -229,7 +230,7 @@ void PublishUnsafe()
         return;
     const MapLightSet& lights = GlobalMapLights();
     const int32_t mapId = ReadValue<int32_t>(kCurrentMap);
-    const float live = engine::ReadLiveFarClip();
+    const float live = g_readLiveFarClip != nullptr ? g_readLiveFarClip() : 0.0f;
     if (live > 0.0f)
         g_liveFarClip = live;
     const float loadRadius = g_liveFarClip;
@@ -377,6 +378,11 @@ void TorchedFileShading(const float sourceColor[3], const float sourceAttenuatio
 void NoteLiveFarClip(float farClip)
 {
     g_liveFarClip = std::isfinite(farClip) && farClip > 0.0f ? farClip : 0.0f;
+}
+
+void BindLiveFarClipRead(float (*reader)())
+{
+    g_readLiveFarClip = reader;
 }
 
 bool DuskwoodClientLamp(const MapLight& light, int mapId, const float camera[3])

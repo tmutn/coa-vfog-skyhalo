@@ -1672,6 +1672,7 @@ bool InstallEngineHooks()
 
 bool InstallDuskwoodClientLightHooks()
 {
+    BindLiveFarClipRead(&engine::ReadLiveFarClip);
     if (!ClientLightCodeMatches())
     {
         VF_LOG_ERROR("torched file lights stayed off: the register or remove code differs from the "
