@@ -51,7 +51,6 @@ constexpr double kPercent = 100.0;
 uintptr_t g_worldRenderTarget = engine::kWorldRenderTarget;
 uintptr_t g_opaqueM2PassTarget = engine::kOpaqueM2PassTarget;
 uintptr_t g_lightGatherTarget = kClientLightGather;
-uintptr_t g_terrainApplyTarget = kTerrainLightApply;
 uintptr_t g_sceneReleaseTarget = kClientSceneRelease;
 uintptr_t g_liquidSurfaceTarget = engine::kLiquidSurfaceTarget;
 FogDevice* g_liquidDepthWriteDevice = nullptr;
@@ -1375,11 +1374,6 @@ extern "C" void __cdecl vf_release_duskwood_lights(void* scene)
     ReleaseDuskwoodClientLights(scene);
 }
 
-extern "C" void __cdecl vf_rank_terrain_batch(void* query)
-{
-    RankTerrainBatch(query);
-}
-
 extern "C" void __cdecl vf_on_world_done()
 {
     ForeverLookAtWorldDone();
@@ -1431,18 +1425,6 @@ __declspec(naked) static void LightGatherThunk()
         push dword ptr [esp + 4]
         call dword ptr [g_lightGatherTarget]
         ret 4
-    }
-}
-
-__declspec(naked) static void TerrainApplyThunk()
-{
-    __asm {
-        push ecx
-        push dword ptr [esp + 8]
-        call vf_rank_terrain_batch
-        add esp, 4
-        pop ecx
-        jmp dword ptr [g_terrainApplyTarget]
     }
 }
 
@@ -1726,15 +1708,14 @@ bool InstallDuskwoodClientLightHooks()
     BindLiveFarClipRead(&engine::ReadLiveFarClip);
     if (!ClientLightCodeMatches())
     {
-        VF_LOG_ERROR("torched file lights stayed off: the register, remove, or terrain apply code differs "
-                     "from the 12340 client");
+        VF_LOG_ERROR("torched file lights stayed off: the register or remove code differs from the "
+                     "12340 client");
         return false;
     }
-    CallSite sites[kClientLightGatherSiteCount + 2];
+    CallSite sites[kClientLightGatherSiteCount + 1];
     for (uint32_t i = 0; i < kClientLightGatherSiteCount; ++i)
         sites[i] = {kClientLightGatherSites[i], kClientLightGather, &LightGatherThunk};
-    sites[kClientLightGatherSiteCount] = {kTerrainLightApplySite, kTerrainLightApply, &TerrainApplyThunk};
-    sites[kClientLightGatherSiteCount + 1] = {kClientSceneReleaseSite, kClientSceneRelease, &SceneReleaseThunk};
+    sites[kClientLightGatherSiteCount] = {kClientSceneReleaseSite, kClientSceneRelease, &SceneReleaseThunk};
     for (const CallSite& site : sites)
     {
         if (!SiteMatches(site.site, site.originalTarget))
@@ -1748,7 +1729,7 @@ bool InstallDuskwoodClientLightHooks()
     if (!PatchCallSites(sites))
         return false;
     NoteClientLightPublishReady(true);
-    VF_LOG_INFO("torched file lights armed at six gathers, the terrain batch, and the scene release");
+    VF_LOG_INFO("torched file lights armed at six gathers and the scene release");
     return true;
 }
 

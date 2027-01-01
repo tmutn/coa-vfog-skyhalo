@@ -17,9 +17,6 @@ inline float FileLampStayRadius(float farClip)
 constexpr uintptr_t kClientLightRegister = 0x00834C70;
 constexpr uintptr_t kClientLightRemove = 0x00834AB0;
 constexpr uintptr_t kClientLightGather = 0x0081E400;
-constexpr uintptr_t kTerrainLightApply = 0x007A9160;
-constexpr uintptr_t kTerrainLightApplySite = 0x00796753;
-constexpr uint32_t kTerrainShadeSlots = 3;
 constexpr uintptr_t kClientSceneReleaseSite = 0x007838EC;
 constexpr uintptr_t kClientSceneRelease = 0x00823040;
 constexpr uintptr_t kClientLightGatherSites[] = {
@@ -49,27 +46,3 @@ bool ClientLightCodeMatches();
 void PublishDuskwoodClientLights();
 void RefreshDuskwoodClientLights(void* scene);
 void ReleaseDuskwoodClientLights(void* scene);
-void RankTerrainBatch(void* query);
-
-struct RankProbeLamp
-{
-    float position[3] = {};
-    float color[3] = {};
-    float attenuation[3] = {};
-    uint32_t linked = 0;
-    uint32_t owned = 0;
-    uint32_t offered = 0;
-};
-
-struct RankProbeBatch
-{
-    uint32_t count = 0;
-    uint32_t index[4] = {UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};
-    float centerDistanceSq[4] = {};
-    float contact[4] = {};
-    float radius = 0.0f;
-    float fog = 0.0f;
-};
-
-void ProbeTerrainRank(const RankProbeLamp* lamps, uint32_t lampCount, const float center[3], float radius,
-                      RankProbeBatch* out);
