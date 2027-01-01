@@ -18,6 +18,31 @@ static void SteepenShadowAim(float ray[3])
     ray[2] /= length;
 }
 
+bool BodyBelowExteriorHorizon(float toLightZ)
+{
+    return std::isfinite(toLightZ) && toLightZ < 0.0f;
+}
+
+TerrainShadowHold AdvanceTerrainShadowHold(uint32_t flags, bool holding, bool savedOn, bool bodyBelow)
+{
+    TerrainShadowHold out;
+    out.flags = flags;
+    if (bodyBelow)
+    {
+        if ((flags & kTerrainShadowBit) != 0)
+            savedOn = true;
+        out.flags = flags & ~kTerrainShadowBit;
+        out.holding = true;
+        out.savedOn = savedOn;
+        return out;
+    }
+    if (holding && savedOn)
+        out.flags = flags | kTerrainShadowBit;
+    out.holding = false;
+    out.savedOn = false;
+    return out;
+}
+
 bool ShadowAimDirection(const float client[3], const float toLight[3], bool enabled, float out[3])
 {
     if (out == nullptr)
@@ -29,6 +54,18 @@ bool ShadowAimDirection(const float client[3], const float toLight[3], bool enab
         length = std::sqrt(toLight[0] * toLight[0] + toLight[1] * toLight[1] + toLight[2] * toLight[2]);
     const bool aim = enabled && finite && length >= kShadowAimMinLength;
     if (!aim)
+    {
+        if (client != nullptr)
+            std::memcpy(out, client, sizeof(float) * 3);
+        else
+        {
+            out[0] = 0.0f;
+            out[1] = 0.0f;
+            out[2] = 0.0f;
+        }
+        return false;
+    }
+    if (BodyBelowExteriorHorizon(toLight[2]))
     {
         if (client != nullptr)
             std::memcpy(out, client, sizeof(float) * 3);

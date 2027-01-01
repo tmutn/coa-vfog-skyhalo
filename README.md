@@ -340,7 +340,7 @@ Gx is the graphics device `[0xC5DF88]`.
 | Zone fog distance (light float band 0) | `0xD38C1C` |
 | Light colours: ambient, direct, sun | `0xD38BD4`, `0xD38BD8`, `0xD38BF8` |
 | Visible sun / moon sprite, sky centre | `0xD38E28`, `0xD38E48`, `0xD38B18` (day window `[0xA41CA4, 0xA41CA0]`) |
-| Exterior shadow aim | `0x7BB628` calls `0x875C10`, which stores the direction at `0xD43180`. The sample camera `0x7BAC10` and the depth camera `0x7BBC50` look along `2000` times that direction. Yaw follows the stored direction. The world-frame light position only slides the pair. The DLL writes the opposite of the fog's sun or moon vector for that rebuild and leaves the light position alone. Under 10 degrees that compass stays and Z uses the client's steepen |
+| Exterior shadow aim | `0x7BB628` calls `0x875C10`, which stores the direction at `0xD43180`. The sample camera `0x7BAC10` and the depth camera `0x7BBC50` look along `2000` times that direction. Yaw follows the stored direction. The world-frame light position only slides the pair. The DLL writes the opposite of the fog's sun or moon vector for that rebuild and leaves the light position alone. Under 10 degrees that compass stays and Z uses the client's steepen. While the active body is below the horizon the DLL clears bit `0x40` of the render enables at `0xCD774C` (the client's terrain-shadow bit, set by `showShadow` and `mapShadows`) and leaves the client's ray. The terrain draw tests that bit after this rebuild. The bit is restored when the body rises. The low band above the horizon still casts |
 | Camera in liquid | `0xCD8794` |
 | Storm weight (0..1) blending the clear and storm light params | `0xD38B88` |
 | Light params slot forced by the current screen effect (−1 = none) | `0xD38B58` |
@@ -760,7 +760,7 @@ describe every key. In the game, `Ctrl+F7` opens the same settings in a window (
 | `TorchedFileIntensity` | 1 | Brightness of a marked file lamp on the client list, 0..4. FileLightEqualize is applied first. An unmarked lamp keeps its authored colour. An absent key is 1 |
 | `FileLightEqualize` | 1.52 | Colour scale on marked file lamps, 0..8. 1.52 lifts the median marked colour to the median authored colour. Unmarked lamps skip it. An absent key is 1.52 |
 | `TorchedFileReach` | 1 | Falloff stretch of a file lamp, 0.25..2. 1 keeps the authored falloff. 2 stretches it. Registration follows the live far clip. An absent key is 1 |
-| `ShadowAim` | 1 | Aims the exterior shadow maps with the sun inside the day window and the moon outside it, the same body the fog uses. Under 10 degrees that compass stays and Z uses the client's steepen. Off keeps the client's aim, including its downward steepen. An absent key stays on |
+| `ShadowAim` | 1 | Aims the exterior shadow maps with the sun inside the day window and the moon outside it, the same body the fog uses. Under 10 degrees that compass stays and Z uses the client's steepen. Below the horizon the client's terrain-shadow bit turns off and the aim stays the client's, and both return when the body rises. Off keeps the client's aim, including its downward steepen. An absent key stays on |
 | `InteriorAware`, `InteriorDensity` | 1, 0.15 | Fade outdoor layers indoors, keeping this fraction of their density |
 | `InteriorFarFog` | 1.0 | Native distance-fog density retained indoors (0..1); lower values clear dungeon haze |
 | `GodRays` | 0 | Radial sky rays, 0 = off |

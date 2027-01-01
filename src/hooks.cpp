@@ -1154,6 +1154,14 @@ float LiftedFarClipClamp(float farClipSetting, int mapId)
 
 bool g_loggedShadowAim = false;
 
+struct TerrainShadowHoldState
+{
+    bool holding = false;
+    bool savedOn = false;
+};
+
+TerrainShadowHoldState g_terrainShadowHold;
+
 void NoteShadowAimFault()
 {
     static bool logged = false;
@@ -1163,14 +1171,39 @@ void NoteShadowAimFault()
     VF_LOG_INFO("exterior shadow aim threw; that rebuild keeps the client direction");
 }
 
+void SyncTerrainShadowHold(bool aimOn, bool haveBody, float toLightZ)
+{
+    if (aimOn && !haveBody)
+        return;
+    uint32_t flags = 0;
+    if (!engine::ReadRenderEnables(flags))
+        return;
+    const bool below = aimOn && haveBody && BodyBelowExteriorHorizon(toLightZ);
+    const TerrainShadowHold next =
+        AdvanceTerrainShadowHold(flags, g_terrainShadowHold.holding, g_terrainShadowHold.savedOn, below);
+    if (next.flags != flags && !engine::WriteRenderEnables(next.flags))
+        return;
+    const bool entered = next.holding && !g_terrainShadowHold.holding;
+    const bool left = !next.holding && g_terrainShadowHold.holding;
+    g_terrainShadowHold.holding = next.holding;
+    g_terrainShadowHold.savedOn = next.savedOn;
+    if (entered)
+        VF_LOG_INFO("exterior map shadows held off: the active body is below the horizon");
+    if (left)
+        VF_LOG_INFO("exterior map shadows restored");
+}
+
 void ReplaceShadowAim(float* direction)
 {
-    if (direction == nullptr || !GlobalConfig().Get().shadowAim)
+    const bool aimOn = GlobalConfig().Get().shadowAim;
+    engine::CelestialDirection body;
+    const bool haveBody = aimOn && engine::ReadCelestialDirection(body) && body.valid;
+    SyncTerrainShadowHold(aimOn, haveBody, haveBody ? body.toLight[2] : 0.0f);
+    if (direction == nullptr || !aimOn)
         return;
     if (engine::CameraInteriorBlocksShadowAim())
         return;
-    engine::CelestialDirection body;
-    if (!engine::ReadCelestialDirection(body) || !body.valid)
+    if (!haveBody)
         return;
     float stored[3];
     if (!ShadowAimDirection(direction, body.toLight, true, stored))

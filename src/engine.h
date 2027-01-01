@@ -84,6 +84,7 @@ constexpr uintptr_t kFarClipMapLoadSite = 0x00781444;
 
 constexpr uintptr_t kShadowAimStoreSite = 0x007BB628;
 constexpr uintptr_t kShadowAimStore = 0x00875C10;
+constexpr uintptr_t kRenderEnables = 0x00CD774C;
 constexpr uintptr_t kNightLightBakeSite = 0x007F333B;
 constexpr uintptr_t kNightLightBake = 0x007EE750;
 
@@ -159,6 +160,8 @@ struct CelestialDirection
 };
 
 bool ReadCelestialDirection(CelestialDirection& out);
+bool ReadRenderEnables(uint32_t& flags);
+bool WriteRenderEnables(uint32_t flags);
 
 struct BodyElevations
 {

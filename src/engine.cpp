@@ -905,6 +905,32 @@ bool ReadCelestialDirection(CelestialDirection& out)
     }
 }
 
+bool ReadRenderEnables(uint32_t& flags)
+{
+    __try
+    {
+        flags = *reinterpret_cast<volatile uint32_t*>(kRenderEnables);
+        return true;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return false;
+    }
+}
+
+bool WriteRenderEnables(uint32_t flags)
+{
+    __try
+    {
+        *reinterpret_cast<volatile uint32_t*>(kRenderEnables) = flags;
+        return true;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return false;
+    }
+}
+
 bool ReadBodyElevationsUnsafe(BodyElevations& out)
 {
     float center[3];
