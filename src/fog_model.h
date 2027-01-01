@@ -3,7 +3,6 @@
 #include "config.h"
 #include "engine.h"
 #include "fog_data.h"
-#include "night_mode.h"
 
 struct FogLayer
 {
@@ -75,7 +74,6 @@ struct FogParams
     float farLimit;
     bool linear;
     bool authored;
-    float fgiSky[kFgiSkyBandCount][4];
 };
 
 void UnpackColor(uint32_t argb, float* rgb);

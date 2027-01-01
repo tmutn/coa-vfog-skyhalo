@@ -3,7 +3,6 @@
 #include "config.h"
 #include "night_mode.h"
 
-#include <cmath>
 #include <limits>
 #include <string>
 
@@ -100,46 +99,18 @@ void CheckNightMode(const std::wstring& outDir, const std::wstring& shippedIni)
           "a black band at night keeps the scaled fill");
     Check(ChooseOutdoorFill(false, true, false, false) == OutdoorFill::Client,
           "a black band in the day keeps the client colours");
-    float bands[kFgiSkyBandCount][4] = {};
-    for (int band = 0; band < kFgiSkyBandCount; ++band)
-        bands[band][0] = static_cast<float>(band);
-    float viewed[3] = {};
-    FgiSkyView(bands, 1.0f, viewed);
-    Check(viewed[0] == 0.0f, "looking up takes Sky top");
-    FgiSkyView(bands, 0.0f, viewed);
-    Check(viewed[0] == 5.0f, "the horizon takes Sky fog");
-    FgiSkyView(bands, -0.4f, viewed);
-    Check(viewed[0] == 5.0f, "looking down takes Sky fog");
-    FgiSkyView(bands, 0.8f, viewed);
-    Check(std::fabs(viewed[0] - 1.0f) < 1.0e-5f, "one fifth of the way down from the top takes Sky middle");
-    FgiSkyView(bands, 0.9f, viewed);
-    Check(std::fabs(viewed[0] - 0.5f) < 1.0e-5f, "the view blends the two sky bands around it");
-    FgiSkyView(bands, 0.5f, viewed);
-    Check(viewed[0] == 2.5f, "a level view blends Sky band 1 and Sky band 2");
-    float encoded[kFgiSkyBandCount][4] = {};
-    uint32_t marchSky[kFgiSkyBandCount];
-    for (int band = 0; band < kFgiSkyBandCount; ++band)
-        marchSky[band] = 0x00010101u;
-    marchSky[0] = 0x00000080u;
-    Check(!FillFgiSkyMarch(marchSky, kFgiSkyBandCount, false, false, true, encoded), "FGI off leaves the march dark");
-    Check(encoded[0][2] == 0.0f, "FGI off uploads a black sky");
-    Check(!FillFgiSkyMarch(marchSky, kFgiSkyBandCount, true, true, true, encoded), "indoors leaves the march dark");
-    marchSky[5] = 0u;
-    Check(!FillFgiSkyMarch(marchSky, kFgiSkyBandCount, true, false, true, encoded), "one black band skips the march");
-    marchSky[5] = 0x00010101u;
-    const float raw = 128.0f / 255.0f;
-    Check(FillFgiSkyMarch(marchSky, kFgiSkyBandCount, true, false, false, encoded) && encoded[0][2] == raw,
-          "the march stores each sky channel over 255");
-    Check(FillFgiSkyMarch(marchSky, kFgiSkyBandCount, true, false, true, encoded) && encoded[0][2] < raw &&
-              std::fabs(encoded[0][2] - std::pow(raw, 2.2f)) < 1.0e-6f,
-          "linear light encodes the march the way fog emissive does");
-    const std::string march = ReadText(ShaderBesideShippedIni(shippedIni, L"vf_integrate.hlsli"));
-    const std::string fit = ReadText(SourceBesideShippedIni(shippedIni, L"transparent_fog.cpp"));
-    Check(TextContains(march, "float4 cFgiSky[6] : register(c54);") &&
-              TextContains(march, "inScatteredRadiance += FgiSkyView(upward, 1 - transmittance)") &&
-              TextContains(fit, "emissive + skyView[c]"),
-          "the fog march and the transparent fit add the same sky view");
+    Check(FgiSkyPairScale(1.0f, 1.0f) == 1.0f, "intensity 1 and a band scale of 1 keep the whole band");
+    Check(FgiSkyPairScale(2.0f, 0.5f) == 1.0f, "intensity and the band scale multiply");
+    Check(FgiSkyPairScale(0.0f, 4.0f) == 0.0f, "intensity 0 adds none of the band");
+    OutdoorAmbience(OutdoorFill::ClientPlusSky, 0xFF010203u, 0x00040302u, sky, ambient, direct,
+                    FgiSkyPairScale(2.0f, 0.5f), FgiSkyPairScale(2.0f, 0.5f));
+    Check(ambient == 0xFF56ACBEu && direct == 0x00264768u, "a scale of 1 matches the full-band pair");
+    OutdoorAmbience(OutdoorFill::ClientPlusSky, 0xFF010203u, 0x00040302u, sky, ambient, direct, 0.5f, 0.0f);
+    Check(ambient == 0xFF2C5761u && direct == 0x00040302u, "half Sky smog adds onto ambient and direct stays");
     Check(Config().fgiSkyPair, "FGI Sky pair defaults on");
+    Check(Config().fgiSkyPairIntensity == 1.0f, "FGI Sky intensity defaults to 1");
+    Check(Config().fgiSkyPairAmbient == 1.0f, "FGI Sky ambient defaults to 1");
+    Check(Config().fgiSkyPairDirect == 1.0f, "FGI Sky direct defaults to 1");
     Check(shipped.find("FgiSkyPair=1") != std::string::npos, "the shipped ini documents FgiSkyPair=1");
     WritePrivateProfileStringW(L"CoAVolFog", L"FgiSkyPair", L"0", ini.c_str());
     store.Load(NarrowPath(ini));
@@ -150,15 +121,23 @@ void CheckNightMode(const std::wstring& outDir, const std::wstring& shippedIni)
     WritePrivateProfileStringW(L"CoAVolFog", L"FgiSkyPair", nullptr, ini.c_str());
     store.Load(NarrowPath(ini));
     Check(store.Get().fgiSkyPair, "an absent FgiSkyPair key stays on");
-    Check(Config().fgiSkyMarch, "FGI Sky march defaults on");
-    Check(shipped.find("FgiSkyMarch=1") != std::string::npos, "the shipped ini documents FgiSkyMarch=1");
-    WritePrivateProfileStringW(L"CoAVolFog", L"FgiSkyMarch", L"0", ini.c_str());
+    Check(shipped.find("FgiSkyPairIntensity=1") != std::string::npos, "the shipped ini documents intensity 1");
+    Check(shipped.find("FgiSkyPairAmbient=1") != std::string::npos, "the shipped ini documents ambient 1");
+    Check(shipped.find("FgiSkyPairDirect=1") != std::string::npos, "the shipped ini documents direct 1");
+    WritePrivateProfileStringW(L"CoAVolFog", L"FgiSkyPairIntensity", L"0", ini.c_str());
     store.Load(NarrowPath(ini));
-    Check(!store.Get().fgiSkyMarch && store.Get().fgiSkyPair, "FgiSkyMarch=0 loads off and leaves the pair on");
-    WritePrivateProfileStringW(L"CoAVolFog", L"FgiSkyMarch", L"2", ini.c_str());
+    Check(store.Get().fgiSkyPairIntensity == 0.0f, "FgiSkyPairIntensity=0 loads off the addition");
+    WritePrivateProfileStringW(L"CoAVolFog", L"FgiSkyPairIntensity", L"5", ini.c_str());
     store.Load(NarrowPath(ini));
-    Check(store.Get().fgiSkyMarch, "FgiSkyMarch=2 clamps on");
-    WritePrivateProfileStringW(L"CoAVolFog", L"FgiSkyMarch", nullptr, ini.c_str());
+    Check(store.Get().fgiSkyPairIntensity == 4.0f, "FgiSkyPairIntensity=5 clamps to 4");
+    WritePrivateProfileStringW(L"CoAVolFog", L"FgiSkyPairIntensity", nullptr, ini.c_str());
     store.Load(NarrowPath(ini));
-    Check(store.Get().fgiSkyMarch, "an absent FgiSkyMarch key stays on");
+    Check(store.Get().fgiSkyPairIntensity == 1.0f, "an absent FgiSkyPairIntensity stays at 1");
+    WritePrivateProfileStringW(L"CoAVolFog", L"FgiSkyPairAmbient", L"0.25", ini.c_str());
+    store.Load(NarrowPath(ini));
+    Check(store.Get().fgiSkyPairAmbient == 0.25f, "FgiSkyPairAmbient loads its scale");
+    WritePrivateProfileStringW(L"CoAVolFog", L"FgiSkyPairDirect", L"2", ini.c_str());
+    store.Load(NarrowPath(ini));
+    Check(store.Get().fgiSkyPairDirect == 2.0f && store.Get().fgiSkyPairAmbient == 0.25f,
+          "FgiSkyPairDirect loads without clearing ambient");
 }

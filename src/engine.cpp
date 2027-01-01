@@ -975,7 +975,7 @@ void RememberClientAmbience(uint32_t liveAmbient, uint32_t liveDirect)
     g_night.originalDirect = liveDirect;
 }
 
-bool ApplyOutdoorFillUnsafe(bool indoors, bool fgiSkyPair, bool nightFill)
+bool ApplyOutdoorFillUnsafe(bool indoors, bool fgiSkyPair, bool nightFill, float ambientScale, float directScale)
 {
     const uint32_t liveAmbient = Read<uint32_t>(kAmbientColor);
     const uint32_t liveDirect = Read<uint32_t>(kDirectColor);
@@ -993,7 +993,8 @@ bool ApplyOutdoorFillUnsafe(bool indoors, bool fgiSkyPair, bool nightFill)
     }
     uint32_t ambient = 0;
     uint32_t direct = 0;
-    OutdoorAmbience(fill, g_night.originalAmbient, g_night.originalDirect, sky, ambient, direct);
+    OutdoorAmbience(fill, g_night.originalAmbient, g_night.originalDirect, sky, ambient, direct, ambientScale,
+                    directScale);
     WriteAmbience(ambient, direct);
     g_night.writtenAmbient = ambient;
     g_night.writtenDirect = direct;
@@ -1001,11 +1002,11 @@ bool ApplyOutdoorFillUnsafe(bool indoors, bool fgiSkyPair, bool nightFill)
     return !was;
 }
 
-bool ApplyOutdoorFill(bool indoors, bool fgiSkyPair, bool nightFill)
+bool ApplyOutdoorFill(bool indoors, bool fgiSkyPair, bool nightFill, float ambientScale, float directScale)
 {
     __try
     {
-        return ApplyOutdoorFillUnsafe(indoors, fgiSkyPair, nightFill);
+        return ApplyOutdoorFillUnsafe(indoors, fgiSkyPair, nightFill, ambientScale, directScale);
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {

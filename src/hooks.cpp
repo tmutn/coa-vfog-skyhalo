@@ -345,8 +345,10 @@ static bool NightModeRequested()
 
 static void ApplyChosenOutdoorFill()
 {
-    engine::ApplyOutdoorFill(engine::CameraInteriorBlocksShadowAim(), GlobalConfig().Get().fgiSkyPair,
-                             NightModeRequested());
+    const Config& cfg = GlobalConfig().Get();
+    engine::ApplyOutdoorFill(engine::CameraInteriorBlocksShadowAim(), cfg.fgiSkyPair, NightModeRequested(),
+                             FgiSkyPairScale(cfg.fgiSkyPairIntensity, cfg.fgiSkyPairAmbient),
+                             FgiSkyPairScale(cfg.fgiSkyPairIntensity, cfg.fgiSkyPairDirect));
 }
 
 void OnFrameBegin()

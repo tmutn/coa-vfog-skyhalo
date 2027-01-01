@@ -6,7 +6,7 @@
 constexpr float kNightAmbientScale = 0.40f;
 constexpr float kNightDirectScale = 0.15f;
 constexpr int kFgiSkyBandCount = 6;
-static_assert(kFgiSkyBandCount == 6, "the march walks five steps across six sky bands");
+static_assert(kFgiSkyBandCount == 6, "the pair reads six client sky bands");
 constexpr int kFgiSkyAmbientBand = 4;
 constexpr int kFgiSkyDirectBand = 1;
 
@@ -74,16 +74,6 @@ inline bool FgiSkyPairUsable(const uint32_t* sky, int count)
     return FgiSkyBandCarriesLight(sky[kFgiSkyAmbientBand]) && FgiSkyBandCarriesLight(sky[kFgiSkyDirectBand]);
 }
 
-inline bool FgiSkyBandsCarryLight(const uint32_t* sky, int count)
-{
-    if (sky == nullptr || count < kFgiSkyBandCount)
-        return false;
-    for (int band = 0; band < kFgiSkyBandCount; ++band)
-        if (!FgiSkyBandCarriesLight(sky[band]))
-            return false;
-    return true;
-}
-
 inline int AddColourChannel(int base, int extra)
 {
     const int sum = base + extra;
@@ -123,8 +113,13 @@ inline OutdoorFill ChooseOutdoorFill(bool indoors, bool fgiSkyPair, bool nightFi
     return OutdoorFill::Client;
 }
 
+inline float FgiSkyPairScale(float intensity, float bandScale)
+{
+    return intensity * bandScale;
+}
+
 inline void OutdoorAmbience(OutdoorFill fill, uint32_t originalAmbient, uint32_t originalDirect, const uint32_t* sky,
-                            uint32_t& ambient, uint32_t& direct)
+                            uint32_t& ambient, uint32_t& direct, float ambientScale = 1.0f, float directScale = 1.0f)
 {
     ambient = originalAmbient;
     direct = originalDirect;
@@ -135,51 +130,7 @@ inline void OutdoorAmbience(OutdoorFill fill, uint32_t originalAmbient, uint32_t
     }
     if (sky != nullptr && (fill == OutdoorFill::ClientPlusSky || fill == OutdoorFill::ScaledNightPlusSky))
     {
-        ambient = ContributeSkyColour(ambient, sky[kFgiSkyAmbientBand]);
-        direct = ContributeSkyColour(direct, sky[kFgiSkyDirectBand]);
+        ambient = ContributeSkyColour(ambient, ScaleNightColour(sky[kFgiSkyAmbientBand], ambientScale));
+        direct = ContributeSkyColour(direct, ScaleNightColour(sky[kFgiSkyDirectBand], directScale));
     }
-}
-
-inline float FgiUnitInterval(float value)
-{
-    if (value < 0.0f)
-        return 0.0f;
-    if (value > 1.0f)
-        return 1.0f;
-    return value;
-}
-
-inline void FgiSkyView(const float bands[kFgiSkyBandCount][4], float upward, float out[3])
-{
-    const float along = (1.0f - FgiUnitInterval(upward)) * static_cast<float>(kFgiSkyBandCount - 1);
-    float band[3] = {bands[kFgiSkyBandCount - 1][0], bands[kFgiSkyBandCount - 1][1], bands[kFgiSkyBandCount - 1][2]};
-    for (int step = kFgiSkyBandCount - 2; step >= 0; --step)
-    {
-        const float blend = FgiUnitInterval(along - static_cast<float>(step));
-        for (int channel = 0; channel < 3; ++channel)
-            band[channel] = bands[step][channel] + (band[channel] - bands[step][channel]) * blend;
-    }
-    out[0] = band[0];
-    out[1] = band[1];
-    out[2] = band[2];
-}
-
-inline bool FillFgiSkyMarch(const uint32_t* sky, int count, bool enabled, bool indoors, bool linear,
-                            float out[kFgiSkyBandCount][4])
-{
-    for (int band = 0; band < kFgiSkyBandCount; ++band)
-        for (int channel = 0; channel < 4; ++channel)
-            out[band][channel] = 0.0f;
-    if (!enabled || indoors || !FgiSkyBandsCarryLight(sky, count))
-        return false;
-    for (int band = 0; band < kFgiSkyBandCount; ++band)
-    {
-        out[band][0] = static_cast<float>((sky[band] >> 16) & 0xFF) / 255.0f;
-        out[band][1] = static_cast<float>((sky[band] >> 8) & 0xFF) / 255.0f;
-        out[band][2] = static_cast<float>(sky[band] & 0xFF) / 255.0f;
-        if (linear)
-            for (int channel = 0; channel < 3; ++channel)
-                out[band][channel] = std::pow(std::max(out[band][channel], 0.0f), 2.2f);
-    }
-    return true;
 }

@@ -184,8 +184,8 @@ struct StepLayers
     int count = 0;
 };
 
-void AccumulateLayer(const FogLayer& layer, const RayLight& ray, float stepStart, float stepEnd, const float* skyView,
-                     float* radiance, float& opticalDepth, StepLayers& stepLayers)
+void AccumulateLayer(const FogLayer& layer, const RayLight& ray, float stepStart, float stepEnd, float* radiance,
+                     float& opticalDepth, StepLayers& stepLayers)
 {
     const float layerStart = std::max(stepStart, layer.start);
     const float layerLength = std::max(std::min(stepEnd, layer.endDistance) - layerStart, 0.0f);
@@ -202,7 +202,7 @@ void AccumulateLayer(const FogLayer& layer, const RayLight& ray, float stepStart
     for (int c = 0; c < 3; ++c)
     {
         const float emissive = layer.emissive[c] + (layer.shadowEmissive[c] - layer.emissive[c]) * shadow;
-        radiance[c] += (layer.diffuse[c] * directPhase + emissive + skyView[c]) * layerOpticalDepth;
+        radiance[c] += (layer.diffuse[c] * directPhase + emissive) * layerOpticalDepth;
     }
     opticalDepth += layerOpticalDepth;
 }
@@ -362,8 +362,6 @@ void IntegrateRay(const FogParams& fog, const FitPointLights& points, const FitR
 {
     const RayLight ray = {Dot3(in.toLight, fitRay.world), fog.lightAboveHorizon, in.camPos[2],
                           std::clamp(fitRay.world[2], -kMaxFitRise, kMaxFitRise), fog.maxDistance};
-    float skyView[3];
-    FgiSkyView(fog.fgiSky, fitRay.world[2], skyView);
     const RayPointLights lit = PointLightsAlong(points, fitRay.world);
     float transmittance = 1.0f;
     float inScatter[3] = {};
@@ -376,7 +374,7 @@ void IntegrateRay(const FogParams& fog, const FitPointLights& points, const FitR
         float opticalDepth = 0.0f;
         StepLayers stepLayers;
         for (const FogLayer& layer : fog.layers)
-            AccumulateLayer(layer, ray, stepStart, stepEnd, skyView, radiance, opticalDepth, stepLayers);
+            AccumulateLayer(layer, ray, stepStart, stepEnd, radiance, opticalDepth, stepLayers);
         AccumulatePointLights(stepLayers, lit, stepStart, stepEnd, step, radiance);
         if (opticalDepth > 0.0f)
         {

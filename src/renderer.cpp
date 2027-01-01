@@ -66,12 +66,6 @@ constexpr DWORD kNearSamples = 1;
 constexpr DWORD kFarSamples = ~kUnmarkedSamples & kAllStencilBits;
 constexpr DWORD kStages = 11;
 constexpr UINT kLayerNoiseRegister = 36;
-constexpr UINT kFgiSkyRegister = 54;
-static_assert(kFgiSkyRegister >= kLayerNoiseRegister + 12, "FGI sky bands stay clear of the layer noise");
-static_assert(kFgiSkyRegister > 53, "FGI sky bands stay clear of the local light control");
-static_assert(kFgiSkyRegister + kFgiSkyBandCount <= 78, "FGI sky bands stay clear of the density variation");
-static_assert(sizeof(FogParams::fgiSky) / sizeof(float[4]) == kFgiSkyBandCount,
-              "FGI sky march uploads as six float4 registers");
 constexpr DWORD kAuthoredNoiseStage = 10;
 constexpr double kMaxNoiseStepSeconds = 0.25;
 constexpr UINT kRayScale = 4;
@@ -370,18 +364,6 @@ void LogMapLightSelection(const FrameInputs& in)
                 in.mapId, in.localLights.mapRecordCount);
 }
 
-void StoreFgiSkyMarch(FogParams& fog, const Config& cfg)
-{
-    uint32_t sky[kSkyColorCount] = {};
-    const bool read = engine::ReadSkyColours(sky, kSkyColorCount);
-    FillFgiSkyMarch(read ? sky : nullptr, kSkyColorCount, cfg.fgiSkyMarch && read,
-                    engine::CameraInteriorBlocksShadowAim(), fog.linear, fog.fgiSky);
-}
-
-void UploadFgiSkyMarch(IDirect3DDevice9* dev, const FogParams& fog)
-{
-    dev->SetPixelShaderConstantF(kFgiSkyRegister, &fog.fgiSky[0][0], kFgiSkyBandCount);
-}
 }
 
 void ForceFogParams(const FogParams* fog)
@@ -1608,7 +1590,6 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
     const bool hasAuthored =
         cfg.dataMode == 1 && GlobalFogData().Resolve(in.mapId, in.camPos, in.dayFraction, in.lightParams, authored);
     FogParams fog = DrawableFog(dev, FogParamsFor(in, cfg, hasAuthored ? &authored : nullptr));
-    StoreFgiSkyMarch(fog, cfg);
     const bool samplesNoise = AnyLayerNoise(fog);
     LogLightChange(in, authored, hasAuthored);
     const float* proj = in.glProjection;
@@ -1696,7 +1677,6 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
     dev->SetPixelShaderConstantF(11, &march.x, 1);
     static_assert(sizeof(FogLayer) == 6 * sizeof(Float4), "FogLayer is six shader registers");
     dev->SetPixelShaderConstantF(12, &fog.layers[0].start, 6 * kFogLayers);
-    UploadFgiSkyMarch(dev, fog);
     uint32_t pointLightCount = cfg.localLights ? std::min(in.localLights.pointLightCount, kMaxLocalPointLights) : 0;
     Float4 localConstants[kLocalLightTextureWidth] = {};
     for (uint32_t i = 0; i < pointLightCount; ++i)
@@ -1801,7 +1781,6 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
     dev->SetPixelShaderConstantF(11, &march.x, 1);
     const FogParams compositeMarchFog = marchesLocalLights ? WithMeanNoise(fog) : fog;
     dev->SetPixelShaderConstantF(12, &compositeMarchFog.layers[0].start, 6 * kFogLayers);
-    UploadFgiSkyMarch(dev, fog);
     m_drawnGlowCompensation = cfg.glowCompensation && sceneBlend ? in.clientGlowAmount : 0.0f;
     const Float4 composite[3] = {
         {fog.authored ? cfg.classicExposure : cfg.exposure, raysNow && sceneBlend ? rayStrength : 0.0f,

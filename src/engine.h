@@ -171,7 +171,7 @@ struct BodyElevations
 };
 
 bool ReadBodyElevations(BodyElevations& out);
-bool ApplyOutdoorFill(bool indoors, bool fgiSkyPair, bool nightFill);
+bool ApplyOutdoorFill(bool indoors, bool fgiSkyPair, bool nightFill, float ambientScale, float directScale);
 void RestoreNightAmbience();
 bool BuildWaterInputs(WaterInputs& out);
 bool WaterClientLayoutMatches();

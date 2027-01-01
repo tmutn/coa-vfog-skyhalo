@@ -13,7 +13,7 @@ namespace
 {
 constexpr float kMultiplierSliderMax = 4.0f;
 constexpr float kPanelWidthInLines = 30.0f;
-constexpr float kPanelHeightInLines = 42.0f;
+constexpr float kPanelHeightInLines = 44.0f;
 constexpr float kMinPanelWidthInLines = 20.0f;
 constexpr float kMinPanelHeightInLines = 16.0f;
 constexpr float kPanelMarginInLines = 2.0f;
@@ -319,10 +319,14 @@ bool DrawLight(Config& c)
                       "On adds Sky smog to outdoor ambient and Sky middle to outdoor direct, on top of the "
                       "client colours or the 0.40 and 0.15 night fill. Off leaves that fill. A black smog or "
                       "middle band adds nothing. Indoors stays on the client colours.");
-    changed |= Toggle("FGI Sky march", c.fgiSkyMarch,
-                      "On adds the six sky bands to the outdoor fog by how far up you look. Up is Sky top. "
-                      "The horizon and looking down are Sky fog. Off leaves the air. Any black band adds "
-                      "nothing. Indoors stays on today's air.");
+    changed |= Slider("FGI Sky intensity", c.fgiSkyPairIntensity, 0.0f, 4.0f, "%.2f",
+                      "Scales both sky additions. 1 adds the whole Sky smog and Sky middle bands. 0 adds none.");
+    changed |= Slider("FGI Sky ambient", c.fgiSkyPairAmbient, 0.0f, 4.0f, "%.2f",
+                      "Scales Sky smog before it adds onto outdoor ambient. 1 is the whole band, then intensity "
+                      "applies.");
+    changed |= Slider("FGI Sky direct", c.fgiSkyPairDirect, 0.0f, 4.0f, "%.2f",
+                      "Scales Sky middle before it adds onto outdoor direct. 1 is the whole band, then intensity "
+                      "applies.");
     changed |= Toggle("Glow compensation", c.glowCompensation,
                       "Pre-compensate the fog for the client's full-screen glow, which otherwise bleaches bright fog "
                       "around the sun to white");

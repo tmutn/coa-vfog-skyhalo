@@ -19,7 +19,6 @@ static const bool kUnrollsLayers = !kMarchesLocalLights;
 float4 cLight : register(c9);
 float4 cMarch : register(c11);
 float4 cLayers[kFogLayers * kRegistersPerLayer] : register(c12);
-float4 cFgiSky[6] : register(c54);
 
 sampler2D sDepth : register(s0);
 
@@ -197,18 +196,6 @@ float LayerVariation(StepVariation step, MarchRay ray, float sampleDistance)
     return DensityVariationAlongRay(ray, sampleDistance);
 }
 
-float3 FgiSkyView(float upward, float weight)
-{
-    float along = (1.0 - saturate(upward)) * 5.0;
-    float3 band = cFgiSky[5].rgb * weight;
-    band = lerp(cFgiSky[4].rgb * weight, band, saturate(along - 4.0));
-    band = lerp(cFgiSky[3].rgb * weight, band, saturate(along - 3.0));
-    band = lerp(cFgiSky[2].rgb * weight, band, saturate(along - 2.0));
-    band = lerp(cFgiSky[1].rgb * weight, band, saturate(along - 1.0));
-    band = lerp(cFgiSky[0].rgb * weight, band, saturate(along));
-    return band;
-}
-
 void AccumulateLayer(FogLayer layer, int layerIndex, float noiseDensity, float cosToLight, float skyMask,
                      float skyDensityScale, float stepStart, float stepEnd, float jitter, MarchRay ray,
                      StepVariation stepVariation, inout float3 radiance, inout float opticalDepth)
@@ -336,7 +323,6 @@ float4 IntegrateFogAtDepth(float2 pixel, float depth, float jitter)
             transmittance *= 1 - stepOpacity;
         }
     }
-    inScatteredRadiance += FgiSkyView(upward, 1 - transmittance);
     return float4(clamp(inScatteredRadiance, 0, 65504), 1 - transmittance);
 }
 
