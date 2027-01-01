@@ -108,6 +108,7 @@ const BoolSetting kBoolSettings[] = {
     {"Underwater", &Config::underwater},             {"LiquidDepth", &Config::liquidDepth},
     {"SunMarker", &Config::sunMarker},               {"ForceNightMode", &Config::forceNightMode},
     {"NightMode", &Config::nightMode},               {"FgiSkyPair", &Config::fgiSkyPair},
+    {"FgiSkyMarch", &Config::fgiSkyMarch},
     {"Water", &Config::water},                       {"Multisampling", &Config::multisampling},
     {"ClassicNoise", &Config::classicNoise},       {"TransparentFog", &Config::transparentFog},
     {"InteractiveGroundFog", &Config::interactiveGroundFog},

@@ -310,15 +310,19 @@ bool DrawLight(Config& c)
     int night = static_cast<int>(NightFillChoiceFrom(c.nightMode, c.forceNightMode));
     if (Choice("Night", night, 0, kNightNames,
                "Automatic uses the night fill when both bodies are under the ground. On uses it now. "
-               "Off keeps the client's outdoor fill. FGI Sky pair replaces that fill outdoors at every hour."))
+               "Off keeps the client's outdoor fill. FGI Sky pair adds sky light on top of that fill outdoors."))
     {
         ApplyNightFillChoice(static_cast<NightFillChoice>(night), c.nightMode, c.forceNightMode);
         changed = true;
     }
     changed |= Toggle("FGI Sky pair", c.fgiSkyPair,
-                      "On paints outdoor surfaces with Sky smog and Sky middle at every hour. Off keeps the "
-                      "client's colours, and the night fill uses 0.40 ambient and 0.15 direct. Indoors stays "
-                      "on the client colours.");
+                      "On adds Sky smog to outdoor ambient and Sky middle to outdoor direct, on top of the "
+                      "client colours or the 0.40 and 0.15 night fill. Off leaves that fill. A black smog or "
+                      "middle band adds nothing. Indoors stays on the client colours.");
+    changed |= Toggle("FGI Sky march", c.fgiSkyMarch,
+                      "On adds the six sky bands to the outdoor fog by how far up you look. Up is Sky top. "
+                      "The horizon and looking down are Sky fog. Off leaves the air. Any black band adds "
+                      "nothing. Indoors stays on today's air.");
     changed |= Toggle("Glow compensation", c.glowCompensation,
                       "Pre-compensate the fog for the client's full-screen glow, which otherwise bleaches bright fog "
                       "around the sun to white");

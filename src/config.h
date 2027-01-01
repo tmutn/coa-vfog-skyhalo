@@ -82,6 +82,7 @@ struct Config
     bool forceNightMode = false;
     bool nightMode = true;
     bool fgiSkyPair = true;
+    bool fgiSkyMarch = true;
     int logLevel = 1;
     bool water = true;
     int waterQuality = 2;

@@ -982,9 +982,7 @@ bool ApplyOutdoorFillUnsafe(bool indoors, bool fgiSkyPair, bool nightFill)
     RememberClientAmbience(liveAmbient, liveDirect);
     const bool was = g_night.applied;
     uint32_t sky[kSkyColorCount] = {};
-    uint32_t ambient = 0;
-    uint32_t direct = 0;
-    const bool usable = ReadSkyColours(sky, kSkyColorCount) && FgiSkyPair(sky, kSkyColorCount, ambient, direct);
+    const bool usable = ReadSkyColours(sky, kSkyColorCount) && FgiSkyPairUsable(sky, kSkyColorCount);
     const OutdoorFill fill = ChooseOutdoorFill(indoors, fgiSkyPair, nightFill, usable);
     if (fill == OutdoorFill::Client)
     {
@@ -993,11 +991,9 @@ bool ApplyOutdoorFillUnsafe(bool indoors, bool fgiSkyPair, bool nightFill)
         g_night.applied = false;
         return was;
     }
-    if (fill == OutdoorFill::ScaledNight)
-    {
-        ambient = ScaleNightColour(g_night.originalAmbient, kNightAmbientScale);
-        direct = ScaleNightColour(g_night.originalDirect, kNightDirectScale);
-    }
+    uint32_t ambient = 0;
+    uint32_t direct = 0;
+    OutdoorAmbience(fill, g_night.originalAmbient, g_night.originalDirect, sky, ambient, direct);
     WriteAmbience(ambient, direct);
     g_night.writtenAmbient = ambient;
     g_night.writtenDirect = direct;
