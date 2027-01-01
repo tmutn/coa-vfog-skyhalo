@@ -136,7 +136,7 @@ void CheckNightMode(const std::wstring& outDir, const std::wstring& shippedIni)
     const std::string march = ReadText(ShaderBesideShippedIni(shippedIni, L"vf_integrate.hlsli"));
     const std::string fit = ReadText(SourceBesideShippedIni(shippedIni, L"transparent_fog.cpp"));
     Check(TextContains(march, "float4 cFgiSky[6] : register(c54);") &&
-              TextContains(march, "stepRadiance += fgiSky * stepOpticalDepth") &&
+              TextContains(march, "inScatteredRadiance += FgiSkyView(upward, 1 - transmittance)") &&
               TextContains(fit, "emissive + skyView[c]"),
           "the fog march and the transparent fit add the same sky view");
     Check(Config().fgiSkyPair, "FGI Sky pair defaults on");
