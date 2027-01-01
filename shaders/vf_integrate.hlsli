@@ -211,7 +211,7 @@ float3 FgiSkyView(float upward)
 
 void AccumulateLayer(FogLayer layer, int layerIndex, float noiseDensity, float cosToLight, float skyMask,
                      float skyDensityScale, float stepStart, float stepEnd, float jitter, MarchRay ray,
-                     StepVariation stepVariation, float3 fgiSky, inout float3 radiance, inout float opticalDepth)
+                     StepVariation stepVariation, inout float3 radiance, inout float opticalDepth)
 {
     float layerStart = max(stepStart, layer.start);
     float layerLength = max(min(stepEnd, layer.limit) - layerStart, 0);
@@ -233,7 +233,7 @@ void AccumulateLayer(FogLayer layer, int layerIndex, float noiseDensity, float c
     [flatten] if (kSamplesAuthoredNoise && layerIndex < kNoisyLayers)
         emissive = lerp(emissive, LayerNoiseFade(layerIndex), 1 - noiseDensity);
     float phase = LayerPhase(layer, cosToLight);
-    radiance += (layer.diffuse * (directLight * phase * skyMask) + emissive + fgiSky) * layerOpticalDepth;
+    radiance += (layer.diffuse * (directLight * phase * skyMask) + emissive) * layerOpticalDepth;
     opticalDepth += layerOpticalDepth;
 }
 
@@ -243,8 +243,7 @@ float3 StepSamplePosition(MarchRay ray, float stepStart, float stepEnd, float ji
 }
 
 void AccumulateLayers(float4 noiseDensities, float cosToLight, float skyMask, float upward, float stepStart,
-                      float stepEnd, float jitter, MarchRay ray, float3 fgiSky, inout float3 radiance,
-                      inout float opticalDepth)
+                      float stepEnd, float jitter, MarchRay ray, inout float3 radiance, inout float opticalDepth)
 {
     StepVariation stepVariation = StepVariationAt(ray, stepStart, stepEnd, jitter);
     [branch] if (kUnrollsLayers)
@@ -254,7 +253,7 @@ void AccumulateLayers(float4 noiseDensities, float cosToLight, float skyMask, fl
             FogLayer layer = LoadConstantFogLayer(j);
             AccumulateLayer(layer, j, noiseDensities[j], cosToLight, skyMask,
                             SkyDensityScale(layer, skyMask, upward),
-                            stepStart, stepEnd, jitter, ray, stepVariation, fgiSky, radiance, opticalDepth);
+                            stepStart, stepEnd, jitter, ray, stepVariation, radiance, opticalDepth);
         }
     }
     else
@@ -265,7 +264,7 @@ void AccumulateLayers(float4 noiseDensities, float cosToLight, float skyMask, fl
             float noiseDensity = kSamplesAuthoredNoise ? dot(noiseDensities, j == int4(0, 1, 2, 3) ? 1 : 0) : 1;
             AccumulateLayer(layer, j, noiseDensity, cosToLight, skyMask,
                             SkyDensityScale(layer, skyMask, upward), stepStart,
-                            stepEnd, jitter, ray, stepVariation, fgiSky, radiance, opticalDepth);
+                            stepEnd, jitter, ray, stepVariation, radiance, opticalDepth);
         }
     }
 }
@@ -322,8 +321,9 @@ float4 IntegrateFogAtDepth(float2 pixel, float depth, float jitter)
         float3 stepRadiance = 0;
         float stepOpticalDepth = 0;
         float4 noiseDensities = LayerNoiseDensities(StepSamplePosition(ray, stepStart, stepEnd, jitter));
-        AccumulateLayers(noiseDensities, cosToLight, skyMask, upward, stepStart, stepEnd, jitter, ray, fgiSky,
-                         stepRadiance, stepOpticalDepth);
+        AccumulateLayers(noiseDensities, cosToLight, skyMask, upward, stepStart, stepEnd, jitter, ray, stepRadiance,
+                         stepOpticalDepth);
+        stepRadiance += fgiSky * stepOpticalDepth;
         [branch] if (kMarchesLocalLights && lightCoverage.nextEndpoint <= stepStart)
             lightCoverage = ChordCoverageFrom(lightCoverage, viewDirection, stepStart, marchLength);
         [branch] if (kMarchesLocalLights && StepMeetsLocalLights(lightCoverage, stepEnd))
