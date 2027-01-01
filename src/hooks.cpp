@@ -5,6 +5,7 @@
 #include "config.h"
 #include "d3d9_wrap.h"
 #include "engine.h"
+#include "firmament.h"
 #include "fog_model.h"
 #include "forever_look.h"
 #include "log.h"
@@ -336,8 +337,9 @@ static bool NightModeRequested()
     const bool known = engine::ReadBodyElevations(elevations);
     const bool below = known && BodiesBelowGround(elevations.sunZ, elevations.moonZ);
     const bool indoors = engine::CameraInteriorBlocksShadowAim();
-    const bool on = (below || GlobalConfig().Get().forceNightMode) && !indoors;
-    NoteNightMode(on, GlobalConfig().Get().forceNightMode && !below);
+    const Config& cfg = GlobalConfig().Get();
+    const bool on = NightFillOn(cfg.nightMode, cfg.forceNightMode, below, indoors);
+    NoteNightMode(on, cfg.nightMode && cfg.forceNightMode && !below);
     return on;
 }
 
@@ -1841,6 +1843,148 @@ void InstallNightLightBakeHook()
     g_nightBakeInstalled = true;
     VF_LOG_INFO("night light bake installed at 0x%08X -> 0x%08X",
                 static_cast<unsigned>(engine::kNightLightBakeSite), static_cast<unsigned>(engine::kNightLightBake));
+}
+
+constexpr unsigned char kFirmamentJumpOpcode = 0xE9;
+constexpr uintptr_t kFirmamentPatchSize = 5;
+constexpr uintptr_t kDiscPlacementSite = 0x007F39A5;
+constexpr uintptr_t kDiscPlacement = 0x007EECC0;
+constexpr uintptr_t kFirmamentTime = 0x00D37F98;
+constexpr uintptr_t kFirmamentFraction = 0x00D38B04;
+constexpr uintptr_t kFirmamentCentre = 0x00D38B18;
+constexpr uintptr_t kFirmamentSpeed = kFirmamentTime + 0x30;
+constexpr uintptr_t kFirmamentStamp = kFirmamentTime + 0x3C;
+constexpr uintptr_t kFirmamentStarted = kFirmamentTime + 0x40;
+constexpr uintptr_t kFirmamentBase = kFirmamentTime + 0x44;
+constexpr uintptr_t kClientTick = 0x0086AE20;
+
+struct FirmamentDisc
+{
+    uintptr_t primary;
+    uintptr_t copy;
+};
+
+constexpr FirmamentDisc kFirmamentDiscs[] = {
+    {0x00D38E28u, 0x00D38EB4u},
+    {0x00D38E48u, 0x00D38F64u},
+    {0x00D38E68u, 0u},
+};
+
+static bool g_firmamentStopped = false;
+
+template <typename T>
+T FirmamentRead(uintptr_t address)
+{
+    T value;
+    std::memcpy(&value, reinterpret_cast<const void*>(address), sizeof(value));
+    return value;
+}
+
+static void FirmamentWrite(uintptr_t address, float value)
+{
+    std::memcpy(reinterpret_cast<void*>(address), &value, sizeof(value));
+}
+
+static void ApplyFirmamentTurn()
+{
+    if (g_firmamentStopped)
+        return;
+    FirmamentDate date;
+    date.minute = FirmamentRead<int>(kFirmamentTime);
+    date.hour = FirmamentRead<int>(kFirmamentTime + 0x04);
+    date.day = FirmamentRead<int>(kFirmamentTime + 0x0C);
+    date.month = FirmamentRead<int>(kFirmamentTime + 0x10);
+    date.year = FirmamentRead<int>(kFirmamentTime + 0x14);
+    if (!FirmamentDateUsable(date))
+        return;
+    using TickFn = unsigned long(__stdcall*)();
+    const unsigned long tick = reinterpret_cast<TickFn>(kClientTick)();
+    const float raw = FirmamentElapsedMinutes(static_cast<std::uint32_t>(tick),
+                                              FirmamentRead<std::uint32_t>(kFirmamentStamp),
+                                              FirmamentRead<float>(kFirmamentSpeed),
+                                              FirmamentRead<float>(kFirmamentBase),
+                                              FirmamentRead<unsigned char>(kFirmamentStarted) != 0);
+    double minuteOfDay = 0.0;
+    double minutes = 0.0;
+    if (!FirmamentChooseMinute(raw, FirmamentRead<float>(kFirmamentFraction), minuteOfDay) ||
+        !FirmamentMinutes(date, minuteOfDay, minutes))
+        return;
+    const float centreX = FirmamentRead<float>(kFirmamentCentre);
+    const float centreY = FirmamentRead<float>(kFirmamentCentre + 4);
+    if (!std::isfinite(centreX) || !std::isfinite(centreY))
+        return;
+    for (const FirmamentDisc& disc : kFirmamentDiscs)
+    {
+        const float x = FirmamentRead<float>(disc.primary);
+        const float y = FirmamentRead<float>(disc.primary + 4);
+        const float z = FirmamentRead<float>(disc.primary + 8);
+        float turnedX = 0.0f;
+        float turnedY = 0.0f;
+        if (!TurnFirmamentOffset(x - centreX, y - centreY, minutes, turnedX, turnedY))
+            continue;
+        const float worldX = centreX + turnedX;
+        const float worldY = centreY + turnedY;
+        FirmamentWrite(disc.primary, worldX);
+        FirmamentWrite(disc.primary + 4, worldY);
+        if (disc.copy == 0)
+            continue;
+        FirmamentWrite(disc.copy, worldX);
+        FirmamentWrite(disc.copy + 4, worldY);
+        FirmamentWrite(disc.copy + 8, z);
+    }
+}
+
+static int FirmamentGuardFilter(unsigned code)
+{
+    if (!g_firmamentStopped)
+    {
+        g_firmamentStopped = true;
+        VF_LOG_ERROR("exception 0x%08X in the firmament turn; the discs keep the client placement", code);
+    }
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
+static void __cdecl FirmamentThunk()
+{
+    reinterpret_cast<void(__cdecl*)()>(kDiscPlacement)();
+    __try
+    {
+        ApplyFirmamentTurn();
+    }
+    __except (FirmamentGuardFilter(GetExceptionCode()))
+    {
+    }
+}
+
+static bool PatchFirmamentJump(uintptr_t site, uintptr_t expectedTarget, const void* thunk)
+{
+    auto* bytes = reinterpret_cast<unsigned char*>(site);
+    int32_t rel = 0;
+    std::memcpy(&rel, bytes + 1, sizeof(rel));
+    if (bytes[0] != kFirmamentJumpOpcode || site + kFirmamentPatchSize + rel != expectedTarget)
+    {
+        VF_LOG_ERROR("firmament site 0x%08X differs from the 12340 client; the discs keep the client placement",
+                     static_cast<unsigned>(site));
+        return false;
+    }
+    int32_t newRel = static_cast<int32_t>(reinterpret_cast<uintptr_t>(thunk) - (site + kFirmamentPatchSize));
+    unsigned char patch[kFirmamentPatchSize] = {kFirmamentJumpOpcode, 0, 0, 0, 0};
+    std::memcpy(patch + 1, &newRel, sizeof(newRel));
+    DWORD old = 0;
+    if (!VirtualProtect(bytes, kFirmamentPatchSize, PAGE_EXECUTE_READWRITE, &old))
+        return false;
+    std::memcpy(bytes, patch, kFirmamentPatchSize);
+    VirtualProtect(bytes, kFirmamentPatchSize, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), bytes, kFirmamentPatchSize);
+    return true;
+}
+
+void InstallFirmamentHook()
+{
+    if (!PatchFirmamentJump(kDiscPlacementSite, kDiscPlacement, reinterpret_cast<const void*>(&FirmamentThunk)))
+        return;
+    VF_LOG_INFO("firmament turn installed at 0x%08X -> 0x%08X", static_cast<unsigned>(kDiscPlacementSite),
+                static_cast<unsigned>(kDiscPlacement));
 }
 
 bool InstallWaterHooks()

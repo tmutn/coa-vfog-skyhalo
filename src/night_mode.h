@@ -11,6 +11,33 @@ inline bool BodiesBelowGround(float sunZ, float moonZ)
     return std::isfinite(sunZ) && std::isfinite(moonZ) && sunZ < 0.0f && moonZ < 0.0f;
 }
 
+inline bool NightFillOn(bool enabled, bool forced, bool below, bool indoors)
+{
+    return enabled && (below || forced) && !indoors;
+}
+
+enum class NightFillChoice
+{
+    Automatic = 0,
+    On = 1,
+    Off = 2
+};
+
+inline NightFillChoice NightFillChoiceFrom(bool nightMode, bool forceNightMode)
+{
+    if (!nightMode)
+        return NightFillChoice::Off;
+    if (forceNightMode)
+        return NightFillChoice::On;
+    return NightFillChoice::Automatic;
+}
+
+inline void ApplyNightFillChoice(NightFillChoice choice, bool& nightMode, bool& forceNightMode)
+{
+    nightMode = choice != NightFillChoice::Off;
+    forceNightMode = choice == NightFillChoice::On;
+}
+
 inline int ScaleNightChannel(int value, float scale)
 {
     const int scaled = static_cast<int>(std::lround(value * scale));

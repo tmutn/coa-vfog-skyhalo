@@ -156,6 +156,7 @@ add_library(CoAVolFog SHARED
     src/water_ripples.cpp
     src/water_spectrum.cpp
     src/shadow_aim.cpp
+    src/firmament.cpp
     src/world_clock.cpp
     src/CoAVolFog.def)
 add_dependencies(CoAVolFog vf_shaders)
@@ -174,7 +175,8 @@ add_executable(vfog_harness tests/harness.cpp src/client_lights.cpp src/client_r
                src/fog_data.cpp src/fog_model.cpp src/ground_mist.cpp src/gpu_timing.cpp src/log.cpp
                src/noise_volume.cpp
                src/transparent_fog.cpp src/water_contacts.cpp src/water_data.cpp src/water_spectrum.cpp
-               src/water_fft.cpp src/water_ripples.cpp src/status_log.cpp src/shadow_aim.cpp src/world_clock.cpp)
+               src/water_fft.cpp src/water_ripples.cpp src/status_log.cpp src/shadow_aim.cpp src/firmament.cpp
+               src/world_clock.cpp)
 target_include_directories(vfog_harness PRIVATE src ${SHADER_OUT})
 target_compile_definitions(vfog_harness PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_link_libraries(vfog_harness PRIVATE CoAVolFog user32 ole32 windowscodecs)

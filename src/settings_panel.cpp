@@ -1,5 +1,7 @@
 #include "settings_panel.h"
 
+#include "night_mode.h"
+
 #include "imgui.h"
 
 #include <algorithm>
@@ -28,6 +30,7 @@ const char* const kQualityNames[] = {"Low: quarter resolution, 16 steps", "Mediu
                                      "High: half resolution, 32 steps"};
 const char* const kDebugViewNames[] = {"Off", "Fog radiance", "Transmittance", "Linear depth"};
 const char* const kLogLevelNames[] = {"Errors", "Info", "Debug"};
+const char* const kNightNames[] = {"Automatic", "On", "Off"};
 const char* const kWaterQualityNames[] = {"Low: 128 waves, sky reflections only",
                                           "Medium: 256 waves, scene reflections",
                                           "High: 256 waves, finer scene reflections"};
@@ -304,8 +307,14 @@ bool DrawLight(Config& c)
                       "Scatter phase of the eight client lights in the fog. 0.3 matches the default.");
     changed |= Slider("God rays", c.godRays, 0.0f, 4.0f, "%.2f",
                       "Radial rays from the bright sky around the sun, 0 = off");
-    changed |= Toggle("Force night mode", c.forceNightMode,
-                      "Darken the outdoor fill now. Off waits until the sun and the moon are both under the ground.");
+    int night = static_cast<int>(NightFillChoiceFrom(c.nightMode, c.forceNightMode));
+    if (Choice("Night", night, 0, kNightNames,
+               "Automatic darkens the outdoor fill when the sun and the moon are both under the ground. "
+               "On darkens it now. Off keeps the client's outdoor fill."))
+    {
+        ApplyNightFillChoice(static_cast<NightFillChoice>(night), c.nightMode, c.forceNightMode);
+        changed = true;
+    }
     changed |= Toggle("Glow compensation", c.glowCompensation,
                       "Pre-compensate the fog for the client's full-screen glow, which otherwise bleaches bright fog "
                       "around the sun to white");

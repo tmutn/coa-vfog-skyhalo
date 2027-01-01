@@ -68,6 +68,7 @@ void Attach(HMODULE module)
     InstallFarClipHooks();
     InstallCascadedShadowAimHook();
     InstallNightLightBakeHook();
+    InstallFirmamentHook();
 }
 }
 

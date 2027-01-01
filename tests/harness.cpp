@@ -1794,6 +1794,7 @@ void CheckSettingsWindowKeepsItsSize(Harness& h, const PanelRect& expected, cons
 #include "client_lights_checks.h"
 #include "world_clock_checks.h"
 #include "shadow_aim_checks.h"
+#include "firmament_checks.h"
 #include "night_mode_checks.h"
 #include "noise_variation_checks.h"
 #include "classic_phase_checks.h"
@@ -1903,6 +1904,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     CheckGroundMist(outDir, FullPath(iniPath));
     CheckWorldClock();
     CheckShadowAim();
+    CheckFirmament();
     CheckNightMode(outDir, FullPath(iniPath));
     CheckDuskwoodClientLights(outDir, FullPath(iniPath));
 

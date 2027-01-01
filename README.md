@@ -336,7 +336,7 @@ Gx is the graphics device `[0xC5DF88]`.
 | Stock fog groups: colour, start, end (read by the render callbacks) | `0xD38B8C`–`0xD38B94`, `0xD38BA0`–`0xD38BA8` |
 | Zone fog distance (light float band 0) | `0xD38C1C` |
 | Light colours: ambient, direct, sun | `0xD38BD4`, `0xD38BD8`, `0xD38BF8` |
-| Visible sun / moon sprite, sky centre | `0xD38E28`, `0xD38E48`, `0xD38B18` (day window `[0xA41CA4, 0xA41CA0]`) |
+| Visible sun / moon sprite, sky centre | `0xD38E28`, `0xD38E48`, `0xD38B18` (day window `[0xA41CA4, 0xA41CA0]`). After `0x7EECC0` writes the three discs (`0xD38E68` is the second moon) the DLL yaws each horizontal offset around the sky centre. One lap is 3 hours 12 minutes, so the same minute is half a turn away on the next game day and matches again the day after. The minute count is the client's free-running total, so a game midnight keeps the bearing moving, and a zone time override uses that zone's minute on the server date. Height and distance from the centre stay as the client wrote them. 1 January 2000 at 06:11 is east. An unset date leaves the client placement. The sun copy `0xD38EB4` and the moon copy `0xD38F64` receive the same yaw |
 | Exterior shadow aim | `0x7BB628` calls `0x875C10`, which stores the direction at `0xD43180`. The sample camera `0x7BAC10` and the depth camera `0x7BBC50` look along `2000` times that direction. Yaw follows the stored direction. The world-frame light position only slides the pair. The DLL writes the opposite of the fog's sun or moon vector for that rebuild and leaves the light position alone. Under 10 degrees that compass stays and Z uses the client's steepen. While the active body is below the horizon the DLL clears bit `0x40` of the render enables at `0xCD774C` (the client's terrain-shadow bit, set by `showShadow` and `mapShadows`) and leaves the client's ray. The terrain draw tests that bit after this rebuild. The bit is restored when the body rises. The low band above the horizon still casts |
 | Camera in liquid | `0xCD8794` |
 | Storm weight (0..1) blending the clear and storm light params | `0xD38B88` |
@@ -772,7 +772,8 @@ describe every key. In the game, `Ctrl+F7` opens the same settings in a window (
 | `Multisampling` | 1 | Keep the game's Multisampling when its depth can be copied; 0 = multisampling off (see below) |
 | `DebugView` | 0 | 1 radiance, 2 transmittance, 3 linear depth |
 | `SunMarker` | 0 | Red dot where the light direction projects |
-| `ForceNightMode` | 0 | 1 darkens the outdoor ambient and direct light immediately. 0 waits until the sun and the moon are both under the ground. Fog, water, lamps, and the discs keep their colours |
+| `NightMode` | 1 | Night dropdown, with ForceNightMode. Automatic is this 1 and ForceNightMode 0: darken the outdoor fill when both bodies are under the ground. On is both 1. Off is both 0, and this 0 wins even if ForceNightMode is 1. An absent key stays on. Fog, water, lamps, and the discs keep their colours |
+| `ForceNightMode` | 0 | The On item of the Night dropdown. 1 with NightMode 1 darkens the outdoor fill now. 0 with NightMode 1 waits until both bodies are under the ground. An absent key stays off |
 | `LogLevel` | 1 | 0 errors, 1 info (frame summary with the fog's GPU time, depth probe; see Log), 2 debug |
 | `Water` | 1 | Modern water, 0 = the client's own water |
 | `WaterQuality` | 2 | 1 128² waves, sky reflections only; 2 256², scene reflections; 3 256², finer reflections |
