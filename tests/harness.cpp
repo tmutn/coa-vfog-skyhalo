@@ -12,6 +12,7 @@
 #include "ground_mist.h"
 #include "client_lights.h"
 #include "shadow_aim.h"
+#include "firmament.h"
 #include "world_clock.h"
 #include "msaa_depth.h"
 #include "noise_volume.h"
