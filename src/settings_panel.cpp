@@ -309,12 +309,16 @@ bool DrawLight(Config& c)
                       "Radial rays from the bright sky around the sun, 0 = off");
     int night = static_cast<int>(NightFillChoiceFrom(c.nightMode, c.forceNightMode));
     if (Choice("Night", night, 0, kNightNames,
-               "Automatic darkens the outdoor fill when the sun and the moon are both under the ground. "
-               "On darkens it now. Off keeps the client's outdoor fill."))
+               "Automatic uses the night fill when both bodies are under the ground. On uses it now. "
+               "Off keeps the client's outdoor fill. FGI Sky pair replaces that fill outdoors at every hour."))
     {
         ApplyNightFillChoice(static_cast<NightFillChoice>(night), c.nightMode, c.forceNightMode);
         changed = true;
     }
+    changed |= Toggle("FGI Sky pair", c.fgiSkyPair,
+                      "On paints outdoor surfaces with Sky smog and Sky middle at every hour. Off keeps the "
+                      "client's colours, and the night fill uses 0.40 ambient and 0.15 direct. Indoors stays "
+                      "on the client colours.");
     changed |= Toggle("Glow compensation", c.glowCompensation,
                       "Pre-compensate the fog for the client's full-screen glow, which otherwise bleaches bright fog "
                       "around the sun to white");

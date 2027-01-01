@@ -12,6 +12,8 @@
 
 namespace engine
 {
+static_assert(kFgiSkyBandCount == kSkyColorCount, "FGI sky pair uses the client sky bands");
+
 namespace
 {
 constexpr uintptr_t kClientImageBase = 0x00400000;
@@ -973,21 +975,29 @@ void RememberClientAmbience(uint32_t liveAmbient, uint32_t liveDirect)
     g_night.originalDirect = liveDirect;
 }
 
-bool ApplyNightAmbienceUnsafe(bool enable)
+bool ApplyOutdoorFillUnsafe(bool indoors, bool fgiSkyPair, bool nightFill)
 {
     const uint32_t liveAmbient = Read<uint32_t>(kAmbientColor);
     const uint32_t liveDirect = Read<uint32_t>(kDirectColor);
     RememberClientAmbience(liveAmbient, liveDirect);
     const bool was = g_night.applied;
-    if (!enable)
+    uint32_t sky[kSkyColorCount] = {};
+    uint32_t ambient = 0;
+    uint32_t direct = 0;
+    const bool usable = ReadSkyColours(sky, kSkyColorCount) && FgiSkyPair(sky, kSkyColorCount, ambient, direct);
+    const OutdoorFill fill = ChooseOutdoorFill(indoors, fgiSkyPair, nightFill, usable);
+    if (fill == OutdoorFill::Client)
     {
         if (g_night.applied)
             WriteAmbience(g_night.originalAmbient, g_night.originalDirect);
         g_night.applied = false;
         return was;
     }
-    const uint32_t ambient = ScaleNightColour(g_night.originalAmbient, kNightAmbientScale);
-    const uint32_t direct = ScaleNightColour(g_night.originalDirect, kNightDirectScale);
+    if (fill == OutdoorFill::ScaledNight)
+    {
+        ambient = ScaleNightColour(g_night.originalAmbient, kNightAmbientScale);
+        direct = ScaleNightColour(g_night.originalDirect, kNightDirectScale);
+    }
     WriteAmbience(ambient, direct);
     g_night.writtenAmbient = ambient;
     g_night.writtenDirect = direct;
@@ -995,11 +1005,11 @@ bool ApplyNightAmbienceUnsafe(bool enable)
     return !was;
 }
 
-bool ApplyNightAmbience(bool enable)
+bool ApplyOutdoorFill(bool indoors, bool fgiSkyPair, bool nightFill)
 {
     __try
     {
-        return ApplyNightAmbienceUnsafe(enable);
+        return ApplyOutdoorFillUnsafe(indoors, fgiSkyPair, nightFill);
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {

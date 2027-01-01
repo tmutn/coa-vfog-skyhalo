@@ -772,8 +772,9 @@ describe every key. In the game, `Ctrl+F7` opens the same settings in a window (
 | `Multisampling` | 1 | Keep the game's Multisampling when its depth can be copied; 0 = multisampling off (see below) |
 | `DebugView` | 0 | 1 radiance, 2 transmittance, 3 linear depth |
 | `SunMarker` | 0 | Red dot where the light direction projects |
-| `NightMode` | 1 | Night dropdown, with ForceNightMode. Automatic is this 1 and ForceNightMode 0: darken the outdoor fill when both bodies are under the ground. On is both 1. Off is both 0, and this 0 wins even if ForceNightMode is 1. An absent key stays on. Fog, water, lamps, and the discs keep their colours |
-| `ForceNightMode` | 0 | The On item of the Night dropdown. 1 with NightMode 1 darkens the outdoor fill now. 0 with NightMode 1 waits until both bodies are under the ground. An absent key stays off |
+| `NightMode` | 1 | Night dropdown, with ForceNightMode. Automatic is this 1 and ForceNightMode 0: the night fill when both bodies are under the ground. On uses it now. Off is both 0 and keeps the client's outdoor fill. While FgiSkyPair is on, that pair replaces the fill outdoors at every hour. With the pair off, night keeps ambient at 0.40 and direct at 0.15 of the client colours. An absent key stays on. Fog, water, lamps, and the discs keep their colours |
+| `ForceNightMode` | 0 | The On item of the Night dropdown. 1 with NightMode 1 uses the night fill now. 0 with NightMode 1 waits until both bodies are under the ground. An absent key stays off |
+| `FgiSkyPair` | 1 | Checkbox. 1 paints outdoor surfaces with Sky smog and Sky middle at every hour, including the day and while Night is off. 0 leaves the client colours, and the night fill uses the 0.40 and 0.15 scales. A black band does the same. Indoors stays on the client colours. An absent key stays on |
 | `LogLevel` | 1 | 0 errors, 1 info (frame summary with the fog's GPU time, depth probe; see Log), 2 debug |
 | `Water` | 1 | Modern water, 0 = the client's own water |
 | `WaterQuality` | 2 | 1 128² waves, sky reflections only; 2 256², scene reflections; 3 256², finer reflections |

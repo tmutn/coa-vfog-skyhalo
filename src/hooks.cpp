@@ -343,6 +343,12 @@ static bool NightModeRequested()
     return on;
 }
 
+static void ApplyChosenOutdoorFill()
+{
+    engine::ApplyOutdoorFill(engine::CameraInteriorBlocksShadowAim(), GlobalConfig().Get().fgiSkyPair,
+                             NightModeRequested());
+}
+
 void OnFrameBegin()
 {
     g_renderedThisFrame = false;
@@ -350,7 +356,7 @@ void OnFrameBegin()
     if (FogDrawsInPlaceOfStockFog())
         PushStockFogOutOfRange();
     if (g_nightBakeInstalled)
-        engine::ApplyNightAmbience(NightModeRequested());
+        ApplyChosenOutdoorFill();
 }
 
 void OnLiquidSurfaceBegin()
@@ -1818,7 +1824,7 @@ void InstallCascadedShadowAimHook()
 
 void __cdecl NightLightBakeThunk()
 {
-    engine::ApplyNightAmbience(NightModeRequested());
+    ApplyChosenOutdoorFill();
     __try
     {
         reinterpret_cast<void(__cdecl*)()>(engine::kNightLightBake)();

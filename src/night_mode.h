@@ -5,6 +5,9 @@
 
 constexpr float kNightAmbientScale = 0.40f;
 constexpr float kNightDirectScale = 0.15f;
+constexpr int kFgiSkyBandCount = 6;
+constexpr int kFgiSkyAmbientBand = 4;
+constexpr int kFgiSkyDirectBand = 1;
 
 inline bool BodiesBelowGround(float sunZ, float moonZ)
 {
@@ -56,4 +59,40 @@ inline uint32_t ScaleNightColour(uint32_t argb, float scale)
     const int blue = ScaleNightChannel(static_cast<int>(argb & 0xFF), scale);
     return alpha | (static_cast<uint32_t>(red) << 16) | (static_cast<uint32_t>(green) << 8) |
            static_cast<uint32_t>(blue);
+}
+
+inline bool FgiSkyBandCarriesLight(uint32_t argb)
+{
+    return (argb & 0x00FFFFFFu) != 0u;
+}
+
+inline bool FgiSkyPair(const uint32_t* sky, int count, uint32_t& ambient, uint32_t& direct)
+{
+    if (sky == nullptr || count < kFgiSkyBandCount)
+        return false;
+    const uint32_t low = sky[kFgiSkyAmbientBand];
+    const uint32_t high = sky[kFgiSkyDirectBand];
+    if (!FgiSkyBandCarriesLight(low) || !FgiSkyBandCarriesLight(high))
+        return false;
+    ambient = low;
+    direct = high;
+    return true;
+}
+
+enum class OutdoorFill
+{
+    Client = 0,
+    ScaledNight = 1,
+    SkyPair = 2
+};
+
+inline OutdoorFill ChooseOutdoorFill(bool indoors, bool fgiSkyPair, bool nightFill, bool skyPairUsable)
+{
+    if (indoors)
+        return OutdoorFill::Client;
+    if (fgiSkyPair && skyPairUsable)
+        return OutdoorFill::SkyPair;
+    if (nightFill)
+        return OutdoorFill::ScaledNight;
+    return OutdoorFill::Client;
 }
