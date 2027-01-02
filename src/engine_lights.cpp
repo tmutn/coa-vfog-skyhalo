@@ -1,4 +1,5 @@
 #include "engine_lights.h"
+#include "illumination.h"
 
 #include "client_lights.h"
 
@@ -308,6 +309,83 @@ LocalLightCapture CapturePointLightTableGuarded(uintptr_t sceneSlot, const float
         return LocalLightCapture::ReadFault;
     }
 }
+
+void KeepNearestIlluminationLamp(IlluminationLampSet& out, const IlluminationLamp& lamp, const float camera[3])
+{
+    const double distance = SquaredDistance(lamp.position, camera);
+    uint32_t index = 0;
+    while (index < out.count && !(distance < SquaredDistance(out.lamps[index].position, camera)))
+        ++index;
+    if (index == static_cast<uint32_t>(kIlluminationLampCap))
+        return;
+    const uint32_t count = std::min(out.count + 1, static_cast<uint32_t>(kIlluminationLampCap));
+    for (uint32_t slot = count - 1; slot > index; --slot)
+        out.lamps[slot] = out.lamps[slot - 1];
+    out.lamps[index] = lamp;
+    out.count = count;
+}
+
+IlluminationCapture CaptureIlluminationUnsafe(const float camera[3], IlluminationLampSet& out)
+{
+    out = {};
+    const uintptr_t scene = Read<uintptr_t>(kWorldM2Scene);
+    if (!scene)
+        return IlluminationCapture::Captured;
+    if (!ValidPointer(scene, kScenePointLightBuckets + sizeof(uintptr_t)))
+        return IlluminationCapture::DamagedTable;
+    const uintptr_t buckets = Read<uintptr_t>(scene + kScenePointLightBuckets);
+    if (!buckets)
+        return IlluminationCapture::Captured;
+    if (!ValidPointer(buckets, kPointLightBucketCount * sizeof(uintptr_t)))
+        return IlluminationCapture::DamagedTable;
+    uint32_t nodeCount = 0;
+    for (uint32_t bucket = 0; bucket < kPointLightBucketCount; ++bucket)
+    {
+        uintptr_t previousLink = buckets + bucket * sizeof(uintptr_t);
+        uintptr_t address = Read<uintptr_t>(previousLink);
+        uint32_t bucketNodes = 0;
+        while (address)
+        {
+            if (++bucketNodes > kMaxPointLightBucketNodes || ++nodeCount > kMaxPointLightNodes ||
+                !ValidPointer(address, sizeof(NativePointLight)))
+                return IlluminationCapture::DamagedTable;
+            const NativePointLight native = Read<NativePointLight>(address);
+            const LocalLightCapture rejection = NativeLightRejection(native, scene, previousLink);
+            previousLink = address + offsetof(NativePointLight, next);
+            address = native.next;
+            if (rejection == LocalLightCapture::DamagedTable)
+                return IlluminationCapture::DamagedTable;
+            if (rejection != LocalLightCapture::Captured)
+                continue;
+            if (!ValidVector(native.position, -kMaxWorldCoordinate, kMaxWorldCoordinate) ||
+                !ValidVector(native.color, 0.0f, kMaxLightComponent) ||
+                !ValidVector(native.attenuation, -kMaxAttenuationCoefficient, kMaxAttenuationCoefficient))
+                continue;
+            IlluminationLamp lamp = {};
+            std::memcpy(lamp.position, native.position, sizeof(lamp.position));
+            std::memcpy(lamp.colour, native.color, sizeof(lamp.colour));
+            std::memcpy(lamp.attenuation, native.attenuation, sizeof(lamp.attenuation));
+            KeepNearestIlluminationLamp(out, lamp, camera);
+        }
+    }
+    const bool unchanged =
+        Read<uintptr_t>(kWorldM2Scene) == scene && Read<uintptr_t>(scene + kScenePointLightBuckets) == buckets;
+    if (!unchanged)
+        return IlluminationCapture::TableChanged;
+    return IlluminationCapture::Captured;
+}
+
+IlluminationCapture CaptureIlluminationGuarded(const float camera[3], IlluminationLampSet& out)
+{
+    __try
+    {
+        return CaptureIlluminationUnsafe(camera, out);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return IlluminationCapture::ReadFault;
+    }
+}
 }
 
 namespace engine
@@ -466,5 +544,24 @@ bool CameraInteriorBlocksShadowAim()
 {
     LocalLightInputs inputs = {};
     return InteriorWalkBlocksAim(inputs);
+}
+
+bool CaptureIlluminationLamps(const float camera[3], IlluminationLampSet& out)
+{
+    out = {};
+    if (!ValidVector(camera, -kMaxWorldCoordinate, kMaxWorldCoordinate))
+        return true;
+    static const bool supported = SupportedLayout();
+    if (!supported)
+    {
+        out.capture = IlluminationCapture::UnsupportedClient;
+        return false;
+    }
+    IlluminationLampSet captured;
+    const IlluminationCapture result = CaptureIlluminationGuarded(camera, captured);
+    if (result == IlluminationCapture::Captured)
+        out = captured;
+    out.capture = result;
+    return result == IlluminationCapture::Captured;
 }
 }

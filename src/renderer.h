@@ -6,6 +6,7 @@
 #include "fog_model.h"
 #include "gpu_timing.h"
 #include "msaa_depth.h"
+#include "illumination.h"
 #include "transparent_fog.h"
 
 #include <d3d9.h>
@@ -23,6 +24,9 @@ public:
     bool Render(IDirect3DDevice9* dev, const SceneDepth& depth, const FrameInputs& in, const Config& cfg,
                 FogPass pass = FogPass::WholeFrame);
     bool RenderGodRaysAfterWorld(IDirect3DDevice9* dev, const SceneDepth& depth);
+    bool DrawIllumination(IDirect3DDevice9* dev, const SceneDepth& depth, const FrameInputs& in, const Config& cfg,
+                          const IlluminationLampSet& lamps);
+    bool ConsumeIlluminationFault();
     bool ReadyToRender(IDirect3DDevice9* dev, const SceneDepth& depth, const D3DVIEWPORT9& vp);
 
     const StockFogFit& LastStockFogFit() const { return m_stockFogFit; }
@@ -71,6 +75,13 @@ private:
     bool DrawGodRaysOverScene(IDirect3DDevice9* dev, const SceneDepth& depth, IDirect3DSurface9* target,
                               const D3DSURFACE_DESC& depthDesc, const GodRayFrame& rays);
     bool EnsureShaders(IDirect3DDevice9* dev);
+    bool EnsureIlluminationShader(IDirect3DDevice9* dev);
+    bool ShadeIllumination(IDirect3DDevice9* dev, const SceneDepth& depth, float common[][4],
+                           const float control[4], const float grid[4], const D3DVIEWPORT9& vp,
+                           IDirect3DSurface9* target, IDirect3DSurface9* boundDepth);
+    int ShadeIlluminationGuarded(IDirect3DDevice9* dev, const SceneDepth& depth, float common[][4],
+                                 const float control[4], const float grid[4], const D3DVIEWPORT9& vp,
+                                 IDirect3DSurface9* target, IDirect3DSurface9* boundDepth);
     bool EnsureSplitComposites(IDirect3DDevice9* dev);
     void ReleaseSplitComposites();
     IDirect3DPixelShader9* CompositeShader(const CompositeChoice& choice, bool splitSamples) const;
@@ -129,6 +140,7 @@ private:
     IDirect3DPixelShader9* m_rayBlur = nullptr;
     IDirect3DPixelShader9* m_rayComposite = nullptr;
     IDirect3DPixelShader9* m_probe = nullptr;
+    IDirect3DPixelShader9* m_illumination = nullptr;
     IDirect3DVertexDeclaration9* m_decl = nullptr;
     IDirect3DStateBlock9* m_state = nullptr;
 
@@ -138,6 +150,7 @@ private:
     IDirect3DTexture9* m_rays[2] = {};
     IDirect3DTexture9* m_sceneCopy = nullptr;
     IDirect3DTexture9* m_localLightData = nullptr;
+    IDirect3DTexture9* m_illuminationLights = nullptr;
     IDirect3DVolumeTexture9* m_densityNoise = nullptr;
     IDirect3DVolumeTexture9* m_authoredNoise = nullptr;
     AuthoredNoiseScroll m_noiseScroll;
@@ -157,6 +170,10 @@ private:
     UINT m_sceneCopyH = 0;
     bool m_sceneCopyFailed = false;
     bool m_probeFailed = false;
+    bool m_illuminationFailed = false;
+    bool m_illuminationFaulted = false;
+    bool m_illuminationSkipLogged = false;
+    uint32_t m_loggedIlluminationLamps = 0xFFFFFFFFu;
 
     int m_historyIndex = 0;
     bool m_historyValid = false;

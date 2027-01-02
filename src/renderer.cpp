@@ -3,6 +3,7 @@
 #include "fog_data.h"
 #include "fog_model.h"
 #include "fullscreen_triangle.h"
+#include "illumination.h"
 #include "map_lights.h"
 #include "noise_volume.h"
 #include "log.h"
@@ -35,6 +36,7 @@
 #include "ps_noisy_split_composite_low.h"
 #include "ps_noisy_split_composite_mid.h"
 #include "ps_probe.h"
+#include "ps_illumination.h"
 #include "ps_ray_blur.h"
 #include "ps_ray_composite.h"
 #include "ps_ray_mask.h"
@@ -45,6 +47,8 @@
 #include "ps_temporal.h"
 #include "ps_history_depth.h"
 #include "vs_fullscreen.h"
+
+#include <excpt.h>
 
 #include <algorithm>
 #include <cmath>
@@ -503,6 +507,7 @@ void Renderer::ReleaseDefaultPool()
     SafeRelease(m_rays[1]);
     SafeRelease(m_sceneCopy);
     SafeRelease(m_localLightData);
+    SafeRelease(m_illuminationLights);
     SafeRelease(m_densityNoise);
     SafeRelease(m_authoredNoise);
     DropPendingDepthProbe();
@@ -551,6 +556,11 @@ void Renderer::ReleaseAll()
     SafeRelease(m_rayBlur);
     SafeRelease(m_rayComposite);
     SafeRelease(m_probe);
+    SafeRelease(m_illumination);
+    m_illuminationFailed = false;
+    m_illuminationFaulted = false;
+    m_illuminationSkipLogged = false;
+    m_loggedIlluminationLamps = 0xFFFFFFFFu;
     SafeRelease(m_decl);
 }
 
@@ -728,6 +738,23 @@ bool Renderer::EnsureShaders(IDirect3DDevice9* dev)
         return Skip(unsupported ? "required shader unsupported" : "shader creation failed");
     }
     LogShaderCaps(dev, LogLevel::Info);
+    return true;
+}
+
+bool Renderer::EnsureIlluminationShader(IDirect3DDevice9* dev)
+{
+    if (m_illumination)
+        return true;
+    if (m_illuminationFailed)
+        return false;
+    const HRESULT created =
+        dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_ps_illumination), &m_illumination);
+    if (FAILED(created))
+    {
+        m_illuminationFailed = true;
+        VF_LOG_ERROR("illumination shader creation failed; that pass stays off");
+        return false;
+    }
     return true;
 }
 
@@ -1400,6 +1427,186 @@ bool Renderer::DrawGodRaysOverScene(IDirect3DDevice9* dev, const SceneDepth& dep
     BindTexture(dev, 3, m_sceneCopy, false);
     DrawFullscreenTriangle(dev);
     return true;
+}
+
+namespace
+{
+constexpr int kIlluminationShadeSkipped = 0;
+constexpr int kIlluminationShadeDrew = 1;
+constexpr int kIlluminationShadeFaulted = 2;
+
+int IlluminationShadeFilter(unsigned code)
+{
+    VF_LOG_ERROR("exception 0x%08X in illumination; that pass stays off for this session", code);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+}
+
+bool Renderer::ShadeIllumination(IDirect3DDevice9* dev, const SceneDepth& depth, float common[][4],
+                                 const float control[4], const float grid[4], const D3DVIEWPORT9& vp,
+                                 IDirect3DSurface9* target, IDirect3DSurface9* boundDepth)
+{
+    auto note = [&](const char* reason) {
+        if (m_illuminationSkipLogged)
+            return;
+        m_illuminationSkipLogged = true;
+        VF_LOG_INFO("illumination skipped: %s", reason);
+    };
+    D3DSURFACE_DESC depthDesc = {};
+    const char* unusable = UnusableTargets(target, boundDepth, depth, depthDesc);
+    if (!unusable)
+        unusable = ViewportOutsideTarget(vp, depthDesc);
+    if (unusable)
+        note(unusable);
+    else if (!depth.Refresh(dev))
+        note("multisampled depth copy failed");
+    else if (!CopyWorldViewport(dev, target, vp))
+        note("scene copy failed");
+    else
+    {
+        common[1][2] = 1.0f / static_cast<float>(depthDesc.Width);
+        common[1][3] = 1.0f / static_cast<float>(depthDesc.Height);
+        PrepareFullscreenPasses(dev);
+        dev->SetRenderTarget(0, target);
+        dev->SetViewport(&vp);
+        const RECT world = ViewportRect(vp);
+        dev->SetScissorRect(&world);
+        dev->SetRenderState(D3DRS_SCISSORTESTENABLE, TRUE);
+        dev->SetRenderState(D3DRS_COLORWRITEENABLE,
+                            D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE);
+        dev->SetPixelShader(m_illumination);
+        dev->SetPixelShaderConstantF(0, &common[0][0], 8);
+        dev->SetPixelShaderConstantF(9, control, 1);
+        dev->SetPixelShaderConstantF(10, grid, 1);
+        BindTexture(dev, 0, depth.texture, false);
+        BindTexture(dev, 1, m_sceneCopy, false);
+        BindTexture(dev, 2, m_illuminationLights, false);
+        DrawFullscreenTriangle(dev);
+        return true;
+    }
+    return false;
+}
+
+int Renderer::ShadeIlluminationGuarded(IDirect3DDevice9* dev, const SceneDepth& depth, float common[][4],
+                                       const float control[4], const float grid[4], const D3DVIEWPORT9& vp,
+                                       IDirect3DSurface9* target, IDirect3DSurface9* boundDepth)
+{
+    __try
+    {
+        return ShadeIllumination(dev, depth, common, control, grid, vp, target, boundDepth)
+                   ? kIlluminationShadeDrew
+                   : kIlluminationShadeSkipped;
+    }
+    __except (IlluminationShadeFilter(GetExceptionCode()))
+    {
+        m_illuminationFaulted = true;
+        return kIlluminationShadeFaulted;
+    }
+}
+
+bool Renderer::ConsumeIlluminationFault()
+{
+    const bool faulted = m_illuminationFaulted;
+    m_illuminationFaulted = false;
+    return faulted;
+}
+
+bool Renderer::DrawIllumination(IDirect3DDevice9* dev, const SceneDepth& depth, const FrameInputs& in,
+                                const Config& cfg, const IlluminationLampSet& lamps)
+{
+    if (dev->TestCooperativeLevel() != D3D_OK)
+        return false;
+    if (!EnsureShaders(dev) || !EnsureStateBlock(dev) || !EnsureIlluminationShader(dev))
+        return false;
+    float viewToWorld[16];
+    float worldToView[16];
+    if (!WorldViewFromCameraRelative(in, viewToWorld, worldToView))
+        return false;
+
+    const D3DVIEWPORT9 vp = in.viewport;
+    const float* proj = in.glProjection;
+    const WorldDepthMapping worldDepth = MapWorldDepth(proj, vp);
+    float viewRange = in.farClip;
+    if (!(viewRange > 10.0f))
+        viewRange = cfg.maxDistance;
+    float common[8][4] = {
+        {static_cast<float>(vp.X), static_cast<float>(vp.Y), static_cast<float>(vp.Width),
+         static_cast<float>(vp.Height)},
+        {1.0f, 0.0f, 0.0f, 0.0f},
+        {proj[0], proj[5], proj[8], proj[9]},
+        {worldDepth.atInfinity, worldDepth.perInverseViewDepth, viewRange, worldDepth.deepest},
+    };
+    std::memcpy(common[4], viewToWorld, sizeof(viewToWorld));
+
+    const uint32_t count = std::min(lamps.count, static_cast<uint32_t>(kIlluminationLampCap));
+    if (count != m_loggedIlluminationLamps)
+    {
+        VF_LOG_DEBUG("illumination lamps %u", count);
+        m_loggedIlluminationLamps = count;
+    }
+    if (!m_illuminationLights)
+        dev->CreateTexture(kIlluminationTextureWidth, 1, 1, 0, D3DFMT_A32B32G32R32F, D3DPOOL_MANAGED,
+                           &m_illuminationLights, nullptr);
+    Float4 texels[kIlluminationTextureWidth] = {};
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        const IlluminationLamp& lamp = lamps.lamps[i];
+        texels[i * 3] = {lamp.position[0], lamp.position[1], lamp.position[2], 0.0f};
+        texels[i * 3 + 1] = {lamp.colour[0], lamp.colour[1], lamp.colour[2], 0.0f};
+        texels[i * 3 + 2] = {lamp.attenuation[0], lamp.attenuation[1], lamp.attenuation[2], 0.0f};
+    }
+    D3DLOCKED_RECT locked = {};
+    if (!m_illuminationLights || FAILED(m_illuminationLights->LockRect(0, &locked, nullptr, 0)))
+    {
+        if (!m_illuminationSkipLogged)
+        {
+            VF_LOG_INFO("illumination skipped: lamp texture failed");
+            m_illuminationSkipLogged = true;
+        }
+        return false;
+    }
+    std::memcpy(locked.pBits, texels, sizeof(texels));
+    m_illuminationLights->UnlockRect(0);
+
+    float ambient[3] = {};
+    float direct[3] = {};
+    UnpackColor(in.ambientColor, ambient);
+    UnpackColor(in.directColor, direct);
+    const Float4 control = {cfg.illuminationStrength, static_cast<float>(cfg.illuminationView),
+                            cfg.colorSpace == 1 ? 1.0f : 0.0f, static_cast<float>(count)};
+    const Float4 grid = {IlluminationDay(ambient, direct), kIlluminationChunkYards, kIlluminationMapOrigin,
+                         1.0f / static_cast<float>(kIlluminationTextureWidth)};
+
+    IDirect3DSurface9* saved[4] = {};
+    for (DWORD i = 0; i < 4; ++i)
+        dev->GetRenderTarget(i, &saved[i]);
+    IDirect3DSurface9* savedDepth = nullptr;
+    dev->GetDepthStencilSurface(&savedDepth);
+    IDirect3DVertexBuffer9* stream = nullptr;
+    UINT streamOffset = 0;
+    UINT streamStride = 0;
+    dev->GetStreamSource(0, &stream, &streamOffset, &streamStride);
+    DWORD savedFvf = 0;
+    dev->GetFVF(&savedFvf);
+    m_state->Capture();
+
+    const int shaded = ShadeIlluminationGuarded(dev, depth, common, &control.x, &grid.x, vp, saved[0], savedDepth);
+
+    if (saved[0])
+        dev->SetRenderTarget(0, saved[0]);
+    for (DWORD i = 1; i < 4; ++i)
+        if (saved[i])
+            dev->SetRenderTarget(i, saved[i]);
+    m_state->Apply();
+    if (savedFvf != 0)
+        dev->SetFVF(savedFvf);
+    dev->SetDepthStencilSurface(savedDepth);
+    dev->SetStreamSource(0, stream, streamOffset, streamStride);
+    SafeRelease(stream);
+    for (auto*& surface : saved)
+        SafeRelease(surface);
+    SafeRelease(savedDepth);
+    return shaded == kIlluminationShadeDrew;
 }
 
 bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDirect3DSurface9* target,

@@ -1,6 +1,7 @@
 #include "d3d9_wrap.h"
 
 #include "client_ripple_sprites.h"
+#include "illumination.h"
 #include "log.h"
 #include "msaa_depth.h"
 #include "overlay.h"
@@ -128,6 +129,8 @@ public:
     bool ReadSceneDepth(const DepthTexel* texels, int count, float* values);
     bool Render(const FrameInputs& in, const Config& cfg, FogPass pass, const char** skip);
     bool RenderGodRaysAfterWorld(const char** skip);
+    bool DrawIllumination(const FrameInputs& in, const Config& cfg, const IlluminationLampSet& lamps);
+    bool ConsumeIlluminationFault();
     bool ReadyToRender(const D3DVIEWPORT9& vp, const char** skip);
     const StockFogFit& LastStockFogFit() const { return m_renderer.LastStockFogFit(); }
     bool AdaptiveLightingHistory() const { return m_renderer.AdaptiveLightingHistory(); }
@@ -1141,6 +1144,16 @@ bool FogDevice::RenderGodRaysAfterWorld(const char** skip)
     return ok;
 }
 
+bool FogDevice::DrawIllumination(const FrameInputs& in, const Config& cfg, const IlluminationLampSet& lamps)
+{
+    return FogActive() && m_renderer.DrawIllumination(m_real, Depth(), in, cfg, lamps);
+}
+
+bool FogDevice::ConsumeIlluminationFault()
+{
+    return m_renderer.ConsumeIlluminationFault();
+}
+
 bool FogDevice::BeginWater(const FrameInputs& in, const WaterInputs& water, const Config& cfg, const char** skip)
 {
     AbortWater();
@@ -1269,6 +1282,47 @@ bool RenderGodRaysAfterWorld(FogDevice* device, const char** skipReason)
     if (skipReason)
         *skipReason = "no fog device";
     return false;
+}
+
+namespace
+{
+bool g_illuminationFaulted = false;
+}
+
+bool IlluminationFaulted()
+{
+    return g_illuminationFaulted;
+}
+
+bool DrawIllumination(FogDevice* device)
+{
+    if (!device || !device->FogActive())
+        return false;
+    const Config& cfg = GlobalConfig().Get();
+    if (!cfg.enable || !cfg.illumination)
+        return false;
+    if (!(cfg.illuminationStrength > 0.0f) && cfg.illuminationView == 0)
+        return false;
+    FrameInputs in = {};
+    if (!engine::BuildFrameInputs(in, false, {}))
+        return false;
+    IlluminationLampSet lamps;
+    if (!engine::CaptureIlluminationLamps(in.camPos, lamps))
+    {
+        static bool logged = false;
+        if (!logged)
+        {
+            VF_LOG_INFO("illumination lights skipped: %s", IlluminationCaptureName(lamps.capture));
+            logged = true;
+        }
+        return false;
+    }
+    if (lamps.count == 0 && cfg.illuminationView == 0)
+        return false;
+    const bool drew = device->DrawIllumination(in, cfg, lamps);
+    if (device->ConsumeIlluminationFault())
+        g_illuminationFaulted = true;
+    return drew;
 }
 
 StockFogFit LastStockFogFit(FogDevice* device)

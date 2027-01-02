@@ -11,7 +11,7 @@ namespace
 {
 constexpr float kMultiplierSliderMax = 4.0f;
 constexpr float kPanelWidthInLines = 30.0f;
-constexpr float kPanelHeightInLines = 32.0f;
+constexpr float kPanelHeightInLines = 35.0f;
 constexpr float kMinPanelWidthInLines = 20.0f;
 constexpr float kMinPanelHeightInLines = 16.0f;
 constexpr float kPanelMarginInLines = 2.0f;
@@ -33,6 +33,7 @@ const char* const kWaterQualityNames[] = {"Low: 128 waves, sky reflections only"
                                           "High: 256 waves, finer scene reflections"};
 const char* const kWaterDebugViewNames[] = {"Off",        "Normals",      "Foam",   "Transmittance",
                                            "Reflection", "Liquid class", "Ripples"};
+const char* const kIlluminationViewNames[] = {"Scene", "Added"};
 
 template <int N>
 bool Choice(const char* label, int& value, int first, const char* const (&names)[N], const char* help)
@@ -271,6 +272,15 @@ bool DrawLight(Config& c)
     changed |= Slider("Torched file reach", c.torchedFileReach, 0.25f, 2.0f, "%.2f",
                       "How far a file lamp's falloff stretches. 1 keeps the authored falloff. 2 stretches it. "
                       "Registration follows the live far clip, including a lamp behind you.");
+    changed |= Toggle("Illumination", c.illumination,
+                      "Adds the point-light energy a terrain square did not receive. Characters keep the client's "
+                      "four nearest, and a chunk keeps three. Off draws nothing.");
+    changed |= Slider("Illumination strength", c.illuminationStrength, 0.0f, 2.0f, "%.2f",
+                      "How much of that missing light is added. 0 leaves the picture unchanged. 1 is the full "
+                      "residual. 2 is stronger and can clip.");
+    changed |= Choice("Illumination view", c.illuminationView, 0, kIlluminationViewNames,
+                      "Scene shows the lit ground. Added shows only the light this pass introduced, black where "
+                      "the square already had its three lights.");
     changed |= Slider("Local light intensity", c.localLightIntensity, 0.0f, 8.0f, "%.2f",
                       "Brightness of the eight client point lights in the fog. Client light intensity multiplies "
                       "this.");

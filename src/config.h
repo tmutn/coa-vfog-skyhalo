@@ -48,6 +48,9 @@ struct Config
     float torchedFileIntensity = 1.0f;
     float fileLightEqualize = 1.52f;
     float torchedFileReach = 1.0f;
+    bool illumination = false;
+    float illuminationStrength = 1.0f;
+    int illuminationView = 0;
     float localLightIntensity = 1.0f;
     float localLightPhase = 0.3f;
     float clientLightIntensity = 1.0f;

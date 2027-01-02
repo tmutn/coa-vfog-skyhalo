@@ -1795,6 +1795,7 @@ void CheckSettingsWindowKeepsItsSize(Harness& h, const PanelRect& expected, cons
 #include "shadow_aim_checks.h"
 #include "firmament_checks.h"
 #include "map_light_marker_checks.h"
+#include "illumination_checks.h"
 #include "noise_variation_checks.h"
 #include "classic_phase_checks.h"
 #include "march_layer_checks.h"
@@ -1904,6 +1905,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     CheckShadowAim();
     CheckFirmament();
     CheckMapLightMarkers(outDir, FullPath(iniPath));
+    CheckIllumination(outDir, FullPath(iniPath));
     CheckDuskwoodClientLights(outDir, FullPath(iniPath));
 
     if (cpuOnly)

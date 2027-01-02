@@ -46,10 +46,12 @@ const IntSetting kIntSettings[] = {
 
 const IntSetting kLookIntSettings[] = {
     {"ForeverGlow", &Config::foreverGlow, 0, 1},
+    {"IlluminationView", &Config::illuminationView, 0, 1},
 };
 
 const FloatSetting kLookFloatSettings[] = {
     {"ColorGrading", &Config::colorGrading, 0.0f, 1.0f},
+    {"IlluminationStrength", &Config::illuminationStrength, 0.0f, 2.0f},
 };
 
 const IntSetting kWaterIntSettings[] = {
@@ -109,6 +111,10 @@ const BoolSetting kWaterBoolSettings[] = {
     {"WaterClientSplashes", &Config::waterClientSplashes},
 };
 
+const BoolSetting kLookBoolSettings[] = {
+    {"Illumination", &Config::illumination},
+};
+
 template <typename Visit>
 void ForEachIntSetting(Visit visit)
 {
@@ -137,6 +143,8 @@ void ForEachBoolSetting(Visit visit)
     for (const BoolSetting& s : kBoolSettings)
         visit(s);
     for (const BoolSetting& s : kWaterBoolSettings)
+        visit(s);
+    for (const BoolSetting& s : kLookBoolSettings)
         visit(s);
 }
 
@@ -356,8 +364,8 @@ bool SameFogSettings(const Config& a, const Config& b)
 bool SameLiveSettings(const Config& a, const Config& b)
 {
     return SameFogSettings(a, b) && SameValues(kLookIntSettings, a, b) && SameValues(kLookFloatSettings, a, b) &&
-           SameValues(kWaterIntSettings, a, b) && SameValues(kWaterFloatSettings, a, b) &&
-           SameValues(kWaterBoolSettings, a, b);
+           SameValues(kLookBoolSettings, a, b) && SameValues(kWaterIntSettings, a, b) &&
+           SameValues(kWaterFloatSettings, a, b) && SameValues(kWaterBoolSettings, a, b);
 }
 
 std::string SettingChanges(const Config& before, const Config& after)

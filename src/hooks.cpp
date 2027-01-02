@@ -56,6 +56,8 @@ uintptr_t g_liquidSurfaceTarget = engine::kLiquidSurfaceTarget;
 FogDevice* g_liquidDepthWriteDevice = nullptr;
 uintptr_t g_screenEffectsTarget = engine::kScreenEffectsTarget;
 bool g_failed = false;
+bool g_illuminationStopped = false;
+bool g_illuminationDrawn = false;
 bool g_renderedLastFrame = false;
 bool g_renderedThisFrame = false;
 bool g_stockFogPushed = false;
@@ -322,6 +324,7 @@ void LeaveTransparentFogWorld()
 void OnFrameBegin()
 {
     g_renderedThisFrame = false;
+    g_illuminationDrawn = false;
     ResetTransparentFogFrame();
     if (FogDrawsInPlaceOfStockFog())
         PushStockFogOutOfRange();
@@ -776,12 +779,36 @@ void FailTransparentFog()
     DisarmTransparentFog();
 }
 
+int IlluminationGuardFilter(unsigned code)
+{
+    VF_LOG_ERROR("exception 0x%08X in illumination; that pass stays off for this session", code);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
+void DrawIlluminationOnce(FogDevice* device)
+{
+    __try
+    {
+        DrawIllumination(device);
+        if (IlluminationFaulted())
+            g_illuminationStopped = true;
+    }
+    __except (IlluminationGuardFilter(GetExceptionCode()))
+    {
+        g_illuminationStopped = true;
+    }
+}
+
 void OnOpaqueDone()
 {
     FogDevice* device = g_worldClient->device();
     if (!device)
         return;
     g_worldClient->captureOpaqueState(RealDevice(device));
+    if (g_illuminationStopped || g_illuminationDrawn)
+        return;
+    g_illuminationDrawn = true;
+    DrawIlluminationOnce(device);
 }
 
 void OnWorldDone()
