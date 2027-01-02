@@ -57,6 +57,8 @@ struct LocalLightInputs
     LocalLightCapture capture = LocalLightCapture::Captured;
 };
 
+struct IlluminationLampSet;
+
 namespace engine
 {
 void UploadedPointLightColor(const float captured[3], const PointLightUpload& upload, float uploaded[3]);
@@ -71,4 +73,5 @@ LocalLightCapture CapturePointLightTable(uintptr_t sceneSlot, const float camera
 bool CaptureLocalLightInputs(const float cameraPosition[3], bool withPointLights, const PointLightUpload& upload,
                              LocalLightInputs& out);
 bool CameraInteriorBlocksShadowAim();
+bool CaptureIlluminationLamps(const float camera[3], IlluminationLampSet& out);
 }

@@ -157,8 +157,3 @@ inline void IlluminationScale(float strength, const float missing[3], float day,
         scale[channel] = 1.0f + std::min(std::max(ratio, 0.0f), kIlluminationScaleClamp);
     }
 }
-
-namespace engine
-{
-bool CaptureIlluminationLamps(const float camera[3], IlluminationLampSet& out);
-}
