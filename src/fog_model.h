@@ -4,6 +4,8 @@
 #include "engine.h"
 #include "fog_data.h"
 
+#include <cmath>
+
 struct FogLayer
 {
     float start;
@@ -102,3 +104,24 @@ private:
 void Mul4x4(const float* a, const float* b, float* out);
 bool Invert4x4(const float* m, float* out);
 void TransformDirection(const float* v, const float* m, float* out);
+
+constexpr float kViewInFrontZ = 0.05f;
+
+inline bool ProjectViewToPixel(const float view[3], const float* proj, float originX, float originY, float width,
+                              float height, float& pixelX, float& pixelY)
+{
+    if (view == nullptr || proj == nullptr || !(view[2] > kViewInFrontZ) || !(width > 0.0f) || !(height > 0.0f))
+        return false;
+    const float ndcX = view[0] / view[2] * proj[0] + proj[8];
+    const float ndcY = view[1] / view[2] * proj[5] + proj[9];
+    pixelX = originX + (ndcX * 0.5f + 0.5f) * width;
+    pixelY = originY + (0.5f - ndcY * 0.5f) * height;
+    return std::isfinite(pixelX) && std::isfinite(pixelY);
+}
+
+inline bool MarkerPixelOnScreen(float pixelX, float pixelY, float originX, float originY, float width, float height,
+                               float radius)
+{
+    return pixelX >= originX - radius && pixelX <= originX + width + radius && pixelY >= originY - radius &&
+           pixelY <= originY + height + radius;
+}

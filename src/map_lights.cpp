@@ -301,17 +301,20 @@ bool CloserFileLamp(const NearFileLamp& a, const NearFileLamp& b)
 }
 }
 
-uint32_t GatherFileLinksInBall(const MapLightSet& lights, int mapId, const float camera[3], float radius,
-                               uint32_t* chosen, uint32_t capacity, uint32_t* waiting)
+static uint32_t GatherNearestFileLamps(const MapLightSet& lights, int mapId, const float camera[3], float radius,
+                                      uint32_t* chosen, uint32_t capacity, uint32_t* waiting, bool registration)
 {
     if (waiting != nullptr)
         *waiting = 0;
     if (chosen == nullptr || capacity == 0 || mapId < 0 || !Finite3(camera) || !std::isfinite(radius) ||
         !(radius > 0.0f))
         return 0;
-    const Config& cfg = GlobalConfig().Get();
-    if (!cfg.mapLights || !cfg.torchedFileLights)
-        return 0;
+    if (registration)
+    {
+        const Config& cfg = GlobalConfig().Get();
+        if (!cfg.mapLights || !cfg.torchedFileLights)
+            return 0;
+    }
     EnsureFileSeatIndex(lights);
     int cameraX = 0;
     int cameraY = 0;
@@ -357,6 +360,18 @@ uint32_t GatherFileLinksInBall(const MapLightSet& lights, int mapId, const float
     if (waiting != nullptr)
         *waiting = total - keep;
     return keep;
+}
+
+uint32_t GatherFileLinksInBall(const MapLightSet& lights, int mapId, const float camera[3], float radius,
+                               uint32_t* chosen, uint32_t capacity, uint32_t* waiting)
+{
+    return GatherNearestFileLamps(lights, mapId, camera, radius, chosen, capacity, waiting, true);
+}
+
+uint32_t CollectNearestMappedLights(const MapLightSet& lights, int mapId, const float camera[3], float radius,
+                                    uint32_t* chosen, uint32_t capacity)
+{
+    return GatherNearestFileLamps(lights, mapId, camera, radius, chosen, capacity, nullptr, false);
 }
 
 void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLights, const MapLightSet& lights,

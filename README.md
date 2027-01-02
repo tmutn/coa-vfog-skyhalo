@@ -53,9 +53,8 @@ wave spectra and foam textures.
 - **Multisampling**: the game's Multisampling option is kept where the DLL can copy the multisampled depth
   (`Multisampling`); fog and water edges are resolved per sample.
 - **Opt-in** (all off by default): Forever's per-light glow amount (`ForeverGlow`) and colour curve (`ColorGrading`)
-  where Classic lights cover the camera, see-through effects fogged at their own distance (`TransparentFog`), an
-  energy-normalised phase for the Classic layers' sun and moon scattering (`ClassicPhase`), and a low-ground mist
-  layer in eighteen outdoor zones (`InteractiveGroundFog`).
+  where Classic lights cover the camera, see-through effects fogged at their own distance (`TransparentFog`), and an
+  energy-normalised phase for the Classic layers' sun and moon scattering (`ClassicPhase`).
 
 ## How it renders
 
@@ -152,64 +151,6 @@ and 571 at 791.66 yd; the engine allows 1583.33 and instances use it. With `FarC
 to the clamp lift that cap. Terrain loading, the chunk pool, the WDL horizon and the fog follow the far clip;
 placed objects keep their own size-class culling (`environmentDetail`), and creatures the server's visibility
 distance.
-
-## Interactive ground fog
-
-A layer fills the low ground. The volumetric march is unchanged. A full-resolution pass after the fog composite
-draws the layer over the scene as a veil, before late god rays. The ground stays visible through a full cell.
-Strength thickens that veil and does not recolour the sheet.
-
-The floor is a height the depth buffer has already seen, stored on a world grid. The top sits `GroundMistHeight`
-yards above that floor, plus a smooth swell of a yard or two. A hit on the floor is covered, a hit at the top is
-clear, and a hit above the band is left alone, so a roof or a canopy does not wear the ground sheet. A hit below
-the stored floor stays covered, which fills a crack inside a terrain quad. A roof sample does not raise a floor
-the grid already holds. An unseen cell beside known ground takes that low height when the sample is a roof.
-
-WoW splits each terrain quad, about 4.17 yards on a side, on a fixed diagonal. The floor reduction keeps the
-gentler facet. The fill writes that survivor's floor into every unknown cell the quad overlaps. Confirmed cells
-keep the height they stored. Turning the camera does not rebuild the grid. A cell changes when a new sample
-lands, or when it scrolls off the window. A frame with no samples leaves the grid as it is.
-
-Density is a soft minimum of the confirmed floors within about 10 yards. A cell on that sea is full. A cell one
-band above it is clear. A hollow stays full. The shader multiplies that density by the map colour it already
-picks, the brighter of the ground and haze emissive. It does not march the segment from the eye to the hit.
-
-`GroundMistFilter` on is that fill, plus a blend of each cell with its neighbours. Off draws only the confirmed
-cells, point sampled, so the terrain diamonds can be checked. An ini that never mentions the key stays filtered.
-
-The grid is 128 by 128 cells, 2 yards each, 256 yards on a side, and it scrolls with the player. Once a frame, a
-48 by 48 reduction of the depth buffer votes for ground, one frame late, and the cell takes the median of those
-votes. A lower vote sinks in well under a second. A higher vote climbs over about two seconds, so looking at the
-rim does not empty a pit. A vote more than about 40 yards below its neighbours is ignored. The outer few yards
-of the window fade out. Past the window, the pass draws nothing.
-
-A moving player, and a moving unit within `GroundMistUnits` yards, dips the top by up to about 2 yards. That dent
-is carried along and `GroundMistDecay` settles it. The sheet hole is separate. `GroundMistStir` scales how much
-of the `GroundMistRadius` disc one pass clears. Stir 1 empties the disc, including the cell under the body.
-Below 1 a pass leaves fog. Above 1 more of the same disc goes empty, and the circle still stops at the radius.
-Speed under about 0.15 yards a second leaves both alone. Stir 0 leaves a walk untouched. A jump that rose and
-then stopped clears one wider disc on that frame, the radius plus a little more for the fall, and stir does not
-scale it. Walking downhill does not. The camera is never a mover. The client exposes no reliable attack or swing
-offset, so a sword swing is approximated by speed. Other units use the same object-manager reads as the water
-wakes (`object + 0x798`, or the transport entity at `entity + 0x6C`). The player's disc and landing use the
-active player object at object manager `+0xC8`, whose guid matches `+0xC0`. Those loads are `0x004D3790` and
-`0x004D37C0`. A missing read leaves the player uncarved. The stored look-at stays about one yard in front of
-the camera and is not a place to clear.
-
-A fixed drift, two sines in world X and Y, varies the thickness and does not retint the colour. There is no
-slider for it. The same local-light texture that lights the volumetric fog lights this layer, with a short
-isotropic falloff, so a torch, a spell, and a file lamp tint the mist. Density only scales how much of that
-colour is laid on. A density fetch inside the lit composite does not fit pixel shader 3.0's 32 temporary
-registers, so the layer stays in this pass.
-
-The pass runs only while `InteractiveGroundFog` is on, strength is above 0, the camera is above water, and the
-camera stands in one of these zones: Wetlands, Dustwallow Marsh, Darkshore, Duskwood, Silverpine Forest, Westfall,
-Elwynn Forest, Swamp of Sorrows, Arathi Highlands, Hillsbrad Foothills, Mulgore, the Barrens, Stranglethorn Vale,
-Un'Goro Crater, Tirisfal Glades, Ashenvale, Western Plaguelands, and Eastern Plaguelands. The gate is the world-map
-rectangle of each zone. Stormwind, Undercity, and Orgrimmar are subtracted where those city rectangles overlap
-Elwynn, Tirisfal, and the eastern Barrens. Northshire Valley and Deathknell lie inside the Elwynn and Tirisfal
-rectangles, so they are included. A full interior skips the pass, and a partial interior blend fades it. Turning
-the mode off skips both the simulation and the draw. The fog GPU timer, logged at info, includes the pass.
 
 ## Classic fog data
 
@@ -733,14 +674,6 @@ describe every key. In the game, `Ctrl+F7` opens the same settings in a window (
 | `NoiseScale` | 0.025 | Inverse feature size of the variation |
 | `NoiseWindSpeed` | 0.5 | Drift of the variation along world +X in yd/s |
 | `ClassicNoise` | 1 | The modern client's authored noise on the Classic layers that carry it (mostly storms); 0 = off |
-| `InteractiveGroundFog` | 0 | Low-ground mist in the eighteen outdoor zones listed above. 0 skips the simulation and the pass |
-| `GroundMistStrength` | 0.45 | Brightness of that layer, 0..4. 0 hides it |
-| `GroundMistRadius` | 5 | Yards a passing body disturbs the top, 1..16 |
-| `GroundMistHeight` | 8 | Thickness of the layer above the stored floor, in yards, 2..24 |
-| `GroundMistDecay` | 0.6 | How fast a wake settles, 0.05..4 |
-| `GroundMistStir` | 1 | How hard a moving body clears the sheet inside GroundMistRadius, 0..4. 1 empties that disc. Below 1 one pass leaves fog. The disc does not grow past the radius |
-| `GroundMistUnits` | 24 | Yards around you where other units also disturb the mist. 0 reads no units. 0..40 |
-| `GroundMistFilter` | 1 | Fills quad gaps and blends them. 0 draws each confirmed cell flat. An absent key stays on |
 | `StockFog` | 1 | 1 replaces the stock fog with the distance fog, 0 keeps it |
 | `TransparentFog` | 0 | 1 fogs see-through effects at their own distance, 0 at the scene behind (see Transparent fog) |
 | `DataMode` | 1 | 1 Classic layers where available, 0 derived layers everywhere |
@@ -772,12 +705,7 @@ describe every key. In the game, `Ctrl+F7` opens the same settings in a window (
 | `Multisampling` | 1 | Keep the game's Multisampling when its depth can be copied; 0 = multisampling off (see below) |
 | `DebugView` | 0 | 1 radiance, 2 transmittance, 3 linear depth |
 | `SunMarker` | 0 | Red dot where the light direction projects |
-| `NightMode` | 1 | Night dropdown, with ForceNightMode. Automatic is this 1 and ForceNightMode 0: the night fill when both bodies are under the ground. On uses it now. Off is both 0 and keeps the client's outdoor fill. While FgiSkyPair is on, Sky smog adds onto ambient and Sky middle adds onto direct outdoors at every hour, on top of the client colours or those night scales. With the pair off, night keeps ambient at 0.40 and direct at 0.15 of the client colours. An absent key stays on. The zone fog colour, water, lamps, and the discs keep their colours |
-| `ForceNightMode` | 0 | The On item of the Night dropdown. 1 with NightMode 1 uses the night fill now. 0 with NightMode 1 waits until both bodies are under the ground. An absent key stays off |
-| `FgiSkyPair` | 1 | Checkbox. 1 adds Sky smog onto outdoor ambient and Sky middle onto outdoor direct at every hour, including the day and while Night is off, on top of the client colours or the 0.40 and 0.15 night fill. 0 leaves the client colours and those night scales. A black smog or middle band skips the pair. Indoors stays on the client colours. An absent key stays on |
-| `FgiSkyPairIntensity` | 1 | Scales both additions. 1 adds the whole band. 0 adds none. Range 0 to 4. An absent key stays at 1 |
-| `FgiSkyPairAmbient` | 1 | Scales Sky smog before it adds onto outdoor ambient. 1 is the whole band, then intensity applies. Range 0 to 4. An absent key stays at 1 |
-| `FgiSkyPairDirect` | 1 | Scales Sky middle before it adds onto outdoor direct. 1 is the whole band, then intensity applies. Range 0 to 4. An absent key stays at 1 |
+| `MapLightMarkers` | 0 | Green circle where a mapped light projects on screen. The nearest ones in front of the camera, out to the live far clip, up to 256. Off draws none. An absent key stays off |
 | `LogLevel` | 1 | 0 errors, 1 info (frame summary with the fog's GPU time, depth probe; see Log), 2 debug |
 | `Water` | 1 | Modern water, 0 = the client's own water |
 | `WaterQuality` | 2 | 1 128² waves, sky reflections only; 2 256², scene reflections; 3 256², finer reflections |

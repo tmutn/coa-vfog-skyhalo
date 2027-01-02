@@ -10,7 +10,6 @@
 #include "forever_look.h"
 #include "log.h"
 #include "map_lights.h"
-#include "night_mode.h"
 #include "transparent_fog.h"
 #include "water_classify.h"
 #include "water_renderer.h"
@@ -320,45 +319,12 @@ void LeaveTransparentFogWorld()
     DisarmTransparentFog();
 }
 
-static bool g_nightBakeInstalled = false;
-
-static void NoteNightMode(bool on, bool forced)
-{
-    static bool shown = false;
-    if (on == shown)
-        return;
-    shown = on;
-    VF_LOG_INFO("night mode %s%s", on ? "on" : "off", forced ? ", forced" : "");
-}
-
-static bool NightModeRequested()
-{
-    engine::BodyElevations elevations;
-    const bool known = engine::ReadBodyElevations(elevations);
-    const bool below = known && BodiesBelowGround(elevations.sunZ, elevations.moonZ);
-    const bool indoors = engine::CameraInteriorBlocksShadowAim();
-    const Config& cfg = GlobalConfig().Get();
-    const bool on = NightFillOn(cfg.nightMode, cfg.forceNightMode, below, indoors);
-    NoteNightMode(on, cfg.nightMode && cfg.forceNightMode && !below);
-    return on;
-}
-
-static void ApplyChosenOutdoorFill()
-{
-    const Config& cfg = GlobalConfig().Get();
-    engine::ApplyOutdoorFill(engine::CameraInteriorBlocksShadowAim(), cfg.fgiSkyPair, NightModeRequested(),
-                             FgiSkyPairScale(cfg.fgiSkyPairIntensity, cfg.fgiSkyPairAmbient),
-                             FgiSkyPairScale(cfg.fgiSkyPairIntensity, cfg.fgiSkyPairDirect));
-}
-
 void OnFrameBegin()
 {
     g_renderedThisFrame = false;
     ResetTransparentFogFrame();
     if (FogDrawsInPlaceOfStockFog())
         PushStockFogOutOfRange();
-    if (g_nightBakeInstalled)
-        ApplyChosenOutdoorFill();
 }
 
 void OnLiquidSurfaceBegin()
@@ -428,7 +394,6 @@ void LogTransparentFogStatsWhenDue()
 
 void OnFrameEnd()
 {
-    engine::RestoreNightAmbience();
     OnLiquidSurfaceEnd();
     LeaveTransparentFogWorld();
     RestorePushedStockFog();
@@ -821,7 +786,6 @@ void OnOpaqueDone()
 
 void OnWorldDone()
 {
-    engine::RestoreNightAmbience();
     if (!g_failed && g_transparentFog.composited)
         RenderGodRaysOverTheWorld(g_worldClient->device());
     else if (!g_failed)
@@ -1822,35 +1786,6 @@ void InstallCascadedShadowAimHook()
         return;
     VF_LOG_INFO("exterior shadow aim installed at 0x%08X -> 0x%08X",
                 static_cast<unsigned>(engine::kShadowAimStoreSite), static_cast<unsigned>(engine::kShadowAimStore));
-}
-
-void __cdecl NightLightBakeThunk()
-{
-    ApplyChosenOutdoorFill();
-    __try
-    {
-        reinterpret_cast<void(__cdecl*)()>(engine::kNightLightBake)();
-    }
-    __finally
-    {
-        engine::RestoreNightAmbience();
-    }
-}
-
-void InstallNightLightBakeHook()
-{
-    if (!SiteMatches(engine::kNightLightBakeSite, engine::kNightLightBake))
-    {
-        VF_LOG_ERROR("night light bake call site 0x%08X differs from the 12340 client; night mode left off",
-                     static_cast<unsigned>(engine::kNightLightBakeSite));
-        return;
-    }
-    if (!PatchCallSite(engine::kNightLightBakeSite, engine::kNightLightBake,
-                       reinterpret_cast<const void*>(&NightLightBakeThunk)))
-        return;
-    g_nightBakeInstalled = true;
-    VF_LOG_INFO("night light bake installed at 0x%08X -> 0x%08X",
-                static_cast<unsigned>(engine::kNightLightBakeSite), static_cast<unsigned>(engine::kNightLightBake));
 }
 
 constexpr unsigned char kFirmamentJumpOpcode = 0xE9;

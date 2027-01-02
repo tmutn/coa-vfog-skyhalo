@@ -1,7 +1,6 @@
 #include "engine.h"
 
 #include "log.h"
-#include "night_mode.h"
 #include "shadow_aim.h"
 #include "water_classify.h"
 
@@ -12,8 +11,6 @@
 
 namespace engine
 {
-static_assert(kFgiSkyBandCount == kSkyColorCount, "FGI sky pair uses the client sky bands");
-
 namespace
 {
 constexpr uintptr_t kClientImageBase = 0x00400000;
@@ -226,17 +223,6 @@ struct OpaqueState
 
 OpaqueState g_opaque = {};
 
-struct NightHold
-{
-    bool applied = false;
-    uint32_t originalAmbient = 0;
-    uint32_t originalDirect = 0;
-    uint32_t writtenAmbient = 0;
-    uint32_t writtenDirect = 0;
-};
-
-NightHold g_night;
-
 template <typename T>
 T Read(uintptr_t address)
 {
@@ -414,8 +400,8 @@ bool BuildFrameInputsUnsafe(FrameInputs& out, bool withPointLights, const PointL
     out.fogStart = Read<float>(kFogGroupStart[kFrameInputsFogGroup]);
     out.fogEnd = Read<float>(kFogGroupEnd[kFrameInputsFogGroup]);
     out.sunColor = Read<uint32_t>(kSunColor);
-    out.directColor = g_night.applied ? g_night.originalDirect : Read<uint32_t>(kDirectColor);
-    out.ambientColor = g_night.applied ? g_night.originalAmbient : Read<uint32_t>(kAmbientColor);
+    out.directColor = Read<uint32_t>(kDirectColor);
+    out.ambientColor = Read<uint32_t>(kAmbientColor);
     out.inLiquid = CameraInLiquid();
     out.mapId = Read<int32_t>(kCurrentMap);
     out.lightParams = ReadLightParamsSelection();
@@ -930,103 +916,6 @@ bool WriteRenderEnables(uint32_t flags)
     __except (EXCEPTION_EXECUTE_HANDLER)
     {
         return false;
-    }
-}
-
-bool ReadBodyElevationsUnsafe(BodyElevations& out)
-{
-    float center[3];
-    float sun[3];
-    float moon[3];
-    ReadFloats(kSkyCenter, center, 3);
-    ReadFloats(kSunPosition, sun, 3);
-    ReadFloats(kMoonPosition, moon, 3);
-    out.sunZ = sun[2] - center[2];
-    out.moonZ = moon[2] - center[2];
-    out.valid = std::isfinite(out.sunZ) && std::isfinite(out.moonZ);
-    return out.valid;
-}
-
-bool ReadBodyElevations(BodyElevations& out)
-{
-    out = {};
-    __try
-    {
-        return ReadBodyElevationsUnsafe(out);
-    }
-    __except (EXCEPTION_EXECUTE_HANDLER)
-    {
-        out = {};
-        return false;
-    }
-}
-
-void WriteAmbience(uint32_t ambient, uint32_t direct)
-{
-    *reinterpret_cast<uint32_t*>(kAmbientColor) = ambient;
-    *reinterpret_cast<uint32_t*>(kDirectColor) = direct;
-}
-
-void RememberClientAmbience(uint32_t liveAmbient, uint32_t liveDirect)
-{
-    if (g_night.applied && liveAmbient == g_night.writtenAmbient && liveDirect == g_night.writtenDirect)
-        return;
-    g_night.originalAmbient = liveAmbient;
-    g_night.originalDirect = liveDirect;
-}
-
-bool ApplyOutdoorFillUnsafe(bool indoors, bool fgiSkyPair, bool nightFill, float ambientScale, float directScale)
-{
-    const uint32_t liveAmbient = Read<uint32_t>(kAmbientColor);
-    const uint32_t liveDirect = Read<uint32_t>(kDirectColor);
-    RememberClientAmbience(liveAmbient, liveDirect);
-    const bool was = g_night.applied;
-    uint32_t sky[kSkyColorCount] = {};
-    const bool usable = ReadSkyColours(sky, kSkyColorCount) && FgiSkyPairUsable(sky, kSkyColorCount);
-    const OutdoorFill fill = ChooseOutdoorFill(indoors, fgiSkyPair, nightFill, usable);
-    if (fill == OutdoorFill::Client)
-    {
-        if (g_night.applied)
-            WriteAmbience(g_night.originalAmbient, g_night.originalDirect);
-        g_night.applied = false;
-        return was;
-    }
-    uint32_t ambient = 0;
-    uint32_t direct = 0;
-    OutdoorAmbience(fill, g_night.originalAmbient, g_night.originalDirect, sky, ambient, direct, ambientScale,
-                    directScale);
-    WriteAmbience(ambient, direct);
-    g_night.writtenAmbient = ambient;
-    g_night.writtenDirect = direct;
-    g_night.applied = true;
-    return !was;
-}
-
-bool ApplyOutdoorFill(bool indoors, bool fgiSkyPair, bool nightFill, float ambientScale, float directScale)
-{
-    __try
-    {
-        return ApplyOutdoorFillUnsafe(indoors, fgiSkyPair, nightFill, ambientScale, directScale);
-    }
-    __except (EXCEPTION_EXECUTE_HANDLER)
-    {
-        g_night.applied = false;
-        return false;
-    }
-}
-
-void RestoreNightAmbience()
-{
-    __try
-    {
-        if (!g_night.applied)
-            return;
-        WriteAmbience(g_night.originalAmbient, g_night.originalDirect);
-        g_night.applied = false;
-    }
-    __except (EXCEPTION_EXECUTE_HANDLER)
-    {
-        g_night.applied = false;
     }
 }
 

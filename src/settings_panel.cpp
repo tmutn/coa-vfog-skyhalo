@@ -1,7 +1,5 @@
 #include "settings_panel.h"
 
-#include "night_mode.h"
-
 #include "imgui.h"
 
 #include <algorithm>
@@ -13,7 +11,7 @@ namespace
 {
 constexpr float kMultiplierSliderMax = 4.0f;
 constexpr float kPanelWidthInLines = 30.0f;
-constexpr float kPanelHeightInLines = 44.0f;
+constexpr float kPanelHeightInLines = 32.0f;
 constexpr float kMinPanelWidthInLines = 20.0f;
 constexpr float kMinPanelHeightInLines = 16.0f;
 constexpr float kPanelMarginInLines = 2.0f;
@@ -30,7 +28,6 @@ const char* const kQualityNames[] = {"Low: quarter resolution, 16 steps", "Mediu
                                      "High: half resolution, 32 steps"};
 const char* const kDebugViewNames[] = {"Off", "Fog radiance", "Transmittance", "Linear depth"};
 const char* const kLogLevelNames[] = {"Errors", "Info", "Debug"};
-const char* const kNightNames[] = {"Automatic", "On", "Off"};
 const char* const kWaterQualityNames[] = {"Low: 128 waves, sky reflections only",
                                           "Medium: 256 waves, scene reflections",
                                           "High: 256 waves, finer scene reflections"};
@@ -231,27 +228,6 @@ bool DrawDensity(Config& c)
                       "Drifting fog banks where the Classic layers carry the modern client's noise, mostly in storms; "
                       "it thins those layers to about half their density on average. Off: the density variation "
                       "above applies to them instead");
-    changed |= Toggle("Interactive ground fog", c.interactiveGroundFog,
-                      "A layer in the low ground of Wetlands, Dustwallow, Darkshore, Duskwood, Silverpine, "
-                      "Westfall, Elwynn, the Swamp of Sorrows, Arathi, Hillsbrad, Mulgore, the Barrens, "
-                      "Stranglethorn, Un'Goro, Tirisfal, Ashenvale, and both Plaguelands. Players and creatures "
-                      "leave a wake. The camera does not. Point lights tint it. Off leaves the fog as it is.");
-    changed |= Slider("Ground mist strength", c.groundMistStrength, 0.0f, 4.0f, "%.2f",
-                      "How bright the layer is. 0 hides it and skips the pass.");
-    changed |= Slider("Ground mist radius", c.groundMistRadius, 1.0f, 16.0f, "%.1f yd",
-                      "How wide a passing body disturbs the top, in yards.");
-    changed |= Slider("Ground mist height", c.groundMistHeight, 2.0f, 24.0f, "%.0f yd",
-                      "How thick the layer is. Full on the floor, gone at the top. Roofs above the "
-                      "neighbouring ground do not raise it.");
-    changed |= Slider("Ground mist settle", c.groundMistDecay, 0.05f, 4.0f, "%.2f",
-                      "How fast a wake settles back.");
-    changed |= Slider("Ground mist stir", c.groundMistStir, 0.0f, 4.0f, "%.2f",
-                      "How hard movement disturbs the top. 0 leaves it still.");
-    changed |= Slider("Ground mist units", c.groundMistUnits, 0.0f, 40.0f, "%.0f yd",
-                      "Yards around you where other units also disturb the mist. 0 reads no units.");
-    changed |= Toggle("Ground mist filter", c.groundMistFilter,
-                      "On fills the gaps in a terrain quad and blends the sheet. Off draws each confirmed "
-                      "cell flat, so the terrain diamonds stay visible.");
     return changed;
 }
 
@@ -307,26 +283,6 @@ bool DrawLight(Config& c)
                       "Scatter phase of the eight client lights in the fog. 0.3 matches the default.");
     changed |= Slider("God rays", c.godRays, 0.0f, 4.0f, "%.2f",
                       "Radial rays from the bright sky around the sun, 0 = off");
-    int night = static_cast<int>(NightFillChoiceFrom(c.nightMode, c.forceNightMode));
-    if (Choice("Night", night, 0, kNightNames,
-               "Automatic uses the night fill when both bodies are under the ground. On uses it now. "
-               "Off keeps the client's outdoor fill. FGI Sky pair adds sky light on top of that fill outdoors."))
-    {
-        ApplyNightFillChoice(static_cast<NightFillChoice>(night), c.nightMode, c.forceNightMode);
-        changed = true;
-    }
-    changed |= Toggle("FGI Sky pair", c.fgiSkyPair,
-                      "On adds Sky smog to outdoor ambient and Sky middle to outdoor direct, on top of the "
-                      "client colours or the 0.40 and 0.15 night fill. Off leaves that fill. A black smog or "
-                      "middle band adds nothing. Indoors stays on the client colours.");
-    changed |= Slider("FGI Sky intensity", c.fgiSkyPairIntensity, 0.0f, 4.0f, "%.2f",
-                      "Scales both sky additions. 1 adds the whole Sky smog and Sky middle bands. 0 adds none.");
-    changed |= Slider("FGI Sky ambient", c.fgiSkyPairAmbient, 0.0f, 4.0f, "%.2f",
-                      "Scales Sky smog before it adds onto outdoor ambient. 1 is the whole band, then intensity "
-                      "applies.");
-    changed |= Slider("FGI Sky direct", c.fgiSkyPairDirect, 0.0f, 4.0f, "%.2f",
-                      "Scales Sky middle before it adds onto outdoor direct. 1 is the whole band, then intensity "
-                      "applies.");
     changed |= Toggle("Glow compensation", c.glowCompensation,
                       "Pre-compensate the fog for the client's full-screen glow, which otherwise bleaches bright fog "
                       "around the sun to white");
@@ -446,6 +402,9 @@ bool DrawDebug(Config& c)
         return false;
     bool changed = Choice("View", c.debugView, 0, kDebugViewNames, "Show one input of the fog instead of the scene");
     changed |= Toggle("Sun marker", c.sunMarker, "Red marker where the sun direction projects on screen");
+    changed |= Toggle("Map light markers", c.mapLightMarkers,
+                      "Green circle where a mapped light projects on screen. The nearest ones in front of you, "
+                      "out to the far clip");
     changed |= Choice("Log level", c.logLevel, 0, kLogLevelNames, "Detail written to CoAVolFog.log");
     return changed;
 }

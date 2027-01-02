@@ -60,5 +60,11 @@ float MapLightRuntimeRadius(const MapLight& light, const PointLightUpload& uploa
 uint32_t GatherFileLinksInBall(const MapLightSet& lights, int mapId, const float camera[3], float radius,
                                uint32_t* chosen, uint32_t capacity, uint32_t* waiting);
 
+constexpr uint32_t kMappedLightMarkerCap = 256;
+constexpr float kMapLightMarkerRadius = 6.0f;
+
+uint32_t CollectNearestMappedLights(const MapLightSet& lights, int mapId, const float camera[3], float radius,
+                                    uint32_t* chosen, uint32_t capacity);
+
 void SelectSharedPointLights(FrameInputs& frame, bool localLights, bool mapLights, const MapLightSet& lights,
                              MapLightHold& hold);

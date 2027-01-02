@@ -9,7 +9,6 @@
 #include "grading_renderer.h"
 #include "log.h"
 #include "map_lights.h"
-#include "ground_mist.h"
 #include "client_lights.h"
 #include "shadow_aim.h"
 #include "firmament.h"
@@ -1791,12 +1790,11 @@ void CheckSettingsWindowKeepsItsSize(Harness& h, const PanelRect& expected, cons
 #include "fog_integration_checks.h"
 #include "local_lights_checks.h"
 #include "map_lights_checks.h"
-#include "ground_mist_checks.h"
 #include "client_lights_checks.h"
 #include "world_clock_checks.h"
 #include "shadow_aim_checks.h"
 #include "firmament_checks.h"
-#include "night_mode_checks.h"
+#include "map_light_marker_checks.h"
 #include "noise_variation_checks.h"
 #include "classic_phase_checks.h"
 #include "march_layer_checks.h"
@@ -1902,11 +1900,10 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     transparent_fog_checks::CheckTransparentFogSetting(outDir, FullPath(iniPath));
     CheckLocalLightFog(FullPath(iniPath));
     CheckMapLights(outDir, FullPath(iniPath));
-    CheckGroundMist(outDir, FullPath(iniPath));
     CheckWorldClock();
     CheckShadowAim();
     CheckFirmament();
-    CheckNightMode(outDir, FullPath(iniPath));
+    CheckMapLightMarkers(outDir, FullPath(iniPath));
     CheckDuskwoodClientLights(outDir, FullPath(iniPath));
 
     if (cpuOnly)
